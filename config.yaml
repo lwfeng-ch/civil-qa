@@ -1,0 +1,47 @@
+# 民法典民事法律智能问答系统 · 运行配置
+# 修改阈值即改实验条件，所有运行会把配置快照写入轨迹日志
+
+corpus:
+  raw_dir: data/raw/minfadian
+  index_dir: data/index
+  law_name: 中华人民共和国民法典
+  law_abbr: 民法典
+  effective_date: "2021-01-01"
+  expected_total: 1260
+
+retrieval:
+  top_k: 8
+  rrf_k: 60
+  bm25_k1: 1.5
+  bm25_b: 0.75
+  vector_enabled: false      # 需先 pip install sentence-transformers，并构建向量索引
+  vector_model: BAAI/bge-small-zh-v1.5
+  article_boost: 3.0
+  domain_prior: true         # 编/章软先验加权（不可改成硬过滤）
+  rerank_enabled: false      # cross-encoder 精排，需额外模型
+  rerank_model: BAAI/bge-reranker-base
+
+loop:
+  max_turns: 8               # 轮数上限
+  wall_time_s: 300           # 墙钟上限（秒）
+  token_budget: 60000        # token 预算
+  action_budget: 10          # 工具调用次数上限
+  doom_repeats: 2            # 连续等价动作次数（触发值 = doom_repeats + 1）
+  no_progress_rounds: 2      # 连续零新增证据轮数
+  max_plan_queries: 4        # 单次计划最多查询数
+  observation_max_chars: 1200
+  verify_max_retries: 2      # 验收打回重试上限
+
+llm:
+  provider: fake             # fake | openai
+  base_url: https://api.deepseek.com/v1
+  model: deepseek-chat
+  api_key: ""
+  temperature: 0.0
+  timeout_s: 60
+
+verify:
+  max_citations: 8
+  number_anchor: true
+  article_anchor: true
+  repeal_guard: true

@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>头脑风暴纪要 · 民法典民事法律智能问答系统（落地版）</title>
+<style>
+  :root{
+    --paper:#f8f7f4;
+    --card:#ffffff;
+    --ink:#1c1c1e;
+    --ink-2:#4a4a4f;
+    --ink-3:#7a7a80;
+    --line:#e2ded6;
+    --accent:#8c2f2f;
+    --accent-soft:#f3e9e7;
+    --blue:#274b6d;
+    --blue-soft:#e8eef4;
+    --green:#2f6b4f;
+    --green-soft:#e7f0ea;
+    --amber:#8a6416;
+    --amber-soft:#f7efdc;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--paper);color:var(--ink);
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    font-size:15px;line-height:1.85;-webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:920px;margin:0 auto;padding:56px 40px 100px;}
+  header{border-bottom:2px solid var(--ink);padding-bottom:26px;margin-bottom:38px;}
+  .kicker{font-size:12px;letter-spacing:.22em;color:var(--accent);font-weight:700;margin-bottom:14px;}
+  h1{
+    font-family:"Source Han Serif SC","Songti SC","SimSun",serif;
+    font-size:31px;line-height:1.42;margin:0 0 14px;font-weight:700;letter-spacing:-.01em;
+  }
+  .sub{color:var(--ink-2);font-size:15px;margin:0;}
+  .meta{display:flex;flex-wrap:wrap;gap:10px 26px;margin-top:20px;font-size:12.5px;color:var(--ink-3);}
+  .meta b{color:var(--ink-2);font-weight:600;}
+
+  h2{
+    font-family:"Source Han Serif SC","Songti SC","SimSun",serif;
+    font-size:21px;margin:52px 0 18px;padding-left:14px;border-left:4px solid var(--accent);
+    line-height:1.5;font-weight:700;
+  }
+  h3{font-size:16px;margin:30px 0 10px;font-weight:700;color:var(--ink);}
+  h3 .idx{color:var(--ink-3);font-weight:600;margin-right:8px;font-variant-numeric:tabular-nums;}
+  p{margin:0 0 12px;color:var(--ink-2);}
+  strong{color:var(--ink);font-weight:700;}
+  ul,ol{margin:8px 0 14px;padding-left:22px;color:var(--ink-2);}
+  li{margin:6px 0;}
+  code{
+    font-family:"JetBrains Mono","Consolas",monospace;font-size:.88em;
+    background:#efece5;padding:1px 5px;border-radius:3px;color:#7a2a2a;
+  }
+
+  .lead{
+    background:var(--card);border:1px solid var(--line);border-radius:2px;
+    padding:26px 30px;margin-bottom:8px;box-shadow:0 1px 0 rgba(0,0,0,.02);
+  }
+  .lead .num{
+    display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;
+    font-size:12px;align-items:center;justify-content:center;font-weight:700;margin-right:10px;flex-shrink:0;
+  }
+  .lead .item{display:flex;gap:2px;margin-bottom:16px;align-items:flex-start;}
+  .lead .item:last-child{margin-bottom:0;}
+  .lead .item p{margin:0;color:var(--ink);}
+  .lead .item p b{color:var(--accent);}
+
+  table{width:100%;border-collapse:collapse;margin:16px 0 22px;font-size:13.5px;background:var(--card);}
+  th,td{border:1px solid var(--line);padding:10px 13px;text-align:left;vertical-align:top;line-height:1.7;}
+  th{background:#f1eee7;font-weight:700;color:var(--ink);font-size:13px;letter-spacing:.02em;}
+  td{color:var(--ink-2);}
+  td:first-child{color:var(--ink);font-weight:600;}
+
+  .tag{
+    display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:2px;
+    letter-spacing:.04em;white-space:nowrap;
+  }
+  .t-yes{background:var(--green-soft);color:var(--green);}
+  .t-mid{background:var(--amber-soft);color:var(--amber);}
+  .t-no{background:var(--accent-soft);color:var(--accent);}
+  .t-core{background:var(--blue-soft);color:var(--blue);}
+
+  .idea{
+    background:var(--card);border:1px solid var(--line);border-left:3px solid var(--blue);
+    padding:16px 20px;margin:12px 0;border-radius:2px;
+  }
+  .idea .h{display:flex;justify-content:space-between;gap:14px;align-items:baseline;margin-bottom:6px;}
+  .idea .h b{font-size:14.5px;}
+  .idea p{margin:0;font-size:14px;}
+
+  .callout{
+    background:var(--blue-soft);border-left:3px solid var(--blue);
+    padding:16px 20px;margin:18px 0;font-size:14px;color:#1e3a52;
+  }
+  .callout.warn{background:var(--accent-soft);border-left-color:var(--accent);color:#5c1f1f;}
+  .callout b{color:inherit;}
+  .callout p{margin:0;color:inherit;}
+
+  .rule{height:1px;background:var(--line);margin:56px 0;border:0;}
+
+  .quad{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 24px;}
+  .quad .box{background:var(--card);border:1px solid var(--line);padding:16px 18px;border-radius:2px;}
+  .quad .box h4{margin:0 0 10px;font-size:13.5px;letter-spacing:.04em;}
+  .quad .box ul{margin:0;padding-left:18px;font-size:13.5px;}
+  .quad .q1{border-top:3px solid var(--green);} .quad .q1 h4{color:var(--green);}
+  .quad .q2{border-top:3px solid var(--blue);}  .quad .q2 h4{color:var(--blue);}
+  .quad .q3{border-top:3px solid var(--amber);} .quad .q3 h4{color:var(--amber);}
+  .quad .q4{border-top:3px solid var(--accent);}.quad .q4 h4{color:var(--accent);}
+
+  .steps{counter-reset:step;list-style:none;padding:0;margin:18px 0;}
+  .steps>li{
+    counter-increment:step;position:relative;padding:16px 20px 16px 58px;
+    background:var(--card);border:1px solid var(--line);margin-bottom:10px;border-radius:2px;
+  }
+  .steps>li::before{
+    content:counter(step);position:absolute;left:18px;top:16px;
+    width:26px;height:26px;border-radius:50%;background:var(--ink);color:#fff;
+    font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;
+  }
+  .steps>li b{display:block;font-size:14.5px;margin-bottom:3px;}
+  .steps>li p{margin:0;font-size:13.5px;}
+
+  footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3);}
+
+  @media (max-width:720px){
+    .wrap{padding:32px 18px 60px;}
+    h1{font-size:24px;}
+    .quad{grid-template-columns:1fr;}
+    table{font-size:12.5px;}
+    th,td{padding:8px 9px;}
+  }
+  @media print{
+    body{background:#fff;font-size:11pt;}
+    .wrap{max-width:100%;padding:0;}
+    h2{page-break-after:avoid;}
+    table,.idea,.callout{page-break-inside:avoid;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">头脑风暴纪要 · 落地版</div>
+  <h1>民法典民事法律智能问答系统<br>从「方案已定」到「可交付」的决策清单</h1>
+  <p class="sub">输入：开题报告（2026-10-16 院审通过）· qa-loop 可迁移框架（8 模式 / 7 方法论）· 设计方案汇报（HTML）</p>
+  <div class="meta">
+    <span><b>议题</b> 8 组</span>
+    <span><b>结论</b> 12 条</span>
+    <span><b>待验证假设</b> 3 项</span>
+    <span><b>日期</b> 2026-10-19</span>
+  </div>
+</header>
+
+<div class="lead">
+  <div class="item"><span class="num">1</span><p>当前瓶颈<b>不是想不出创新点</b>，而是<b>落地口径不统一</b>。开题报告与设计方案在题量、门控阈值、语料范围上存在 4 处硬冲突，若不先锁死，实验章无法自洽，答辩时一问即穿。</p></div>
+  <div class="item"><span class="num">2</span><p>真正立得住的差异<b>不是「用了 Agent Loop」</b>——那是通用工程组合，评委一句「和 ReAct / Self-RAG 差在哪」就能问穿。可辩护的是<b>法律域三条确定性规则</b>：条文号锚定、时效守卫、可审计拒答。</p></div>
+  <div class="item"><span class="num">3</span><p>最大的隐性风险不在模型，在<b>语料与标注</b>。1260 条能否完整结构化、60 题 gold 标注是否客观，直接决定论文成败。建议先做<b>72 小时三项验证</b>，再决定是否扩语料、换模型。</p></div>
+</div>
+
+<h2>一、先划边界：什么已经定了，什么还能议</h2>
+<p>头脑风暴最容易犯的错，是把已拍板的决策重新讨论一遍。以下六项在开题报告与技术方案中已经闭环，<strong>本轮不再发散</strong>；脑暴只允许落在「参数、语义规则、评测、范围」四类可变量上。</p>
+
+<table>
+  <thead><tr><th style="width:22%">维度</th><th style="width:44%">已决内容</th><th style="width:20%">来源</th><th style="width:14%">可否再议</th></tr></thead>
+  <tbody>
+    <tr><td>角色三分</td><td>模型决策 / 系统执行 / 代码验收，边界不混</td><td>开题 §2.1、框架 M3</td><td>否</td></tr>
+    <tr><td>循环结构</td><td>五步循环（门控→渲染→决策→执行→回填）+ 六门控 + 三出口</td><td>开题 §2.1、框架 P1</td><td>结构否，阈值可议</td></tr>
+    <tr><td>检索层</td><td>BGE 中文向量 + FAISS + BM25(jieba) + RRF 融合</td><td>开题 §3.2</td><td>模型规模可议</td></tr>
+    <tr><td>引用机制</td><td>条级切分 + 稳定 ID <code>《法名》#第N条</code></td><td>方案 §5.2</td><td>否</td></tr>
+    <tr><td>实验范式</td><td>同系统双模式（固定流水线 vs Agent Loop）对照</td><td>开题 §2.1-5</td><td>否</td></tr>
+    <tr><td>交付形态</td><td>FastAPI + SSE 流式 + SQLite 会话 + 轨迹日志</td><td>方案 §6.1</td><td>否</td></tr>
+  </tbody>
+</table>
+
+<div class="callout"><p><b>判断：</b>这套方案的完整度已经超过多数本科毕设的开题水平。继续「想更多功能」的边际收益接近零，真正的风险全部集中在<b>实现口径</b>与<b>证据可复现性</b>上。因此本轮脑暴的重心是「减法」与「判定语义」，不是「加法」。</p></div>
+
+<h2>二、八组想法集群</h2>
+
+<h3><span class="idx">C1</span>创新点怎么表达才不被问穿</h3>
+
+<div class="idea">
+  <div class="h"><b>想法 1｜把「受控自主循环」作为主创新</b><span class="tag t-mid">存疑</span></div>
+  <p>六门控 + 三出口确实漂亮，但它是 qa-loop 框架 P1 的迁移应用，且 ReAct / Self-RAG 已覆盖「多轮 + 反思」的骨架。作为<strong>工程能力</strong>成立，作为<strong>研究贡献</strong>偏弱。</p>
+</div>
+
+<div class="idea">
+  <div class="h"><b>想法 2｜把「L2 条文号锚定」作为主创新</b><span class="tag t-yes">采纳</span></div>
+  <p>这是法律域独有的确定性检验：要求「《X 法》第 N 条」必须同时满足<strong>该法现行有效文本中存在</strong>且<strong>在本轮证据池中被引用</strong>。可形式化、可度量（条文幻觉率）、可对照（有无该规则两组）。这是全篇最值钱的一条。</p>
+</div>
+
+<div class="idea">
+  <div class="h"><b>想法 3｜增补「时效守卫」：废止法映射表</b><span class="tag t-yes">采纳</span></div>
+  <p>开题提到「入库锁定现行有效文本」，但这只是<strong>语料侧</strong>的处理，挡不住模型在正文里凭记忆写「根据《合同法》第 107 条」。补一张 <code>repealed_map</code>（合同法→民法典合同编、婚姻法→婚姻家庭编…），在验收阶段做第二道拦截。实现成本约半天，答辩说服力显著提升。</p>
+</div>
+
+<div class="idea">
+  <div class="h"><b>想法 4｜「可审计拒答」：拒答要给证据清单</b><span class="tag t-yes">采纳</span></div>
+  <p>现有设计的降级是「未检索到相关条文」+ 空引用。可升级为：附上<strong>已执行查询、已召回但未采用的条文、判定理由</strong>。把「宁不答」从一句免责话术，变成一条可复核的证据链——这恰好呼应框架 M6「把失败变成可观测对象」。</p>
+</div>
+
+<div class="idea">
+  <div class="h"><b>想法 5｜新增一等指标「引用闭环率」</b><span class="tag t-yes">采纳</span></div>
+  <p>定义：答案中每一条规范性论断，是否有至少一条通过锚定的引用支撑。比「引用正确率」（只查引用本身对不对）更贴近用户真实信任。计算需人工抽检，建议只在 60 题上标注，不做全量。</p>
+</div>
+
+<div class="idea">
+  <div class="h"><b>想法 6｜把「双模式对照」当创新点</b><span class="tag t-no">否决</span></div>
+  <p>对照实验是<strong>证据</strong>，不是<strong>贡献</strong>。论文里的正确位置是第四章实验设计，而不是第一章创新点。混淆二者会让评委认为你把「做了实验」当成了「提出方法」。</p>
+</div>
+
+<div class="callout"><p><b>收敛结论：</b>创新点表述写成 <b>「一个受控机制 + 三条领域规则 + 一组可复现证据」</b>——机制指预算门控与三出口，规则指条文号锚定 / 时效守卫 / 可审计拒答，证据指双模式对照与预算敏感性分析。这比「基于 Agent Loop 与 RAG」这种题目式表述具体得多。</p></div>
+
+<h3><span class="idx">C2</span>语料范围：对抗「范围蔓延」</h3>
+
+<table>
+  <thead><tr><th style="width:26%">方案</th><th style="width:34%">内容</th><th style="width:40%">判断</th></tr></thead>
+  <tbody>
+    <tr><td>全量方案</td><td>民法典 + 20 余部民事商事单行法</td><td><span class="tag t-no">否决</span> 范围无边界。每增一部法，评测题、gold 标注、验收回归同步膨胀，16 周内必然失控。</td></tr>
+    <tr><td>收缩方案</td><td>民法典全文（7 编 1260 条）+ 6 部高频单行法</td><td><span class="tag t-yes">采纳</span> 建议：公司法、劳动合同法、消费者权益保护法、保险法、合伙企业法、个人信息保护法。</td></tr>
+    <tr><td>准入标准</td><td>每部法至少能支撑 2 道评测题</td><td>写进选料规则。撑不起题的，即便相关也不入库——避免「收了不用」的假覆盖。</td></tr>
+  </tbody>
+</table>
+<p>关键动作：把语料范围写成<strong>一句可引用的范围声明</strong>，同时出现在论文第三章与系统首屏。答辩被问「为什么不含 X 法」时，答案是「范围声明已界定」，而不是「时间不够」。</p>
+
+<h3><span class="idx">C3</span>条号工程：最容易被低估的地基</h3>
+<p>整套 L2 锚定的正确性，最终压在一个中文数字解析器上。这件事看起来琐碎，但它是唯一「写错就全盘失真」的模块。</p>
+<ul>
+  <li><strong>双向解析</strong>：<code>第五百七十七条</code> ⇄ <code>577</code>，覆盖「十 / 百 / 千 / 零」的组合规则（如「一千二百六十」「一百零一」「二十」）。</li>
+  <li><strong>层级解析</strong>：<code>第X条第一款第（二）项</code> 需拆成三元组，检索用条、引用回条、展示到款。</li>
+  <li><strong>单测基线</strong>：至少 30 个用例，必须覆盖第一条 / 第十条 / 第二十条 / 第一百条 / 第一百零一条 / 第一千二百六十条 / 带「零」的中段。</li>
+</ul>
+<div class="callout warn"><p><b>风险提示：</b>中文数字解析若在实现后期才发现边界错误，会导致已标注的 60 题 gold 条号集体偏移，返工成本极高。<b>建议第一天写、第一周锁死。</b></p></div>
+
+<h3><span class="idx">C4</span>L2 锚定的判定语义：防「大面积误杀」</h3>
+<p>这是全篇最容易埋雷的地方。答案里出现的「第 N 条」有三种完全不同的语义，若一律要求命中证据池，会误杀大量正确回答，实验数据直接失真。</p>
+
+<table>
+  <thead><tr><th style="width:26%">形态</th><th style="width:34%">示例</th><th style="width:40%">处置</th></tr></thead>
+  <tbody>
+    <tr><td>外部引用断言</td><td>「《民法典》第五百七十七条规定，当事人一方不履行合同义务…」</td><td><span class="tag t-yes">执行锚定</span> 必须同时满足：法名匹配 + 条号存在于现行文本 + 该条在本轮证据池内。</td></tr>
+    <tr><td>条文内部转引</td><td>被引原文本身写着「依照本法第五百零九条的规定」</td><td><span class="tag t-mid">豁免</span> 这是原文内容，不是模型的引用主张。强制锚定会误杀，且这类转引在法典中极常见。</td></tr>
+    <tr><td>泛指 / 无条号</td><td>「根据合同编的相关规定」「依据法律规定」</td><td><span class="tag t-mid">不触发</span> 记日志，统计为「无锚定论断」，计入引用闭环率的分母。</td></tr>
+  </tbody>
+</table>
+<p>另需一条归一化前置：模型可能写「第五百七十七条」，也可能写「第 577 条」，二者必须先归一为同一 key 再比对。这条不做，误杀率会让实验结论完全不可信。</p>
+
+<h3><span class="idx">C5</span>L1 数值锚定的边界：定位为辅助</h3>
+<p>开题的表述是「日期、金额、比例等关键数值能在被引条文原文中找到」。但法律文本的表达习惯会造成系统性误判：</p>
+<ul>
+  <li>条文写「三十日」，回答写「一个月」；条文写「百分之二十」，回答写「两成」。</li>
+  <li>条文写「自知道或者应当知道之日起三年」，回答写「诉讼时效 3 年」。</li>
+</ul>
+<p><strong>建议：</strong>L1 只校验<strong>带明确单位的高置信数值</strong>（金额、期限、比例），并配一张同义换算白名单（30 日≈一个月、3 年≈36 个月）。L1 定位为辅助规则，主战场交给 L2。论文里必须写明这条「误杀—漏杀」的权衡，否则会被追问「你的锚定是不是过度拦截」。</p>
+
+<h3><span class="idx">C6</span>循环参数：把「待定」变成「可分析」</h3>
+<p>开题写「阈值待实验阶段确定」，设计方案却已写死 6 轮 / 240 s / 40 K / 6 动作。二者不一致，且都缺少调参依据。</p>
+<ul>
+  <li><strong>主配置建议</strong>：8 轮 / 300 s / 60 K token / 10 动作 / 连续 2 轮无进展。理由：民事跨法综合题通常需要 3~4 次检索，6 轮余量偏紧。</li>
+  <li><strong>增量实验</strong>：做 4 / 8 / 12 轮三档预算的敏感性分析，画「完成率—成本」曲线。这是低成本、高分值的实验设计，能把「拍脑袋定 8 轮」变成「有依据选 8 轮」。</li>
+  <li><strong>DOOM 指纹升级</strong>：仅用「工具名 + 查询串」判断等价动作会漏判——模型换同义词后指纹不同，但检索结果完全一致。建议叠加<strong>结果集 Jaccard &gt; 0.9</strong> 作为等价判据。</li>
+  <li><strong>无进展判据</strong>：定义为「证据池新增条数为 0 <em>且</em> 无新诊断信息」。注意：检索成功但结果为空，属于无进展，不属于进展。</li>
+</ul>
+
+<h3><span class="idx">C7</span>评测集：先定标注规则，再动笔</h3>
+<ul>
+  <li><strong>题量与配比冲突</strong>：开题 50 题（15/10/10/10/5），方案 60 题（20/15/10/10/5）。任选其一并全篇统一，建议按开题的 50 题执行——对外承诺已院审通过，改题量需向导师说明。</li>
+  <li><strong>每题三字段</strong>：<code>gold_articles[]</code>（标准条文号集合，可多值）、<code>key_points[]</code>（3~5 条要点）、<code>answerable</code>（是否库内可答）。</li>
+  <li><strong>指标要拆细</strong>：引用正确率 = 精确率与召回率分开报（|预测∩gold| / |预测| 与 / |gold|）。只报一个数，会被追问「你的分母是什么」。</li>
+  <li><strong>基线公平性</strong>：两模式必须共用同一检索层、同一模型、同一 prompt 骨架，<strong>唯一变量是编排结构</strong>。这一条不写清楚，全部对照数据作废。</li>
+  <li><strong>标注流程</strong>：本人标注 + 导师抽检 20 题，记录分歧与裁决理由。本科毕设做到这一步已足够，但要写进论文的效度说明。</li>
+</ul>
+
+<h3><span class="idx">C8</span>合规与超范围：开题未写，答辩必问</h3>
+<p>这是三份材料共同遗漏的一块，也是唯一涉及法律风险的部分。成本极低，收益极高。</p>
+<ul>
+  <li><strong>免责声明</strong>：首屏与每次回答尾部注明「本回答基于公开法条自动生成，不构成法律意见」。</li>
+  <li><strong>超范围分支</strong>：刑事、行政、具体诉讼策略、正在进行的案件 → 不进入循环，直接输出引导话术（转法律援助 / 专业律师）。这应作为验收判定树的一个<strong>前置分支</strong>，与「寒暄直答豁免」并列。</li>
+  <li><strong>数据合规</strong>：不持久化真实姓名、身份证号、联系方式；轨迹日志做脱敏；演示用构造问题。</li>
+</ul>
+
+<hr class="rule">
+
+<h2>三、优先级矩阵：把力气花在能被看见的地方</h2>
+<p>按「答辩收益」与「实现成本」两维切四象限。判断标准很实际：<strong>能否在 20 分钟答辩里被讲成一个决策</strong>。</p>
+
+<div class="quad">
+  <div class="box q1">
+    <h4>① 必做 · 高收益 / 低成本</h4>
+    <ul>
+      <li>中文条号双向解析器 + 30 用例</li>
+      <li>FakeLLM 四类异常端到端测试</li>
+      <li>时效守卫（废止法映射表）</li>
+      <li>可审计拒答的证据清单</li>
+      <li>免责声明 + 超范围引导分支</li>
+      <li>语料范围声明</li>
+    </ul>
+  </div>
+  <div class="box q2">
+    <h4>② 核心投入 · 高收益 / 高成本</h4>
+    <ul>
+      <li>六门控 + 三出口状态机</li>
+      <li>五步验收判定树 + L2 锚定</li>
+      <li>混合检索 + 父条补全</li>
+      <li>双模式对照实验（50 题 × 6 指标）</li>
+      <li>SSE 事件序 + 引用跳转</li>
+    </ul>
+  </div>
+  <div class="box q3">
+    <h4>③ 可延后 · 低收益 / 高成本</h4>
+    <ul>
+      <li>Embedding 规模消融（small vs base）</li>
+      <li>复杂指代消解模型（近 5 轮投影已够）</li>
+      <li>前端视觉打磨</li>
+      <li>多轮会话长期记忆</li>
+    </ul>
+  </div>
+  <div class="box q4">
+    <h4>④ 明确不做 · 负收益</h4>
+    <ul>
+      <li>接入 LangGraph 等重型框架</li>
+      <li>为「偶发漏引用」加自动补引兜底<sup>※</sup></li>
+      <li>追求测试全绿</li>
+      <li>全量 20 余部单行法入库</li>
+    </ul>
+  </div>
+</div>
+<p style="font-size:13px;color:var(--ink-3);margin-top:-10px;">※ 框架文档「反模式二」的裁决：补丁式兜底掩盖责任错配。正确做法是明确「执行权归系统、验收权归代码」，接受偶发指标不好看，换取行为可解释。</p>
+
+<hr class="rule">
+
+<h2>四、72 小时三项验证：决定后续路线的分叉点</h2>
+<p>这三项不是「准备工作」，而是<strong>带失败预案的决策实验</strong>。任何一项不达标，后续路线都要改，越早做越省返工。</p>
+
+<ol class="steps">
+  <li>
+    <b>V1 · 语料可得性与完整性（0.5 天）</b>
+    <p>判据：民法典 1260 条齐全；条号解析成功率 100%；随机抽 20 条与官方文本逐字比对一致。<br>
+    失败预案：改用本地 docx 源 + 人工校验 30 条 + 声明「以 XX 版本为准」。<strong>此项不通过，L2 锚定不成立，整个方案的立论基础失效。</strong></p>
+  </li>
+  <li>
+    <b>V2 · 检索下限（1 天）</b>
+    <p>判据：抽取 30 道单条检索题，gold 条文落在 Top-5 内的比例 ≥ 70%。<br>
+    失败预案：依次尝试 bge-base-zh 替换 small → 提高 BM25 权重 → 加一张 30 条的口语—法言法语映射表。<br>
+    这一项的结论直接决定论文里「检索层选型」章节怎么写。</p>
+  </li>
+  <li>
+    <b>V3 · 模型契约稳定性（1 天）</b>
+    <p>判据：20 次调用中，<code>submit_plan</code> / <code>submit_answer</code> 的必需键缺失率 &lt; 5%；记录多工具调用占比。<br>
+    失败预案：启用框架 P4「契约吸收」——必需键改为<strong>必填但允许空串</strong>，加幂等归一化层，不靠加提示词硬顶。<br>
+    参考量级：qa-loop 实测约 12% 的响应会一次发多个工具调用，只取第一个会静默丢掉一半工作。</p>
+  </li>
+</ol>
+<div class="callout"><p><b>V0（2 小时，随时可做）：</b>确认本机环境能跑通「一条命令启动」的最小骨架——Python 版本、FAISS 安装、Embedding 模型离线加载。这三件任一卡住，都会吃掉整整一天。</p></div>
+
+<hr class="rule">
+
+<h2>五、口径统一清单：写论文前必须锁死的 5 处冲突</h2>
+<p>这些不是「细节」，而是会让实验章与开题报告对不上的硬伤。建议现在就做一张对照表，逐项签字确认。</p>
+
+<table>
+  <thead><tr><th style="width:20%">冲突项</th><th style="width:32%">开题报告</th><th style="width:32%">设计方案 / 其他</th><th style="width:16%">建议裁决</th></tr></thead>
+  <tbody>
+    <tr><td>评测题量</td><td>50 题（15/10/10/10/5）</td><td>60 题（20/15/10/10/5）</td><td>按 50 题（已院审）</td></tr>
+    <tr><td>门控阈值</td><td>「待实验阶段确定」</td><td>6 轮 / 240 s / 40 K / 6 动作</td><td>8 轮 / 300 s / 60 K / 10 动作 + 敏感性分析</td></tr>
+    <tr><td>单行法范围</td><td>「酌情纳入相关单行法」</td><td>20+ 部</td><td>6 部，写范围声明</td></tr>
+    <tr><td>Python 版本</td><td>3.11</td><td>本机为 3.13</td><td>以开题为准，容器化锁定</td></tr>
+    <tr><td>引用正确率口径</td><td>未拆精确/召回</td><td>未定义</td><td>拆为 P / R 分报</td></tr>
+  </tbody>
+</table>
+<p style="font-size:13.5px;color:var(--ink-3);">原则：<strong>对外承诺以开题报告为准</strong>（已通过院审），实现细节可偏离但要留决策记录。凡偏离，在论文「系统设计」章补一句「与开题方案的差异及原因」——这句话本身就是加分项，说明你有工程判断而非照抄。</p>
+
+<h2>六、风险台账</h2>
+<table>
+  <thead><tr><th style="width:24%">风险</th><th style="width:34%">真实影响</th><th style="width:42%">对策</th></tr></thead>
+  <tbody>
+    <tr><td>语料结构化超期</td><td>连锁拖垮检索、验收、实验三条线，是最可能的时间黑洞</td><td>设 1 周硬闸：未闭环立即缩到「民法典 + 3 部法」，范围换时间</td></tr>
+    <tr><td>API 配额 / 网络波动</td><td>实验中断，数据不可复算</td><td>双端点可配 + 全量轨迹落盘 + 缓存回放；实验脚本支持断点续跑</td></tr>
+    <tr><td>论文查重</td><td>参考资料为他人项目文档，措辞相似度风险高</td><td>机制可借鉴，<strong>措辞必须重写</strong>；引用 qa-loop 文档处明确标注来源</td></tr>
+    <tr><td>「创新性不足」质疑</td><td>答辩高频问题，直接决定评分档位</td><td>用「三条领域规则 + 一组消融/敏感性实验」回答，不用「我用了 Agent」回答</td></tr>
+    <tr><td>L2 误杀导致指标失真</td><td>实验数据不可信，结论被推翻</td><td>C4 的三种形态豁免先实现，再跑实验；误杀率单独统计并报告</td></tr>
+  </tbody>
+</table>
+
+<h2>七、下一步：三条路径，一条推荐</h2>
+<table>
+  <thead><tr><th style="width:12%">选项</th><th style="width:46%">内容</th><th style="width:42%">适用判断</th></tr></thead>
+  <tbody>
+    <tr><td>A（推荐）</td><td>直接搭可运行骨架：语料解析 → 索引 → 门控 → 验收 → FakeLLM 测试，目标 3 天内跑通一条端到端链路</td><td>方案已经不是瓶颈，代码才是。<strong>先有可跑的闭环，再谈优化</strong>——这条路线能最快暴露真实问题</td></tr>
+    <tr><td>B</td><td>先做 V1~V3 三项验证，拿到数据再定技术选型</td><td>适合对语料可得性没把握、或想先确定 embedding 选型的情况</td></tr>
+    <tr><td>C</td><td>先写论文第 3 章（系统设计），把口径固化后再编码</td><td>适合写作能力强、担心后期返工的情况；风险是设计脱离实现</td></tr>
+  </tbody>
+</table>
+
+<div class="callout"><p><b>推荐 A 的理由：</b>本项目的复杂度集中在「判定语义」而非「功能数量」，而判定语义只有在真实数据上跑过才知道对错。先搭骨架、先跑 V1，能在第 1 周就发现 80% 的隐藏问题；若先写论文，很可能写完再改，返工量更大。</p></div>
+
+<footer>
+  头脑风暴纪要 · 基于开题报告、qa-loop 可迁移框架、设计方案汇报三份材料整理 · 2026-10-19<br>
+  本文区分「已决事项」与「待议变量」，所有判断均给出取舍理由；标注为「建议」的内容尚未经导师确认。
+</footer>
+
+</div>
+</body>
+</html>

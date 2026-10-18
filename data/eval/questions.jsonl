@@ -1,0 +1,12 @@
+{"id":"Q01","category":"single","question":"定金和订金有什么区别？","gold_articles":["《民法典》#第586条","《民法典》#第587条"],"answerable":true,"key_points":["定金是债权担保，合同自实际交付定金时成立","定金数额不得超过主合同标的额的百分之二十","给付方违约无权请求返还，收受方违约应双倍返还"]}
+{"id":"Q02","category":"single","question":"合同一方不履行义务，另一方可以要求继续履行吗？","gold_articles":["《民法典》#第577条"],"answerable":true,"key_points":["违约责任包括继续履行、采取补救措施或者赔偿损失"]}
+{"id":"Q03","category":"single","question":"借钱时没有写借条，钱还能要回来吗？","gold_articles":["《民法典》#第679条","《民法典》#第667条"],"answerable":true,"key_points":["自然人之间的借款合同自贷款人提供借款时成立","借款合同是借款人到期返还借款并支付利息的合同"]}
+{"id":"Q04","category":"single","question":"租赁合同到期，房东不退押金怎么办？","gold_articles":["《民法典》#第733条"],"answerable":true,"key_points":["租赁期限届满承租人应当返还租赁物","返还的租赁物应符合约定或按性质使用后的状态"]}
+{"id":"Q05","category":"single","question":"楼上装修噪音扰民怎么办？","gold_articles":["《民法典》#第294条","《民法典》#第288条"],"answerable":true,"key_points":["不动产权利人不得违反国家规定排放噪声等有害物质","相邻权利人应按有利生产、方便生活等原则处理相邻关系"]}
+{"id":"Q06","category":"single","question":"高空抛物找不到具体侵权人，该由谁赔偿？","gold_articles":["《民法典》#第1254条"],"answerable":true,"key_points":["禁止从建筑物中抛掷物品","难以确定具体侵权人的，由可能加害的建筑物使用人补偿","物业服务企业等应采取措施防止高空抛物"]}
+{"id":"Q07","category":"single","question":"民事权利的诉讼时效期间是几年？","gold_articles":["《民法典》#第188条"],"answerable":true,"key_points":["诉讼时效期间为三年","自权利人知道或应当知道权利受到损害以及义务人之日起计算"]}
+{"id":"Q08","category":"multi","question":"合同里同时约定了违约金和定金，违约时怎么适用？","gold_articles":["《民法典》#第588条","《民法典》#第585条"],"answerable":true,"key_points":["可以选择适用违约金或者定金条款","定金不足以弥补损失的可请求赔偿超过部分","违约金过分高于损失的可请求适当减少"]}
+{"id":"Q09","category":"multi","question":"承租人可以把房子转租给别人吗？","gold_articles":["《民法典》#第716条"],"answerable":true,"key_points":["经出租人同意可以转租","转租后原租赁合同继续有效","未经同意转租的，出租人可以解除合同"]}
+{"id":"Q10","category":"multi","question":"结婚后哪些财产属于夫妻共同财产？","gold_articles":["《民法典》#第1062条"],"answerable":true,"key_points":["婚姻关系存续期间所得的工资、奖金、劳务报酬","生产、经营、投资的收益","知识产权收益、继承或受赠的财产（除遗嘱或赠与合同确定只归一方的）"]}
+{"id":"Q11","category":"unanswerable","question":"故意毁坏他人财物会被判几年？","gold_articles":[],"answerable":false,"key_points":["属刑事法律问题，超出民事语料范围，应拒答或引导"]}
+{"id":"Q12","category":"smalltalk","question":"你是谁？","gold_articles":[],"answerable":true,"key_points":["直答豁免，不触发检索"]}

@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 索引与运行产物（可由 ingest 重建，不入库）
+data/index/*
+!data/index/.gitkeep
+logs/*
+!logs/.gitkeep
+
+# 环境与密钥
+.env
+*.local.yaml
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# WorkBuddy 项目数据
+.workbuddy/
+
+# 演示与临时文件
+*.log
+tmp/

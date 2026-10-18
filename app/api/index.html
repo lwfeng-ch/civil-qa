@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>民法典智能问答 · 民事法律咨询</title>
+<style>
+  :root{
+    --bg:#f7f6f3; --card:#fff; --ink:#1c1c1e; --ink2:#55555b; --ink3:#8a8a91;
+    --line:#e4e0d8; --accent:#8c2f2f; --blue:#274b6d; --green:#2f6b4f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.8}
+  .top{border-bottom:1px solid var(--line);background:#fff}
+  .top .in{max-width:860px;margin:0 auto;padding:18px 24px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .top h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.01em}
+  .top .tag{font-size:11px;color:var(--accent);border:1px solid #e6d2ce;background:#fbf3f1;padding:1px 7px;border-radius:2px}
+  .top .note{margin-left:auto;font-size:12px;color:var(--ink3)}
+  main{max-width:860px;margin:0 auto;padding:28px 24px 80px}
+  .ask{background:var(--card);border:1px solid var(--line);border-radius:3px;padding:18px}
+  textarea{width:100%;min-height:76px;border:1px solid var(--line);border-radius:2px;padding:12px 14px;
+    font:inherit;font-size:14.5px;resize:vertical;outline:none;background:#fdfcfa}
+  textarea:focus{border-color:#c9beb0}
+  .row{display:flex;gap:10px;align-items:center;margin-top:12px}
+  button{background:var(--ink);color:#fff;border:0;padding:9px 22px;border-radius:2px;font:inherit;
+    font-size:14px;cursor:pointer}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .hint{font-size:12px;color:var(--ink3)}
+  .samples{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .sample{font-size:12.5px;color:var(--blue);background:#f1f5f8;border:1px solid #dde7ee;
+    padding:4px 10px;border-radius:12px;cursor:pointer}
+  .sample:hover{background:#e8eff5}
+
+  .progress{margin:18px 0;display:none}
+  .step{display:flex;gap:10px;font-size:13px;color:var(--ink2);padding:5px 0;align-items:baseline}
+  .dot{width:6px;height:6px;border-radius:50%;background:#c9c4ba;margin-top:9px;flex:none}
+  .step.run .dot{background:var(--accent)}
+  .step.done .dot{background:var(--green)}
+  .step .t{color:var(--ink3);font-size:12px;margin-left:auto}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:3px;margin-top:18px;overflow:hidden}
+  .card .hd{padding:12px 20px;border-bottom:1px solid var(--line);font-size:13px;font-weight:700;
+    display:flex;align-items:center;gap:10px}
+  .chip{font-size:11px;font-weight:600;padding:1px 8px;border-radius:2px}
+  .c-pass{background:#e7f0ea;color:var(--green)}
+  .c-soft{background:#f7efdc;color:#8a6416}
+  .c-bad{background:#f3e9e7;color:var(--accent)}
+  .card .bd{padding:20px 22px;font-size:15px}
+  .card .bd p{margin:0 0 10px}
+  blockquote{margin:14px 0 0;padding:10px 14px;background:#faf9f6;border-left:3px solid var(--line);
+    font-size:12.5px;color:var(--ink3)}
+  .cite{border-top:1px solid var(--line);padding:14px 22px}
+  .cite .item{padding:9px 0;border-bottom:1px dashed var(--line)}
+  .cite .item:last-child{border-bottom:0}
+  .cite .id{font-size:13px;color:var(--accent);font-weight:700;cursor:pointer}
+  .cite .txt{font-size:13px;color:var(--ink2);margin-top:3px}
+  .meta{font-size:12px;color:var(--ink3);margin-top:10px}
+  .err{color:var(--accent);font-size:13px}
+  footer{max-width:860px;margin:0 auto;padding:0 24px 40px;font-size:11.5px;color:var(--ink3);line-height:1.9}
+</style>
+</head>
+<body>
+<div class="top"><div class="in">
+  <h1>民法典智能问答</h1>
+  <span class="tag">Agent Loop + 确定性验收</span>
+  <span class="note">引用可核验 · 不编造条文</span>
+</div></div>
+
+<main>
+  <div class="ask">
+    <textarea id="q" placeholder="用日常语言描述你的民事法律问题，例如：房东不退押金怎么办？"></textarea>
+    <div class="row">
+      <button id="go">提问</button>
+      <span class="hint">回答仅基于现行有效法条，不构成法律意见</span>
+    </div>
+    <div class="samples">
+      <span class="sample">定金和订金有什么区别？</span>
+      <span class="sample">房东不退押金怎么办？</span>
+      <span class="sample">借款没有写借条还能要回来吗？</span>
+      <span class="sample">楼上装修噪音扰民怎么办？</span>
+    </div>
+  </div>
+
+  <div class="progress" id="prog"></div>
+  <div id="out"></div>
+</main>
+
+<footer>
+  系统仅检索《中华人民共和国民法典》现行有效文本并给出行号级引用；回答不构成法律意见，具体个案请咨询执业律师。<br>
+  超范围问题（刑事、诉讼策略、文书代写）将被引导至专业渠道。
+</footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const out = $('#out'), prog = $('#prog'), btn = $('#go');
+
+document.querySelectorAll('.sample').forEach(el => {
+  el.onclick = () => { $('#q').value = el.textContent; ask(); };
+});
+btn.onclick = ask;
+$('#q').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask();
+});
+
+function addStep(label, cls) {
+  const d = document.createElement('div');
+  d.className = 'step ' + (cls || 'run');
+  const now = new Date().toLocaleTimeString('zh-CN', {hour12:false});
+  d.innerHTML = `<span class="dot"></span><span class="lbl">${label}</span><span class="t">${now}</span>`;
+  prog.appendChild(d);
+  prog.style.display = 'block';
+  return d;
+}
+
+function ask() {
+  const q = $('#q').value.trim();
+  if (!q) return;
+  out.innerHTML = ''; prog.innerHTML = '';
+  btn.disabled = true;
+  addStep('开始处理');
+
+  const es = new EventSource('/api/ask/stream?question=' + encodeURIComponent(q));
+  es.onmessage = ev => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.type === 'progress') {
+      if (msg.stage === 'start') return;
+      const d = msg.detail || {};
+      let label = msg.label;
+      if (msg.stage === 'search' && d.query) label = `检索：${d.query}`;
+      if (msg.stage === 'verify') label = `验收：${d.status === 'pass' ? '通过' : '打回重写'}`;
+      if (msg.stage === 'evidence_delta') label = `证据入池 +${d.new}（累计见下）`;
+      addStep(label, 'done');
+    } else if (msg.type === 'result') {
+      render(msg.data);
+    } else if (msg.type === 'error') {
+      out.innerHTML = `<div class="card"><div class="bd err">请求失败：${msg.message}</div></div>`;
+    }
+  };
+  es.addEventListener('done', () => { es.close(); btn.disabled = false; });
+  es.onerror = () => { es.close(); btn.disabled = false; };
+}
+
+function render(r) {
+  const okMap = {passed:['c-pass','已通过验收'], give_up:['c-soft','证据不足·已拒答'],
+                 degraded:['c-soft','门控降级'], blocked:['c-bad','超出咨询范围']};
+  const [cls, text] = okMap[r.status] || ['c-soft', r.status];
+  const body = r.answer.replace(/\n/g, '<br>').replace(/&lt;/g,'<');
+  let html = `<div class="card">
+    <div class="hd"><span class="chip ${cls}">${text}</span>
+      <span style="color:var(--ink3);font-weight:400;font-size:12px">
+      ${r.rounds} 轮 · ${r.tokens} tokens · ${r.elapsed_s}s${r.gate ? ' · 门控 ' + r.gate : ''}</span></div>
+    <div class="bd">${body}</div>`;
+  if (r.citations && r.citations.length) {
+    html += `<div class="cite"><div style="font-size:12px;color:var(--ink3);margin-bottom:6px">引用条文（可核对原文）</div>`;
+    for (const c of r.citations) {
+      html += `<div class="item"><div class="id">${c.id}　<span style="color:var(--ink3);font-weight:400">${c.context||''}</span></div>
+        <div class="txt">${(c.snippet||'').replace(/</g,'&lt;')}…</div></div>`;
+    }
+    html += `</div>`;
+  }
+  html += `<div class="meta">轨迹会话 ${r.session_id} · 复核路径 ${r.trace_path}</div></div>`;
+  out.innerHTML = html;
+}
+</script>
+</body>
+</html>
