@@ -53,7 +53,7 @@ def test_prior_is_bounded(retriever):
     assert hits
     for h in hits:
         p = h.features.get("prior", 1.0)
-        assert 0.84 <= p <= 1.31
+        assert 0.84 <= p <= 1.36
 
 
 def test_explicit_article_ranked_first(retriever):

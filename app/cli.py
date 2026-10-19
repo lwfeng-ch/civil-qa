@@ -17,6 +17,7 @@ from .config import load_config
 from .corpus.db import build_db
 from .corpus.db import stats as db_stats
 from .corpus.parser import load_jsonl, parse_dir, save_jsonl, validate
+from .eval import run_eval
 from .loop.driver import FakeDriver
 from .loop.engine import Engine, RunResult
 from .retrieval.bm25 import BM25Index
@@ -191,63 +192,27 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if not path.exists():
         print(f"[x] 评测集不存在: {path}")
         return 2
-    items = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
     mode = args.fake or "normal"
-    cfg.llm.provider = "fake" if args.fake else cfg.llm.provider
-
-    rows = []
-    for it in items:
-        c = load_config(args.config)
-        c.llm.provider = cfg.llm.provider
-        if args.fake:
-            c.llm.fake_mode = mode  # type: ignore[attr-defined]
-        engine = Engine(c, driver=FakeDriver(mode=mode) if args.fake else None)
-        res = engine.run(it["question"])
-        pred = {x.article_id for x in res.citations}
-        gold = set(it.get("gold_articles", []))
-        tp = len(pred & gold)
-        prec = tp / len(pred) if pred else 0.0
-        rec = tp / len(gold) if gold else 1.0
-        ok_complete = res.status == "passed"
-        refusal_ok = res.status in {"give_up", "degraded"} if not it.get("answerable", True) else None
-        rows.append(
-            {
-                "q": it["question"],
-                "status": res.status,
-                "rounds": res.rounds,
-                "tokens": res.tokens,
-                "elapsed": res.elapsed_s,
-                "prec": prec,
-                "rec": rec,
-                "complete": ok_complete,
-                "refusal_ok": refusal_ok,
-                "answerable": it.get("answerable", True),
-            }
-        )
-
-    n = len(rows)
-    comp = sum(r["complete"] for r in rows) / n
-    prec_macro = sum(r["prec"] for r in rows) / n
-    rec_macro = sum(r["rec"] for r in rows) / n
-    refusals = [r for r in rows if r["refusal_ok"] is not None]
-    refusal_acc = (sum(bool(r["refusal_ok"]) for r in refusals) / len(refusals)) if refusals else 1.0
-    avg_rounds = sum(r["rounds"] for r in rows) / n
-    avg_tokens = sum(r["tokens"] for r in rows) / n
-    avg_time = sum(r["elapsed"] for r in rows) / n
-
-    print(f"\n评测集: {path}  样本: {n}  模式: {'fake:' + mode if args.fake else cfg.llm.provider}")
+    result = run_eval(cfg, mode=mode, questions_path=path)
+    if result.get("error"):
+        print(f"[x] {result['error']}")
+        return 2
+    s = result["summary"]
+    print(f"\n评测集: {path}  样本: {s['n']}  模式: {mode if args.fake else cfg.llm.provider}")
     print("-" * 60)
-    print(f"完成率        {comp:.1%}")
-    print(f"引用精确率    {prec_macro:.3f}")
-    print(f"引用召回率    {rec_macro:.3f}")
-    print(f"拒答准确率    {refusal_acc:.1%}  (无答案题 {len(refusals)} 道)")
-    print(f"平均轮次      {avg_rounds:.2f}")
-    print(f"平均 token    {avg_tokens:.0f}")
-    print(f"平均耗时      {avg_time:.2f}s")
+    print(f"完成率        {s['completion_rate']:.1%}")
+    print(f"引用精确率    {s['citation_precision']:.3f}")
+    print(f"引用召回率    {s['citation_recall']:.3f}")
+    if s["refusal_accuracy"] is not None:
+        print(f"拒答准确率    {s['refusal_accuracy']:.1%}")
+    print(f"拦截率        {s['blocked_rate']:.1%}")
+    print(f"平均轮次      {s['avg_rounds']:.2f}")
+    print(f"平均 token    {s['avg_tokens']}")
+    print(f"平均耗时      {s['avg_elapsed']:.2f}s")
     print("-" * 60)
-    for r in rows:
-        flag = "✓" if r["complete"] else "×"
-        print(f"{flag} {r['status']:<9} P={r['prec']:.2f} R={r['rec']:.2f} {r['q']}")
+    for r in result["rows"]:
+        flag = "✓" if r["status"] == "passed" else "×"
+        print(f"{flag} {r['status']:<9} P={r['precision']:.2f} R={r['recall']:.2f} {r['question']}")
     return 0
 
 

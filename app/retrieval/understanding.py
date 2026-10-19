@@ -49,6 +49,35 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
     ],
 }
 
+# 章级先验：编的粒度太粗，同一编内「租赁合同」与「融资租赁合同」措辞高度相似，
+# 只按编加权会让融资租赁条文压过普通租赁条文。这里补一层章线索。
+CHAPTER_HINTS: list[tuple[str, list[str]]] = [
+    ("融资租赁合同", ["融资租赁"]),
+    ("租赁合同", ["房东", "租客", "承租人", "出租人", "押金", "租金", "退租", "转租", "租房", "房屋租赁"]),
+    ("借款合同", ["借款", "借条", "欠条", "利息", "高利贷", "还款", "还钱"]),
+    ("买卖合同", ["买卖", "货款", "交付", "标的物", "质量瑕疵", "退货"]),
+    ("赠与合同", ["赠与", "赠送"]),
+    ("保证合同", ["保证人", "连带保证", "一般保证"]),
+    ("物业服务合同", ["物业", "物业费", "小区管理"]),
+    ("承揽合同", ["承揽", "定作", "加工"]),
+    ("保管合同", ["保管", "寄存"]),
+    ("委托合同", ["委托", "受托"]),
+    ("中介合同", ["中介", "居间"]),
+    ("技术合同", ["技术开发", "技术转让", "技术许可"]),
+    ("相邻关系", ["相邻", "采光", "通风", "排水", "噪音", "噪声"]),
+    ("建筑物和物件损害责任", ["高空抛物", "坠物", "外墙脱落"]),
+    ("机动车交通事故责任", ["交通事故", "车祸", "肇事"]),
+    ("医疗损害责任", ["医疗损害", "医疗事故", "误诊"]),
+    ("饲养动物损害责任", ["宠物", "狗咬", "饲养动物"]),
+    ("产品责任", ["产品缺陷", "产品责任", "质量问题"]),
+    ("隐私权和个人信息保护", ["隐私", "个人信息", "人脸识别", "骚扰电话"]),
+    ("结婚", ["结婚", "领证", "婚龄"]),
+    ("离婚", ["离婚", "协议离婚", "冷静期"]),
+    ("家庭关系", ["夫妻共同财产", "抚养费", "赡养", "扶养"]),
+    ("法定继承", ["法定继承", "第一顺序", "第二顺序"]),
+    ("遗嘱继承和遗赠", ["遗嘱", "遗赠"]),
+]
+
 # 程序法/行政/刑事信号：命中即提示可能超出民事实体法语料
 PROCEDURAL_HINTS = ["起诉", "立案", "管辖", "上诉", "执行", "仲裁", "证据", "举证"]
 
@@ -59,6 +88,7 @@ _ARTICLE_RE = re.compile(r"第\s*([0-9]+|[一二三四五六七八九十百千�
 class QueryIntent:
     question: str
     domains: list[tuple[str, float]] = field(default_factory=list)
+    chapters: list[str] = field(default_factory=list)
     explicit_articles: list[int] = field(default_factory=list)
     matched_terms: dict[str, list[str]] = field(default_factory=dict)
     procedural: bool = False
@@ -83,6 +113,7 @@ class QueryIntent:
         return {
             "question": self.question,
             "domains": [{"name": d, "score": round(s, 2)} for d, s in self.domains],
+            "chapters": self.chapters,
             "top_domain": self.top_domain,
             "confidence": self.confidence,
             "explicit_articles": self.explicit_articles,
@@ -104,6 +135,12 @@ def analyze(question: str) -> QueryIntent:
                 matched.setdefault(domain, []).append(w)
 
     ranked = sorted(scores.items(), key=lambda x: -x[1])
+
+    chapters: list[str] = []
+    for name, words in CHAPTER_HINTS:
+        if any(w in q for w in words):
+            chapters.append(name)
+
     articles: list[int] = []
     for m in _ARTICLE_RE.finditer(q):
         try:
@@ -114,6 +151,7 @@ def analyze(question: str) -> QueryIntent:
     return QueryIntent(
         question=q,
         domains=ranked,
+        chapters=chapters,
         explicit_articles=sorted(set(articles)),
         matched_terms=matched,
         procedural=any(h in q for h in PROCEDURAL_HINTS),

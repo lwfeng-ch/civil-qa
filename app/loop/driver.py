@@ -151,12 +151,22 @@ class FakeDriver:
         if not ids:
             return Decision("submit_answer", {"answer": "现有语料中未找到可支撑该问题的条文。"}, "")
 
-        refs = "".join(f'<ref id="{i}"/>' for i in ids[:2])
-        return Decision(
-            "submit_answer",
-            {"answer": f"就你提出的问题，可依据以下条文判断：{refs}。请结合具体事实对照条文适用。"},
-            "",
+        # 抽取式作答：直接引用得分最高条文的原文首句，避免"假答案"看起来像真答案
+        top = sorted(runtime.evidence.items.values(), key=lambda x: -x.score)
+        main = top[0].text.strip()
+        cut = main[:140]
+        for sep in ("。", "；"):
+            idx = cut.find(sep)
+            if idx > 20:
+                cut = cut[: idx + 1]
+                break
+        refs = "".join(f'<ref id="{e.id}"/>' for e in top[:2])
+        answer = (
+            f"依据{refs}：{cut}\n\n"
+            "结合你的问题，可对照上述条文的适用条件判断自身情况；"
+            "若事实与条文不完全对应，建议补充合同约定、时间与金额等细节后再问一次。"
         )
+        return Decision("submit_answer", {"answer": answer}, "")
 
     @staticmethod
     def _queries(q: str) -> list[str]:

@@ -12,6 +12,10 @@ data/index/*
 logs/*
 !logs/.gitkeep
 
+# 前端
+web/node_modules/
+web/.vite/
+
 # 环境与密钥
 .env
 *.local.yaml

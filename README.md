@@ -124,6 +124,9 @@ python -m app.cli retrieval "房东不退押金怎么办？"
 | 五步验收判定树 | ✅ | L2 条文号锚定、L1 数值锚定、时效守卫 |
 | 轨迹日志 | ✅ | 一行一事件 JSON，可复算 |
 | Web + SSE | ✅ | 过程事件推送 + 引用清单 |
+| 用户端问答 | ✅ | Vue 3 单页：多轮会话、流式过程、引用展开 |
+| 管理控制台 | ✅ | Vue 3 单页：概览 / 测试台 / 检索调试 / 语料 / 评测 / 轨迹 / 配置 |
+| 多轮会话存储 | ✅ | SQLite `data/sessions.db`，最近 5 轮投影 |
 | 真实模型接入 | ⚙️ 待配置 | JSON 协议已实现，Function Calling 待补 |
 | 款级子块索引 | ⏳ 待做 | 当前以「条」为最小单元，长条文检索会被稀释 |
 | 双模式对照实验 | ⏳ 待做 | 固定流水线基线尚未实现 |
@@ -140,9 +143,31 @@ python -m app.cli stats                     # 语料统计
 python -m app.cli retrieval "房东不退押金怎么办？"   # 检索诊断
 python -m app.cli demo                      # 七类场景（离线，无需 API）
 python -m app.cli ask "定金和订金有什么区别？"
-python -m app.cli serve                     # http://127.0.0.1:8000
 pytest -q
 ```
+
+### 启动 Web 应用
+
+```bash
+python -m app.cli serve      # http://127.0.0.1:8000
+```
+
+- `/` 用户端问答（多轮对话、流式过程、引用可展开）
+- `/admin/dashboard` 管理控制台（概览 / 测试台 / 检索调试 / 语料 / 评测 / 轨迹 / 配置）
+
+### 前端开发与构建
+
+```bash
+cd web
+npm install --registry=https://registry.npmmirror.com
+npm run dev                  # 开发服务器 5173，自动代理 /api 到 8000
+
+# 构建（必须用脚本：esbuild 在中文路径下会报 winapi error #5）
+python scripts/build_web.py
+```
+
+> 构建脚本把源码镜像到 ASCII 临时目录再打包，产物回写 `web/dist`，源码位置不变。
+> 这是 Windows 中文路径下 esbuild 的已知限制，不是工程配置问题。
 
 接真实模型：
 
@@ -152,6 +177,8 @@ export CIVIL_QA_API_KEY=sk-xxx
 export CIVIL_QA_BASE_URL=https://api.deepseek.com/v1
 export CIVIL_QA_MODEL=deepseek-chat
 ```
+
+未配置时前端会显示「离线演示模式」，回答由条文抽取模拟生成，仅用于验证链路与引用核验。
 
 启用语义检索与精排：
 
@@ -188,7 +215,25 @@ app/
 │   ├── anchor.py        # L2 条文号锚定 + L1 数值锚定
 │   ├── repeal.py        # 时效守卫（废止法映射）
 │   └── verdict.py       # 五步判定树
-└── api/             # 服务层（FastAPI + SSE）
+├── chat/            # 会话层
+│   └── store.py         # 多轮会话存储（SQLite）
+└── api/             # 服务层
+    ├── admin.py         # 管理接口：语料 / 检索 / 评测 / 轨迹 / 配置 / 多轮问答
+    └── server.py        # FastAPI 入口 + SPA 托管
+
+web/                 # Vue 3 前端（Vite）
+├── src/views/
+│   ├── Chat.vue         # 用户端问答
+│   ├── Dashboard.vue    # 管理端概览
+│   ├── Bench.vue        # 问答测试台（异常场景）
+│   ├── Retrieval.vue    # 检索调试
+│   ├── Corpus.vue       # 语料浏览
+│   ├── Eval.vue         # 评测集
+│   ├── Traces.vue       # 运行轨迹
+│   └── Settings.vue     # 参数配置
+└── dist/              # 构建产物（随仓库提交，便于直接运行）
+
+scripts/build_web.py   # 前端构建（绕开中文路径下的 esbuild 限制）
 ```
 
 ---

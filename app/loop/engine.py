@@ -92,6 +92,7 @@ class Engine:
         session_id: str | None = None,
         trace_dir: str | Path = "logs",
         on_event=None,
+        history: list[dict] | None = None,
     ) -> RunResult:
         tracer = Tracer(Path(trace_dir) / "traces.jsonl", session_id, on_event=on_event)
         sid = tracer.session_id
@@ -119,8 +120,13 @@ class Engine:
         pool = EvidencePool()
         messages: list[dict] = [
             {"role": "system", "content": build_system_prompt()},
-            {"role": "user", "content": f"用户问题：{question}"},
         ]
+        # 多轮投影：只回填最近若干轮，且对单条长度设上限，防止上下文被历史挤爆
+        for h in (history or [])[-10:]:
+            content = str(h.get("content") or "").strip()
+            if content:
+                messages.append({"role": h.get("role", "user"), "content": content[:800]})
+        messages.append({"role": "user", "content": f"用户问题：{question}"})
         ever_searched = False
         attempts = 0
         last_verdict: VerdictResult | None = None

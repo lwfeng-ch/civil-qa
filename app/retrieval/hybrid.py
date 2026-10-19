@@ -9,12 +9,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from typing import Sequence
 
 from ..config import Config
 from ..corpus.parser import Article, load_jsonl
 from .bm25 import BM25Index, article_numbers_in_query
 from .understanding import QueryIntent
+
+_CHAPTER_PREFIX = re.compile(r"^第[一二三四五六七八九十百千零〇两]+章\s*")
+
+
+def chapter_title(chapter: str) -> str:
+    """「第十五章  融资租赁合同」-> 「融资租赁合同」。
+
+    注意不能用 contains 判断：「融资租赁合同」包含「租赁合同」，
+    会让章先验错误地同时命中两章，等于没加。
+    """
+    return _CHAPTER_PREFIX.sub("", (chapter or "").strip()).strip()
 
 
 @dataclass
@@ -147,14 +159,16 @@ class Retriever:
         return {a.id for a in self.articles if a.status == "现行有效"}
 
     def _prior(self, art: Article | None, intent: QueryIntent | None, enabled: bool) -> float:
-        """按编加权。上限 1.30、下限 0.85，保证先验不能压过证据本身。"""
-        if art is None or intent is None or not enabled or not intent.domains:
+        """编先验 + 章先验，合计上限 1.35，保证先验压不过证据本身。"""
+        if art is None or intent is None or not enabled:
             return 1.0
-        top = intent.top_domain
-        conf = intent.confidence
-        if art.part == top:
-            return 1.0 + 0.30 * conf
-        return 1.0 - 0.15 * conf
+        w = 1.0
+        if intent.domains:
+            conf = intent.confidence
+            w = 1.0 + 0.30 * conf if art.part == intent.top_domain else 1.0 - 0.15 * conf
+        if intent.chapters and chapter_title(art.chapter) in intent.chapters:
+            w = min(1.35, w * 1.12)
+        return w
 
     def diagnose(self, query: str, intent: QueryIntent | None = None) -> dict:
         """检索诊断：把「为什么召回它」摊开，用于调参与答辩演示。"""
