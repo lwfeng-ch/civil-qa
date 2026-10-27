@@ -6,22 +6,25 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..config import Config
+from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever
 from ..retrieval.understanding import analyze
 from ..verify.verdict import DISCLAIMER, Citation, Verifier, VerdictResult, is_smalltalk, out_of_scope
 from .driver import Driver, Runtime, build_driver, estimate_tokens
 from .evidence import Evidence, EvidencePool
 from .gates import GateEvaluator, LoopState
-from .protocol import build_system_prompt, parse_decision, protocol_error_message
+from .protocol import assistant_message, build_system_prompt, protocol_error_message
 from .trace import Tracer
 
-SCOPE_GUIDANCE = {
-    "刑事法律问题": "本系统面向民事法律咨询，刑事案件涉及侦查、批捕、量刑等程序，不适合由本系统给出判断。建议立即咨询执业律师或拨打当地法律援助热线。",
+_ARTICLE_MENTION = re.compile(r"第\s*(?:\d+|[一二三四五六七八九十百千零〇两]+)\s*条")
+
+SCOPE_GUIDANCE = {    "刑事法律问题": "本系统面向民事法律咨询，刑事案件涉及侦查、批捕、量刑等程序，不适合由本系统给出判断。建议立即咨询执业律师或拨打当地法律援助热线。",
     "法律文书代写": "本系统不提供法律文书代写服务，仅能就相关民事法律条文作检索与说明。建议由执业律师根据具体案情起草。",
     "诉讼策略与结果预测": "诉讼策略与裁判结果受证据、管辖、法官裁量等多重因素影响，本系统不对此作预测。建议携带材料咨询执业律师。",
 }
@@ -42,6 +45,7 @@ class RunResult:
     checks: list[str] = field(default_factory=list)
     trace_path: str = ""
     session_id: str = ""
+    trace_id: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -58,6 +62,7 @@ class RunResult:
             "checks": self.checks,
             "trace_path": self.trace_path,
             "session_id": self.session_id,
+            "trace_id": self.trace_id,
         }
 
 
@@ -72,10 +77,19 @@ def _fingerprint(query: str, ids: list[str]) -> str:
     return f"{norm}:{sig}"
 
 
-def _trim(messages: list[dict], keep_pairs: int = 6) -> list[dict]:
-    if len(messages) <= 2 + keep_pairs * 2:
-        return messages
-    return [messages[0], messages[1]] + messages[-(keep_pairs * 2) :]
+def _trim(messages: list[dict], keep_pairs: int = 6, token_limit: int = 0) -> list[dict]:
+    """保留 system + 最近若干轮。
+
+    100 万 token 窗口下基本不会触发第二段；一旦触发，说明证据或历史异常膨胀，
+    此时从最早的历史对开始丢，保住 system 与最后一轮用户问题。
+    """
+    trimmed = list(messages)
+    if len(trimmed) > 2 + keep_pairs * 2:
+        trimmed = [messages[0], messages[1]] + messages[-(keep_pairs * 2) :]
+    if token_limit > 0:
+        while len(trimmed) > 3 and estimate_tokens(trimmed) > token_limit:
+            del trimmed[1:3]
+    return trimmed
 
 
 class Engine:
@@ -85,8 +99,43 @@ class Engine:
         self.driver = driver or build_driver(cfg)
         self.verifier = Verifier(self.retriever, cfg.verify)
         self.gates = GateEvaluator(cfg.loop)
+        # 上下文适配：取循环预算与声明窗口的 80% 中较小者。
+        # 窗口按需求设为 100 万，但预算才是真正的闸门，二者不能互相替代。
+        window = int(getattr(cfg.llm, "context_window", 0) or 0)
+        self.context_limit = min(cfg.loop.token_budget, int(window * 0.8)) if window else cfg.loop.token_budget
 
     def run(
+        self,
+        question: str,
+        session_id: str | None = None,
+        trace_dir: str | Path = "logs",
+        on_event=None,
+        history: list[dict] | None = None,
+        trace_kind: str = "",
+        trace_meta: dict | None = None,
+    ) -> RunResult:
+        """执行一次作答，并在观测层开一条根 trace。
+
+        观测是旁路：观测库不可用时本方法的行为与接入前完全一致，
+        返回值只多一个 trace_id 字段（空串表示未记录）。
+        """
+        kind = trace_kind or ("chat" if session_id else "qa")
+        with observe_trace(
+            name="qa.run",
+            kind=kind,
+            session_id=session_id,
+            question=question,
+            model=self.cfg.llm.model,
+            provider=self.cfg.llm.provider,
+            meta=trace_meta,
+        ) as tr:
+            res = self._run(question, session_id, trace_dir, on_event, history)
+            res.trace_id = tr.id
+            tr.set_session(res.session_id)
+            tr.finish(res)
+            return res
+
+    def _run(
         self,
         question: str,
         session_id: str | None = None,
@@ -121,15 +170,18 @@ class Engine:
         messages: list[dict] = [
             {"role": "system", "content": build_system_prompt()},
         ]
-        # 多轮投影：只回填最近若干轮，且对单条长度设上限，防止上下文被历史挤爆
-        for h in (history or [])[-10:]:
+        # 多轮投影：只回填最近若干轮，且对单条长度设上限，防止上下文被历史挤爆。
+        # 100 万窗口下这两项可以放宽，但仍要设上限——历史无界增长会让每轮请求线性变贵。
+        hp = max(1, int(getattr(self.cfg.loop, "history_pairs", 6)))
+        hmax = max(200, int(getattr(self.cfg.loop, "history_max_chars", 800)))
+        for h in (history or [])[-hp * 2 :]:
             content = str(h.get("content") or "").strip()
             if content:
-                messages.append({"role": h.get("role", "user"), "content": content[:800]})
+                messages.append({"role": h.get("role", "user"), "content": content[:hmax]})
         messages.append({"role": "user", "content": f"用户问题：{question}"})
         ever_searched = False
         attempts = 0
-        last_verdict: VerdictResult | None = None
+        nudge_sent = False
 
         while True:
             state.turn += 1
@@ -138,8 +190,25 @@ class Engine:
                 tracer.event("gate_triggered", gate=gate.name, reason=gate.reason, turn=state.turn)
                 return self._degrade(gate.name, gate.reason, pool, state, tracer, t0)
 
+            # 检索预算过半仍未交卷 -> 强制提醒（只发一次）
+            if attempts == 0 and state.actions >= 4 and not nudge_sent and not smalltalk:
+                nudge_sent = True
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "［系统提示］检索预算已用去大半，你尚未提交任何答案。"
+                            "请立即基于现有证据调用 submit_answer；"
+                            "若证据确实不足，请在答案中说明已检索范围并声明无法回答。"
+                        ),
+                    }
+                )
+                tracer.event("nudge", actions=state.actions)
+
             runtime = Runtime(question=question, evidence=pool, turn=state.turn)
-            decision = self.driver.decide(_trim(messages), runtime)
+            decision = self.driver.decide(
+                _trim(messages, self.cfg.loop.history_pairs, self.context_limit), runtime
+            )
             state.tokens += estimate_tokens(messages, decision.raw)
             if decision.args.get("_completion_tokens"):
                 state.tokens += int(decision.args["_completion_tokens"])
@@ -155,13 +224,13 @@ class Engine:
             # 协议层纠偏：非法输出不炸链路，反馈后继续
             if not decision.valid:
                 state.actions += 1
-                messages.append({"role": "assistant", "content": decision.raw or "(空)"})
+                messages.append(assistant_message(decision) if decision.raw else {"role": "assistant", "content": "(空)"})
                 messages.append({"role": "user", "content": protocol_error_message(decision.error)})
                 continue
 
             # 首轮强制交检索计划（寒暄类除外）
             if state.turn == 1 and not smalltalk and decision.tool != "submit_plan":
-                messages.append({"role": "assistant", "content": decision.raw})
+                messages.append(assistant_message(decision))
                 messages.append(
                     {
                         "role": "user",
@@ -173,14 +242,14 @@ class Engine:
             if decision.tool == "submit_plan":
                 queries = self._dedupe(decision.queries)[: self.cfg.loop.max_plan_queries]
                 if not queries:
-                    messages.append({"role": "assistant", "content": decision.raw})
+                    messages.append(assistant_message(decision))
                     messages.append({"role": "user", "content": "［协议纠偏］检索计划为空。请给出 1-4 条具体查询。"})
                     continue
                 results = self._search(queries, state, tracer, intent)
                 ever_searched = True
                 new = pool.add_many([r["evidence"] for r in results])
                 self._after_search(state, new, tracer)
-                messages.append({"role": "assistant", "content": decision.raw})
+                messages.append(assistant_message(decision))
                 messages.append(
                     {
                         "role": "user",
@@ -192,14 +261,14 @@ class Engine:
             if decision.tool == "search_knowledge":
                 q = decision.query
                 if not q:
-                    messages.append({"role": "assistant", "content": decision.raw})
+                    messages.append(assistant_message(decision))
                     messages.append({"role": "user", "content": "［协议纠偏］query 不能为空。"})
                     continue
                 results = self._search([q], state, tracer, intent)
                 ever_searched = True
                 new = pool.add_many([r["evidence"] for r in results])
                 self._after_search(state, new, tracer)
-                messages.append({"role": "assistant", "content": decision.raw})
+                messages.append(assistant_message(decision))
                 messages.append({"role": "user", "content": self._observation(results, new, len(pool))})
                 continue
 
@@ -211,7 +280,6 @@ class Engine:
                 ever_searched=ever_searched,
                 question=question,
             )
-            last_verdict = verdict
             tracer.event(
                 "verify",
                 attempt=attempts,
@@ -228,7 +296,7 @@ class Engine:
                 return self._finish(verdict, state, tracer, t0, pool, attempts)
 
             # 打回重写：反馈以消息形式回注，模型下一轮必然看到
-            messages.append({"role": "assistant", "content": decision.raw})
+            messages.append(assistant_message(decision))
             messages.append({"role": "user", "content": verdict.feedback})
             if attempts >= 1 + self.cfg.loop.verify_max_retries:
                 give = VerdictResult(
@@ -246,14 +314,27 @@ class Engine:
 
     def _search(self, queries: list[str], state: LoopState, tracer: Tracer, intent=None) -> list[dict]:
         out: list[dict] = []
-        for q in queries:
+        for raw_q in queries:
+            # 模型常在查询里「猜条号」（如第七百一十三条）。这是臆测而非事实，
+            # 若原样送进检索，条号通道会把它当成硬命中并放大噪声，必须先剥离。
+            q = _ARTICLE_MENTION.sub("", raw_q).strip() or raw_q
             hits = self.retriever.search(
                 q, self.cfg.retrieval.top_k, intent=intent, use_domain_prior=self.cfg.retrieval.domain_prior
             )
             ids = [h.article.id for h in hits]
             state.fingerprints.append(_fingerprint(q, ids))
             state.actions += 1
-            tracer.event("search", query=q, hits=ids, top_scores=[round(h.score, 4) for h in hits[:3]])
+            # raw_query 也落轨迹：否则「模型写了条号被剥掉」这件事在实验数据里看不见
+            tracer.event(
+                "search",
+                query=q,
+                raw_query=raw_q,
+                stripped=bool(_ARTICLE_MENTION.search(raw_q)),
+                hits=ids,
+                top_scores=[round(h.score, 4) for h in hits[:3]],
+                sources=[h.source for h in hits[:3]],
+                retrieval=getattr(self.retriever, "health", {}),
+            )
             for h in hits:
                 ev = Evidence.from_article(h.article, q, state.turn, h.score, h.source)
                 out.append({"evidence": ev, "id": ev.id, "text": ev.text})
@@ -282,7 +363,11 @@ class Engine:
                 text = text[:cap] + "\n……（已截尾）"
             blocks.append(f'<evidence id="{r["id"]}">\n{text}\n</evidence>')
         head = f"［检索结果］本轮新增 {new_count} 条，证据池累计 {total} 条。"
-        return head + "\n" + "\n".join(blocks)
+        tail = (
+            "\n\n［请判断］现有证据是否足以作答：足够则立即调用 submit_answer；"
+            "不足再用 search_knowledge 补查一次，并说明还缺哪一类条文。"
+        )
+        return head + "\n" + "\n".join(blocks) + tail
 
     @staticmethod
     def _dedupe(items: list[str]) -> list[str]:

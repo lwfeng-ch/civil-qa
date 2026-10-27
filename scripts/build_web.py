@@ -38,9 +38,14 @@ def sync() -> None:
         else:
             shutil.copy2(src, dst)
 
-    if not (TMP / "node_modules").exists():
+    # 复用前先校验关键入口：残留的不完整 node_modules 会让构建直接失败
+    vite = TMP / "node_modules" / "vite" / "bin" / "vite.js"
+    if not vite.exists():
         print("[1/3] 复制依赖到构建目录…")
-        shutil.copytree(SRC / "node_modules", TMP / "node_modules")
+        dst = TMP / "node_modules"
+        if dst.exists():
+            shutil.rmtree(dst)
+        shutil.copytree(SRC / "node_modules", dst)
     else:
         print("[1/3] 复用已有依赖")
 

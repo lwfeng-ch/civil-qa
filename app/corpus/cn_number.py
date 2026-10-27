@@ -17,7 +17,7 @@ _CN_NUM_CHARS = "".join(DIGITS) + "".join(UNITS) + "万"
 
 # 第X条 / 第 577 条，允许中文数字与阿拉伯数字
 ARTICLE_TOKEN_RE = re.compile(
-    rf"第\s*([0-9]+|[一二三四五六七八九十百千零〇两万]+)\s*条"
+    r"第\s*([0-9]+|[一二三四五六七八九十百千零〇两万]+)\s*条"
 )
 
 

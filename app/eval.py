@@ -47,7 +47,13 @@ def run_eval(
             from .retrieval.hybrid import Retriever
 
             engine = Engine(cfg, retriever=Retriever(cfg), driver=FakeDriver(mode=mode))
-        res = engine.run(it["question"])
+        # 评测跑分与真实问答共用 Engine，观测层按 kind=eval 单独归类，
+        # 否则调参时「评测把线上指标带偏」会很难发现。
+        res = engine.run(
+            it["question"],
+            trace_kind="eval",
+            trace_meta={"eval_id": it.get("id", ""), "category": it.get("category", "")},
+        )
         pred = {c.article_id for c in res.citations}
         gold = set(it.get("gold_articles", []))
         tp = len(pred & gold)

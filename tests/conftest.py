@@ -1,6 +1,48 @@
+import os
 import sys
 from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# 身份层必须在 app.config 首次 load_config 之前定好：管理员密码固定，
+# 认证库指向 tests/_tmp 下的进程级临时文件，绝不写 data/auth.db。
+os.environ.setdefault("CIVIL_QA_ADMIN_PASSWORD", "test-pass-123")
+os.environ.setdefault("CIVIL_QA_AUTH_DB", str(ROOT / "tests" / "_tmp" / f"auth-{os.getpid()}.db"))
+
+# 测试必须离线：config.yaml 默认启用 NVIDIA 向量与精排，但单元测试只验证
+# 确定性逻辑，不能依赖网络、额度或第三方服务可用性。
+# 需要验证 NVIDIA 请求构造的用例一律 monkeypatch 掉 HTTP 层，不实际出网。
+os.environ.setdefault("CIVIL_QA_OFFLINE", "1")
+
+# 观测层默认关闭：单测不应写入真实观测库 data/observability.db。
+# 需要验证采集逻辑的用例用 app.observe.configure(tmp_path / "obs.db") 显式指向临时库。
+os.environ.setdefault("CIVIL_QA_OBS", "0")
+
+# 运营闸门默认关闭：限流/配额用例自己显式打开，避免用例之间互相扣额度。
+os.environ.setdefault("CIVIL_QA_GUARD", "0")
+# 测试恒用脚本模型，绝不带真实 key 出网。
+os.environ.setdefault("CIVIL_QA_PROVIDER", "fake")
+
+
+@pytest.fixture(scope="session")
+def admin_client():
+    """已登录的管理员客户端：会话级复用，避免每个用例重复 scrypt 校验。"""
+    from app.api.server import app
+
+    client = TestClient(app)
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass-123"})
+    assert resp.status_code == 200, resp.text
+    return client
+
+
+@pytest.fixture(scope="session")
+def anon_client():
+    """从未登录过的客户端：任何用例都不得在它上面调用 /api/auth/login。"""
+    from app.api.server import app
+
+    return TestClient(app)

@@ -5,9 +5,8 @@ import json
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Iterable
 
-from .cn_number import int_to_cn
 
 ARTICLE_RE = re.compile(r"^第([一二三四五六七八九十百千零〇两]+)条[\s\u3000]*(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s*(.*?)\s*$")

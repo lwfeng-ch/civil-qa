@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from ..corpus.cn_number import article_id
+from ..observe.recorder import external_call
 from .evidence import EvidencePool
 from .protocol import Decision, parse_decision
 
@@ -43,49 +43,158 @@ class OpenAIDriver:
         model: str,
         api_key: str,
         temperature: float = 0.0,
-        timeout_s: float = 60.0,
+        top_p: float = 0.95,
+        timeout_s: float = 120.0,
+        reasoning: bool = False,
+        referer: str = "",
+        app_name: str = "",
+        max_retries: int = 3,
+        max_tokens: int = 16384,
+        max_tokens_cap: int = 65536,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
+        # 只用于观测标签，不影响请求；从端点判断，避免「配了 openai 却连的是别家」的错觉
+        self.provider = "nvidia" if "nvidia" in self.base_url else "openai-compatible"
         self.temperature = temperature
+        self.top_p = top_p
         self.timeout_s = timeout_s
+        self.reasoning = reasoning
+        self.referer = referer
+        self.app_name = app_name
+        self.max_retries = max_retries
+        self.max_tokens = max_tokens
+        self.max_tokens_cap = max_tokens_cap
+
+    def _headers(self) -> dict[str, str]:
+        h = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        # OpenRouter 用这两个头做应用归因，缺失不影响调用，但便于在后台区分来源
+        if self.referer:
+            h["HTTP-Referer"] = self.referer
+        if self.app_name:
+            h["X-Title"] = self.app_name
+        return h
 
     def decide(self, messages: list[dict], runtime: Runtime) -> Decision:
         import httpx
 
         if not self.api_key:
-            raise RuntimeError("未配置 API Key：请设置环境变量 CIVIL_QA_API_KEY 或 config.yaml llm.api_key")
+            raise RuntimeError("未配置 API Key：请设置环境变量 CIVIL_QA_API_KEY 或写入 .env")
 
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "temperature": self.temperature,
-            "max_tokens": 1200,
+            "top_p": self.top_p,
+            "max_tokens": self.max_tokens,
         }
-        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
-        url = f"{self.base_url}/chat/completions"
+        # reasoning 是 OpenRouter 的私有参数；NVIDIA / DeepSeek 直连端点不认这个字段，
+        # 原样发送会 400。按端点判断，而不是只看配置开关。
+        if self.reasoning and "openrouter" in self.base_url:
+            payload["reasoning"] = {"enabled": True}
 
+        url = f"{self.base_url}/chat/completions"
         last_err = ""
-        for attempt in range(3):
+        retryable = {408, 409, 425, 429, 500, 502, 503, 504}
+
+        for attempt in range(self.max_retries):
             try:
-                with httpx.Client(timeout=self.timeout_s) as client:
-                    r = client.post(url, headers=headers, json=payload)
-                    if r.status_code == 400:
-                        # 部分端点不支持 response_format，降级重试一次
-                        payload.pop("response_format", None)
-                    r.raise_for_status()
-                    data = r.json()
-                content = data["choices"][0]["message"].get("content") or ""
+                # 每次尝试都单独记录：重试本身就是要观测的对象，
+                # 只记最后一次会丢掉「前两次为什么失败」。
+                with external_call(
+                    "chat.completions",
+                    "generation",
+                    provider=self.provider,
+                    model=payload["model"],
+                    endpoint=url,
+                    method="POST",
+                    request=payload,
+                    meta={"attempt": attempt + 1},
+                ) as call:
+                    with httpx.Client(timeout=self.timeout_s) as client:
+                        r = client.post(url, headers=self._headers(), json=payload)
+                    data = None
+                    error_text = ""
+                    if r.status_code >= 400:
+                        try:
+                            error_text = r.text or ""
+                        except Exception:  # pragma: no cover - 异常响应对象
+                            error_text = ""
+                        call.respond(
+                            status_code=r.status_code,
+                            body=error_text[:4000],
+                            error=f"HTTP {r.status_code}",
+                        )
+                    else:
+                        try:
+                            data = r.json()
+                        except Exception:
+                            data = None
+                        call.respond(status_code=r.status_code, body=data if data is not None else "")
+
+                if r.status_code in retryable:
+                    wait = self._retry_after(r) or min(2 ** (attempt + 1), 12)
+                    last_err = f"HTTP {r.status_code}: {error_text[:160]}"
+                    if attempt < self.max_retries - 1:
+                        time.sleep(wait)
+                    continue
+
+                if r.status_code >= 400:
+                    return Decision(
+                        "", {}, "", valid=False, error=f"HTTP {r.status_code}: {error_text[:300]}"
+                    )
+
+                if not isinstance(data, dict):
+                    raise RuntimeError("响应非 JSON")
+                choices = data.get("choices") or []
+                if not choices:
+                    last_err = f"响应缺少 choices: {str(data)[:200]}"
+                    continue
+                msg = choices[0].get("message") or {}
+                content = msg.get("content") or ""
+                if not content.strip():
+                    # 免费模型偶发只返回思维链、正文为空；明确报错好过静默重试
+                    reason = choices[0].get("finish_reason") or "unknown"
+                    # 关键区分：finish_reason=length 属「输出预算被思维链吃光」，
+                    # 不是模型不遵守协议。此时扩容重试，别把一次截断记成一次
+                    # 协议失败——后者会白烧一整轮循环预算（8 轮很容易耗尽）。
+                    if reason == "length" and payload["max_tokens"] < self.max_tokens_cap and attempt < self.max_retries - 1:
+                        payload["max_tokens"] = min(payload["max_tokens"] * 2, self.max_tokens_cap)
+                        last_err = f"输出预算不足（finish_reason=length），已扩至 {payload['max_tokens']} 重试"
+                        continue
+                    return Decision(
+                        "",
+                        {},
+                        "",
+                        valid=False,
+                        error=f"模型返回空正文（finish_reason={reason}）",
+                    )
+
                 d = parse_decision(content)
+                details = msg.get("reasoning_details")
+                if details:
+                    d.reasoning_details = details
                 usage = data.get("usage") or {}
                 d.args["_prompt_tokens"] = usage.get("prompt_tokens", 0)
                 d.args["_completion_tokens"] = usage.get("completion_tokens", 0)
                 return d
             except Exception as e:  # noqa: BLE001
-                last_err = str(e)
-                time.sleep(1.5 * (attempt + 1))
+                last_err = f"{type(e).__name__}: {e}"
+                if attempt < self.max_retries - 1:
+                    time.sleep(min(2 ** (attempt + 1), 8))
+
         return Decision("", {}, "", valid=False, error=f"模型调用失败: {last_err}")
+
+    @staticmethod
+    def _retry_after(resp) -> float | None:
+        raw = resp.headers.get("retry-after")
+        if not raw:
+            return None
+        try:
+            return min(float(raw), 20.0)
+        except ValueError:
+            return None
 
 
 class FakeDriver:
@@ -185,5 +294,12 @@ def build_driver(cfg) -> Driver:
         model=cfg.llm.model,
         api_key=cfg.llm.api_key,
         temperature=cfg.llm.temperature,
+        top_p=getattr(cfg.llm, "top_p", 0.95),
         timeout_s=cfg.llm.timeout_s,
+        reasoning=getattr(cfg.llm, "reasoning", False),
+        referer=getattr(cfg.llm, "referer", ""),
+        app_name=getattr(cfg.llm, "app_name", ""),
+        max_retries=getattr(cfg.llm, "max_retries", 3),
+        max_tokens=getattr(cfg.llm, "max_tokens", 16384),
+        max_tokens_cap=getattr(cfg.llm, "max_tokens_cap", 65536),
     )

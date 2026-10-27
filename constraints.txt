@@ -1,0 +1,41 @@
+# 版本锁（constraints）——不是依赖声明，是「已验证版本组合」的快照。
+#
+# 来源：2026-10-25 通过全量测试（约 1463 项）的 civil-qa 环境导出。
+# 用法（私有化交付 / CI / 换机器时必须带上）：
+#   pip install -r requirements.txt -c constraints.txt
+#
+# 为什么需要它：requirements.txt 用 `>=` 只能保证「不低于」，换台机器可能解析到
+# 未经验证的新版本——starlette 与 fastapi 的耦合、numpy 2.x 与 1.x 的 API 差异，
+# 都足以让一次现场演示变成白屏或 500。
+#
+# 刻意不锁的两个：
+#   certifi —— CA 根证书包，锁死会导致证书过期后无法更新，属安全风险
+#   setuptools/wheel —— 构建工具，与运行行为无关
+#
+# 升级流程：改 requirements.txt 的下限 → 装进干净 venv → 跑 pytest 全绿 →
+#          重新导出本文件 → 在提交信息里写明「依赖升级 + 测试通过」。
+annotated-doc==0.0.5
+annotated-types==0.8.0
+anyio==4.15.1
+click==8.5.0
+colorama==0.4.6
+fastapi==0.146.0
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
+idna==3.20
+iniconfig==2.3.1
+jieba==0.42.1
+numpy==2.4.6
+packaging==26.3
+pluggy==1.7.0
+pydantic==2.14.1
+pydantic_core==2.50.1
+Pygments==2.21.0
+pytest==9.1.1
+PyYAML==6.0.3
+ruff==0.17.2
+starlette==1.9.0
+typing-inspection==0.4.4
+typing_extensions==4.16.0
+uvicorn==0.54.0

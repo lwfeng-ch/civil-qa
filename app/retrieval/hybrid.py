@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import logging
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
@@ -14,8 +16,11 @@ from typing import Sequence
 
 from ..config import Config
 from ..corpus.parser import Article, load_jsonl
+from ..observe import span as obs_span
 from .bm25 import BM25Index, article_numbers_in_query
 from .understanding import QueryIntent
+
+log = logging.getLogger(__name__)
 
 _CHAPTER_PREFIX = re.compile(r"^第[一二三四五六七八九十百千零〇两]+章\s*")
 
@@ -49,25 +54,98 @@ class Retriever:
         else:
             self.bm25.build(self.articles)
 
-        self.vector = None
-        if cfg.retrieval.vector_enabled:
-            from .vector import VectorIndex
+        # NVIDIA 客户端按需创建：只有启用向量或精排且后端是 nvidia 时才需要 key
+        self.nvidia = None
+        if self._needs_nvidia(cfg):
+            from ..nvidia import NvidiaClient
 
-            vp = Path(str(cfg.vectors_path).replace(".npy", ".npz"))
+            self.nvidia = NvidiaClient(cfg.nvidia)
+
+        self.vector = self._init_vector(cfg)
+        from .rerank import build_reranker
+
+        self.reranker = build_reranker(cfg, self.nvidia)
+        # 外部端点抖动时进入冷却窗口（不是永久熔断）：一次故障只付一次重试代价，
+        # 但冷却结束后自动重试，避免「一次 429 让长驻进程此后永不精排」。
+        self._rerank_down_until = 0.0
+        self._vector_down_until = 0.0
+        self.cooldown_s = float(getattr(cfg.retrieval, "degrade_cooldown_s", 60.0) or 60.0)
+
+    # ---------------- 初始化辅助 ----------------
+
+    @staticmethod
+    def _needs_nvidia(cfg: Config) -> bool:
+        vb = (getattr(cfg.retrieval, "vector_backend", "local") or "local").lower()
+        rb = (getattr(cfg.retrieval, "rerank_backend", "local") or "local").lower()
+        return (cfg.retrieval.vector_enabled and vb == "nvidia") or (
+            getattr(cfg.retrieval, "rerank_enabled", False) and rb == "nvidia"
+        )
+
+    def _init_vector(self, cfg: Config):
+        """向量检索是可选层：初始化失败只能降级，不能拖垮 BM25 主链路。"""
+        if not cfg.retrieval.vector_enabled:
+            return None
+        from .vector import VectorIndex
+
+        backend = (getattr(cfg.retrieval, "vector_backend", "local") or "local").lower()
+        if backend == "nvidia" and (self.nvidia is None or not self.nvidia.available):
+            log.warning("vector_enabled=true 但缺少 NVIDIA_API_KEY，已跳过向量召回（退化为 BM25-only）")
+            return None
+
+        vp = Path(str(cfg.vectors_path).replace(".npy", ".npz"))
+        try:
             if vp.exists():
-                self.vector = VectorIndex.load(vp, cfg.retrieval.vector_model)
-            else:
-                self.vector = VectorIndex(cfg.retrieval.vector_model).build(self.articles)
-
-        self.reranker = None
-        if getattr(cfg.retrieval, "rerank_enabled", False):
-            from .rerank import CrossEncoderReranker
-
-            self.reranker = CrossEncoderReranker(cfg.retrieval.rerank_model)
+                return VectorIndex.load(
+                    vp, cfg.retrieval.vector_model, backend=backend, client=self.nvidia
+                )
+            if backend == "nvidia":
+                # 远程 embedding 按条计费且有速率限制，不在请求路径上现场构建 1260 条
+                log.warning("向量索引不存在，已跳过向量召回；请先执行 python -m app.cli ingest")
+                return None
+            return VectorIndex(cfg.retrieval.vector_model, backend=backend).build(self.articles)
+        except Exception as e:  # noqa: BLE001
+            log.warning("向量检索初始化失败，已退化为 BM25-only：%s", e)
+            return None
 
     # ---------------- 对外接口 ----------------
 
     def search(
+        self,
+        query: str,
+        top_k: int | None = None,
+        intent: QueryIntent | None = None,
+        use_domain_prior: bool = True,
+    ) -> list[SearchHit]:
+        """检索一层，并在观测层留一条 span（召回明细是排障最常看的东西）。"""
+        with obs_span(
+            "retrieval.search",
+            type="retrieval",
+            request={
+                "query": query,
+                "top_k": top_k or self.cfg.retrieval.top_k,
+                "intent": intent.to_dict() if intent is not None else None,
+                "domain_prior": use_domain_prior,
+            },
+        ) as sp:
+            hits = self._search(query, top_k, intent, use_domain_prior)
+            sp.finish(
+                response={
+                    "count": len(hits),
+                    "hits": [
+                        {
+                            "rank": i + 1,
+                            "id": h.article.id,
+                            "score": round(h.score, 5),
+                            "source": h.source,
+                            "features": h.features,
+                        }
+                        for i, h in enumerate(hits)
+                    ],
+                }
+            )
+            return hits
+
+    def _search(
         self,
         query: str,
         top_k: int | None = None,
@@ -89,8 +167,16 @@ class Retriever:
             ranks.setdefault(doc_id, {})["bm25_rank"] = rank
             ranks[doc_id]["bm25"] = round(s, 4)
 
-        if self.vector is not None:
-            vec = self.vector.search(query, top_k=top_k * 3)
+        if self.vector is not None and time.time() >= self._vector_down_until:
+            try:
+                vec = self.vector.search(query, top_k=top_k * 3)
+            except Exception as e:  # noqa: BLE001
+                # 向量是可选层：端点抖动时本轮退回纯词法，不能让整次问答失败
+                self._vector_down_until = time.time() + self.cooldown_s
+                log.warning(
+                    "向量检索失败，%.0fs 内跳过向量层（仅用词法）：%s", self.cooldown_s, e
+                )
+                vec = []
             for rank, (doc_id, s) in enumerate(vec, start=1):
                 if doc_id not in self.by_id:
                     continue
@@ -138,9 +224,37 @@ class Retriever:
             if len(hits) >= top_k * 2:
                 break
 
-        if self.reranker is not None and len(hits) > top_k:
-            hits = self.reranker.rerank(query, hits, top_k)
+        if self.reranker is not None and len(hits) > top_k and time.time() >= self._rerank_down_until:
+            try:
+                # 多留 len(explicit) 个位置，保证用户显式点名的条号不会因精排截断而丢失
+                reranked = self.reranker.rerank(query, hits, top_k + len(explicit))
+                if explicit:
+                    # 显式条号是用户的明确请求：始终前置，且保留 article_boost 原分。
+                    # 旧实现让精排覆盖全部候选，577 这类被点名的条会被 logit 挤出结果。
+                    keep = {e.article.id for e in explicit}
+                    merged = list(explicit)
+                    merged += [h for h in reranked if h.article.id not in keep]
+                    hits = merged
+                else:
+                    hits = reranked
+            except Exception as e:  # noqa: BLE001
+                self._rerank_down_until = time.time() + self.cooldown_s
+                log.warning(
+                    "NVIDIA 精排失败，%.0fs 内退回融合排序：%s", self.cooldown_s, e
+                )
         return hits[:top_k]
+
+    @property
+    def health(self) -> dict:
+        """检索层健康快照：写进轨迹，才能解释「这次为什么没走向量/精排」。"""
+        now = time.time()
+        return {
+            "vector_enabled": self.vector is not None,
+            "vector_active": self.vector is not None and now >= self._vector_down_until,
+            "rerank_active": self.reranker is not None and now >= self._rerank_down_until,
+            "vector_backend": (getattr(self.cfg.retrieval, "vector_backend", "") or ""),
+            "rerank_backend": (getattr(self.cfg.retrieval, "rerank_backend", "") or ""),
+        }
 
     def get(self, article_id: str) -> Article | None:
         return self.by_id.get(article_id)

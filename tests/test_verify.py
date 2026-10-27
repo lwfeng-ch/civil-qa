@@ -2,7 +2,7 @@ import pytest
 
 from app.config import VerifyConfig
 from app.corpus.parser import Article
-from app.verify.anchor import check_numbers, extract_refs, run_anchor
+from app.verify.anchor import check_numbers, extract_refs
 from app.verify.repeal import check_law, normalize_law_name
 from app.verify.verdict import Verifier, is_no_answer_claim, is_smalltalk, out_of_scope
 
@@ -174,3 +174,29 @@ def test_scope_guard():
 def test_shanghai():
     assert is_smalltalk("你好")
     assert not is_no_answer_claim("对方应当承担违约责任")
+
+
+def test_too_many_refs_is_pushed_back(retriever):
+    """罗列整章条文不是论证：超过 max_refs 必须打回，而不是静默通过。"""
+    v = Verifier(retriever, VerifyConfig(max_refs=2))
+    ans = (
+        '依据<ref id="《民法典》#第577条"/>、<ref id="《民法典》#第586条"/>、'
+        '<ref id="《民法典》#第587条"/>，可以主张相应权利。'
+    )
+    res = v.verify(
+        ans,
+        evidence_ids={"《民法典》#第577条", "《民法典》#第586条", "《民法典》#第587条"},
+        ever_searched=True,
+    )
+    assert res.status == "retry"
+    assert res.step == "too_many_refs"
+    assert any(c.startswith("too_many_refs:") for c in res.checks)
+
+
+def test_refs_within_limit_pass(retriever):
+    v = Verifier(retriever, VerifyConfig(max_refs=3))
+    ans = '依据<ref id="《民法典》#第577条"/>、<ref id="《民法典》#第586条"/>，可以主张相应权利。'
+    res = v.verify(
+        ans, evidence_ids={"《民法典》#第577条", "《民法典》#第586条"}, ever_searched=True
+    )
+    assert res.status == "pass"

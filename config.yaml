@@ -1,47 +1,88 @@
-# 民法典民事法律智能问答系统 · 运行配置
-# 修改阈值即改实验条件，所有运行会把配置快照写入轨迹日志
-
 corpus:
   raw_dir: data/raw/minfadian
   index_dir: data/index
   law_name: 中华人民共和国民法典
   law_abbr: 民法典
-  effective_date: "2021-01-01"
+  effective_date: '2021-01-01'
   expected_total: 1260
-
 retrieval:
-  top_k: 8
+  top_k: 10
   rrf_k: 60
   bm25_k1: 1.5
   bm25_b: 0.75
-  vector_enabled: false      # 需先 pip install sentence-transformers，并构建向量索引
-  vector_model: BAAI/bge-small-zh-v1.5
-  article_boost: 3.0
-  domain_prior: true         # 编/章软先验加权（不可改成硬过滤）
-  rerank_enabled: false      # cross-encoder 精排，需额外模型
-  rerank_model: BAAI/bge-reranker-base
-
+  vector_enabled: true
+  vector_backend: nvidia
+  vector_model: nvidia/nemotron-3-embed-1b
+  article_boost: 3
+  domain_prior: true
+  rerank_enabled: true
+  rerank_backend: nvidia
+  rerank_model: nvidia/nemotron-3.5-rerank-8b
 loop:
-  max_turns: 8               # 轮数上限
-  wall_time_s: 300           # 墙钟上限（秒）
-  token_budget: 60000        # token 预算
-  action_budget: 10          # 工具调用次数上限
-  doom_repeats: 2            # 连续等价动作次数（触发值 = doom_repeats + 1）
-  no_progress_rounds: 2      # 连续零新增证据轮数
-  max_plan_queries: 4        # 单次计划最多查询数
-  observation_max_chars: 1200
-  verify_max_retries: 2      # 验收打回重试上限
-
+  max_turns: 10
+  wall_time_s: 300
+  token_budget: 700000
+  action_budget: 10
+  doom_repeats: 3
+  no_progress_rounds: 2
+  max_plan_queries: 6
+  observation_max_chars: 12000
+  verify_max_retries: 3
+  history_pairs: 12
+  history_max_chars: 8000
 llm:
-  provider: fake             # fake | openai
-  base_url: https://api.deepseek.com/v1
-  model: deepseek-chat
-  api_key: ""
+  provider: openai
+  base_url: https://integrate.api.nvidia.com/v1
+  model: deepseek-ai/deepseek-v4.1-flash
   temperature: 0.0
-  timeout_s: 60
-
+  top_p: 0.95
+  context_window: 1000000
+  max_tokens: 16384
+  max_tokens_cap: 65536
+  timeout_s: 120.0
+  reasoning: false
+  referer: ''
+  app_name: ''
+  max_retries: 3
+nvidia:
+  embed_base_url: https://integrate.api.nvidia.com/v1
+  rerank_url: https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking
+  embed_model: nvidia/nemotron-3-embed-1b
+  rerank_model: nvidia/nemotron-3.5-rerank-8b
+  embed_batch: 32
+  embed_concurrency: 4
+  embed_modality: text
+  embed_truncate: END
+  embed_dimensions: 0
+  input_type_doc: passage
+  input_type_query: query
+  timeout_s: 120
+  max_retries: 3
+  max_tokens: 1600
 verify:
   max_citations: 8
+  max_refs: 6
   number_anchor: true
   article_anchor: true
   repeal_guard: true
+observability:
+  enabled: true
+  db_path: data/observability.db
+  max_body_chars: 20000
+  record_payload: true
+  retain_days: 30
+security:
+  mask_pii: true
+  store_masked: true
+auth:
+  enabled: true
+  db_path: data/auth.db
+  session_ttl_s: 28800
+  bootstrap_user: admin
+safety:
+  enabled: true
+  max_question_chars: 2000
+  max_answer_chars: 8000
+  input_block: true
+  output_block: true
+  warn_suffix: 如涉及人身安全或心理危机，请及时联系当地公安机关或心理援助热线。

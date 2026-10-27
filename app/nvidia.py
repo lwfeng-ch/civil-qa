@@ -1,0 +1,263 @@
+"""NVIDIA NIM 客户端：embedding 与 reranking 两个端点。
+
+统一走 Bearer 鉴权，密钥只从环境变量注入。三个实测差异是关键，照搬官方示例会失败：
+
+1. **`extra_body` 是 OpenAI SDK 的语法糖**，SDK 会把它展开到请求顶层；
+   裸 HTTP 请求若原样带上 `extra_body`，服务端返回
+   `400 unknown field 'extra_body', expected one of ... input_type, modality, truncate ...`。
+   因此这里把 `input_type / modality / truncate / dimensions` 直接放顶层。
+2. **`modality` 必须与输入匹配**：纯文本传 `["text_image"]` 返回 422。
+   本项目语料是纯文本，默认 `["text"]`；只有确实带图时才切成 `text_image`。
+3. **rerank 返回 `{"rankings": [{"index", "logit"}]}`**，不是 OpenAI 的 `data[]` 结构，
+   且分值是 logit（可负），需要单独解析。
+4. **`500 service inference failed` 是模型侧故障，不是请求体错误**。实测（2026-10-23）：
+   `nemotron-3.5-embed-8b` 恒失败、`nemotron-3.5-embed-1b` 间歇失败、`nemotron-3-embed-1b` 稳定可用。
+   判断依据很明确——请求体缺 `input_type` 会返回 `400` 并指明字段名，
+   而 500 说明已经进到推理阶段。换模型必须重建索引：不同模型的向量空间不兼容，
+   **绝不能**在查询失败时自动换成另一个模型，那会得到「能算但无意义」的相似度。
+
+embedding 与 chat 共用 OpenAI 兼容网关（`integrate.api.nvidia.com/v1`），
+rerank 在独立域名（`ai.api.nvidia.com`），所以两个 base 分开配置。
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Sequence
+
+import numpy as np
+
+from .config import NvidiaConfig
+
+_RETRYABLE = {408, 409, 425, 429, 500, 502, 503, 504}
+
+
+class NvidiaError(RuntimeError):
+    """NVIDIA 端点调用失败。调用方应据此降级，而不是让主链路崩掉。"""
+
+
+def _l2_normalize(arr: np.ndarray) -> np.ndarray:
+    """检索用余弦相似度，入库前统一归一化；零向量原样返回避免除零。"""
+    if arr.size == 0:
+        return arr
+    norms = np.linalg.norm(arr, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    return (arr / norms).astype(np.float32)
+
+
+def _retry_after(resp) -> float | None:
+    raw = resp.headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        return min(float(raw), 30.0)
+    except ValueError:
+        return None
+
+
+class NvidiaClient:
+    def __init__(self, cfg: NvidiaConfig) -> None:
+        self.cfg = cfg
+
+    @property
+    def available(self) -> bool:
+        return bool(self.cfg.api_key)
+
+    # ---------------- 底层 ----------------
+
+    def _post(self, url: str, payload: dict[str, Any], timeout: float | None = None) -> dict:
+        import httpx
+
+        from .observe.recorder import external_call
+
+        if not self.cfg.api_key:
+            raise NvidiaError("未配置 NVIDIA_API_KEY：请写入 .env 或设为环境变量")
+
+        headers = {
+            "Authorization": f"Bearer {self.cfg.api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        # 端点即类型：embeddings 与 reranking 是两类不同的外部调用，监控里要分开统计
+        kind = "embedding" if url.rstrip("/").endswith("/embeddings") else "rerank"
+        last_err = ""
+        for attempt in range(max(1, self.cfg.max_retries)):
+            try:
+                with external_call(
+                    f"nvidia.{kind}",
+                    kind,
+                    provider="nvidia",
+                    model=str(payload.get("model") or ""),
+                    endpoint=url,
+                    method="POST",
+                    request=payload,
+                    meta={"attempt": attempt + 1},
+                ) as call:
+                    with httpx.Client(timeout=timeout or self.cfg.timeout_s) as client:
+                        r = client.post(url, headers=headers, json=payload)
+                    data: dict | None = None
+                    error_text = ""
+                    if r.status_code >= 400:
+                        try:
+                            error_text = r.text or ""
+                        except Exception:  # pragma: no cover
+                            error_text = ""
+                        call.respond(
+                            status_code=r.status_code,
+                            body=error_text[:4000],
+                            error=f"HTTP {r.status_code}",
+                        )
+                    else:
+                        try:
+                            data = r.json()
+                        except Exception:
+                            data = None
+                        # 向量响应由记录器压缩成摘要，避免单次调用写入数 MB 浮点
+                        call.respond(status_code=r.status_code, body=data if data is not None else "")
+
+                if r.status_code in _RETRYABLE:
+                    last_err = f"HTTP {r.status_code}: {error_text[:200]}"
+                    if attempt < self.cfg.max_retries - 1:
+                        time.sleep(_retry_after(r) or min(2 ** (attempt + 1), 12))
+                    continue
+
+                if r.status_code >= 400:
+                    # 4xx 多为请求体问题，重试无意义，直接抛出可读原因
+                    raise NvidiaError(f"{url} -> HTTP {r.status_code}: {error_text[:300]}")
+                if not isinstance(data, dict):
+                    # 用普通异常而非 NvidiaError：解析失败属于可重试的瞬时问题
+                    raise RuntimeError(f"{url} -> 响应非 JSON")
+                return data
+            except NvidiaError:
+                raise
+            except Exception as e:  # noqa: BLE001  网络类异常，指数退避重试
+                last_err = f"{type(e).__name__}: {e}"
+                if attempt < self.cfg.max_retries - 1:
+                    time.sleep(min(2 ** (attempt + 1), 8))
+        raise NvidiaError(f"调用失败（已重试 {self.cfg.max_retries} 次）: {last_err}{self._hint(last_err)}")
+
+    @staticmethod
+    def _hint(err: str) -> str:
+        """把最常见的 500 翻译成可执行的下一步，避免再去猜请求体。"""
+        if "service inference failed" not in err:
+            return ""
+        return (
+            "\n  原因指向模型端不可用而非请求体：请求体缺字段会返回 400 并指明字段名，"
+            "500 说明请求已进到推理阶段。请确认 nvidia.embed_model 为当前可用模型"
+            "（实测 nvidia/nemotron-3-embed-1b 稳定），换模型后重新执行 python -m app.cli ingest。"
+        )
+
+    # ---------------- embedding ----------------
+
+    def _embed_batch(
+        self,
+        batch: Sequence[str],
+        *,
+        input_type: str,
+        mode: str,
+        images: Sequence[str] | None = None,
+    ) -> list[list[float]]:
+        payload: dict[str, Any] = {
+            "model": self.cfg.embed_model,
+            "input": list(batch),
+            "encoding_format": "float",
+            "input_type": input_type,
+            "truncate": self.cfg.embed_truncate,
+            "modality": [mode],
+        }
+        if self.cfg.embed_dimensions:
+            payload["dimensions"] = int(self.cfg.embed_dimensions)
+        if images:
+            payload["images"] = list(images)
+
+        data = self._post(f"{self.cfg.embed_base_url.rstrip('/')}/embeddings", payload)
+        rows = data.get("data") or []
+        if len(rows) != len(batch):
+            raise NvidiaError(f"embedding 返回条数不符：期望 {len(batch)}，实际 {len(rows)}")
+        rows.sort(key=lambda x: x.get("index", 0))
+        return [row["embedding"] for row in rows]
+
+    def embed(
+        self,
+        texts: Sequence[str],
+        *,
+        input_type: str = "passage",
+        modality: str | None = None,
+        images: Sequence[str] | None = None,
+    ) -> np.ndarray:
+        """返回 L2 归一化后的矩阵，行序与输入一致。
+
+        input_type 必须区分：文档入库用 passage，查询用 query。
+        两者混用会让查询向量与文档向量落在不同子空间，召回明显变差。
+
+        实测单批 32 条约 29 秒，1260 条串行要 20 分钟，因此按批并发；
+        并发度可配，过高会触发 429（客户端已按 Retry-After 退避）。
+        """
+        seq = list(texts)
+        if not seq:
+            return np.zeros((0, 0), dtype=np.float32)
+
+        mode = (modality or self.cfg.embed_modality or "text").strip()
+        if images and mode == "text":
+            # 带图却声明纯文本会被服务端判为请求不合法，这里自动纠正
+            mode = "text_image"
+
+        batch_size = max(1, int(self.cfg.embed_batch))
+        batches: list[tuple[list[str], list[str] | None]] = []
+        for start in range(0, len(seq), batch_size):
+            img = list(images[start : start + batch_size]) if images else None
+            batches.append((seq[start : start + batch_size], img))
+
+        workers = max(1, min(int(getattr(self.cfg, "embed_concurrency", 1) or 1), len(batches)))
+
+        def _run(item: tuple[int, tuple[list[str], list[str] | None]]) -> tuple[int, list[list[float]]]:
+            idx, (batch, img) = item
+            return idx, self._embed_batch(batch, input_type=input_type, mode=mode, images=img)
+
+        if workers == 1:
+            results = [_run(x) for x in enumerate(batches)]
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(_run, enumerate(batches)))
+
+        results.sort(key=lambda x: x[0])
+        vectors = [row for _, rows in results for row in rows]
+        return _l2_normalize(np.asarray(vectors, dtype=np.float32))
+
+    # ---------------- reranking ----------------
+
+    def rerank(
+        self,
+        query: str,
+        passages: Sequence[dict[str, Any]],
+        *,
+        top_n: int | None = None,
+    ) -> list[tuple[int, float]]:
+        """返回 [(passage 下标, 相关性分值)]，按分值降序。
+
+        passages 每项形如 {"text": ...}，需要多模态时追加 {"image": "data:image/...;base64,..."}，
+        接口对 text 与 image 并存是支持的（官方示例即此结构）。
+        """
+        payload: dict[str, Any] = {
+            "model": self.cfg.rerank_model,
+            "query": {"text": query},
+            "passages": list(passages),
+        }
+        # 该端点不接受 top_n（实测 400 extra_forbidden），裁剪必须在客户端做。
+        # 保留方法签名里的 top_n 只是为了调用方语义清晰，这里不发给服务端。
+        data = self._post(self.cfg.rerank_url, payload)
+        raw = data.get("rankings") or data.get("data") or []
+
+        parsed: list[tuple[int, float]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            idx = item.get("index")
+            score = item.get("logit", item.get("score"))
+            if idx is None or score is None:
+                continue
+            parsed.append((int(idx), float(score)))
+        if not parsed:
+            raise NvidiaError(f"rerank 响应无法解析: {str(data)[:200]}")
+        return sorted(parsed, key=lambda x: -x[1])

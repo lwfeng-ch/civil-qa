@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
+from difflib import get_close_matches
 from pathlib import Path
-from typing import Any
+from typing import Any, get_type_hints
 
 import yaml
 
@@ -29,42 +30,168 @@ class RetrievalConfig:
     bm25_k1: float = 1.5
     bm25_b: float = 0.75
     vector_enabled: bool = False
-    vector_model: str = "BAAI/bge-small-zh-v1.5"
+    vector_backend: str = "nvidia"   # nvidia | local（local 走 sentence-transformers）
+    vector_model: str = "nvidia/nemotron-3.5-embed-8b"
     article_boost: float = 3.0
     domain_prior: bool = True
     rerank_enabled: bool = False
-    rerank_model: str = "BAAI/bge-reranker-base"
+    rerank_backend: str = "nvidia"   # nvidia | local
+    rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
 
 
 @dataclass
 class LoopConfig:
     max_turns: int = 8
     wall_time_s: float = 300.0
-    token_budget: int = 60000
+    # 100 万上下文下，按 70% 设预算留余量：预算本身不是目标，是防止无界增长的闸门
+    token_budget: int = 700000
     action_budget: int = 10
     doom_repeats: int = 2
     no_progress_rounds: int = 2
     max_plan_queries: int = 4
-    observation_max_chars: int = 1200
+    observation_max_chars: int = 8000
     verify_max_retries: int = 2
+    history_pairs: int = 12          # 回填的历史轮数（问+答算一对）
+    history_max_chars: int = 8000    # 单条历史消息的截断长度
 
 
 @dataclass
 class LLMConfig:
     provider: str = "fake"  # fake | openai
-    base_url: str = "https://api.deepseek.com/v1"
-    model: str = "deepseek-chat"
+    base_url: str = "https://integrate.api.nvidia.com/v1"
+    model: str = "deepseek-ai/deepseek-v4.1-flash"
     api_key: str = ""
     temperature: float = 0.0
-    timeout_s: float = 60.0
+    top_p: float = 0.95
+    # 上下文窗口按 100 万 token 配置（需求指定；接口 /models 未返回 context_length，
+    # 实际可用上限以服务端为准）。输出预算与上下文窗口是两件事：max_tokens 只控输出。
+    context_window: int = 1_000_000
+    max_tokens: int = 16384
+    max_tokens_cap: int = 65536
+    timeout_s: float = 120.0
+    reasoning: bool = False
+    referer: str = ""
+    app_name: str = ""
+    max_retries: int = 3
+
+
+@dataclass
+class NvidiaConfig:
+    """NVIDIA NIM 三件套的接入参数。
+
+    embed 与 chat 走同一 OpenAI 兼容网关（integrate.api.nvidia.com/v1），
+    rerank 走独立的 retrieval 端点（ai.api.nvidia.com），所以 base_url 与 url 分开配置。
+    鉴权统一 Bearer。api_key 只从环境变量注入，不写进 config.yaml。
+    """
+
+    api_key: str = ""
+    embed_base_url: str = "https://integrate.api.nvidia.com/v1"
+    rerank_url: str = "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking"
+    # 2026-10-23 实测（同账号、同端点、各 5 次）：
+    #   nvidia/nemotron-3.5-embed-8b  query 0/5、passage 0/5  -> 恒返回 500 service inference failed
+    #   nvidia/nemotron-3.5-embed-1b  query 1/5、passage 1/5  -> 间歇性 500
+    #   nvidia/nemotron-3-embed-1b    query 5/5、passage 5/5  -> 唯一稳定可用，2048 维
+    # 换模型必须重建向量索引（不同模型的向量空间不兼容），因此这里不做跨模型自动降级——
+    # 混用两个模型的向量会得到「能算、但无意义」的相似度，比直接降级更危险。
+    embed_model: str = "nvidia/nemotron-3-embed-1b"
+    rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
+    embed_batch: int = 32
+    # 实测单批 32 条约 29 秒；1260 条串行需 20 分钟，故按批并发。
+    # 并发度过高会触发 429，客户端已按 Retry-After 退避。
+    embed_concurrency: int = 4
+    # 实测：纯文本输入必须 modality=["text"]，传 text_image 会 422；
+    # 仅在输入里真的带图时才允许切换成 text_image。
+    embed_modality: str = "text"
+    embed_truncate: str = "END"
+    embed_dimensions: int = 0  # 0 = 用模型默认（nemotron-3-embed-1b 实测 2048 维）
+    input_type_doc: str = "passage"
+    input_type_query: str = "query"
+    timeout_s: float = 120.0
+    max_retries: int = 3
+    max_tokens: int = 1600
 
 
 @dataclass
 class VerifyConfig:
     max_citations: int = 8
+    # 引用数量门控：罗列整章条文不是论证。0 = 不限；默认 5，足够覆盖
+    # 「先析产→再定顺位→再定份额」这类多步论证，又能压掉整章罗列。
+    max_refs: int = 5
     number_anchor: bool = True
     article_anchor: bool = True
     repeal_guard: bool = True
+
+
+@dataclass
+class SecurityConfig:
+    mask_pii: bool = True
+    store_masked: bool = True
+
+
+@dataclass
+class SafetyConfig:
+    enabled: bool = True
+    max_question_chars: int = 2000
+    max_answer_chars: int = 8000
+    input_block: bool = True
+    output_block: bool = True
+    warn_suffix: str = "如涉及人身安全或心理危机，请及时联系当地公安机关或心理援助热线。"
+
+
+@dataclass
+class AuthConfig:
+    enabled: bool = True
+    db_path: str = "data/auth.db"
+    session_ttl_s: int = 28800
+    bootstrap_user: str = "admin"
+    bootstrap_password: str = ""
+
+
+@dataclass
+class GuardConfig:
+    """运营闸门：限流、日配额、并发、熔断。
+
+    限流是进程内单实例的，多 worker 部署时各算各的，需要换 Redis 令牌桶。
+    """
+
+    enabled: bool = True
+    rpm: int = 12                 # 每 owner 每分钟请求数
+    burst: int = 4                # 每 owner 令牌桶容量
+    ip_rpm: int = 30              # 每 IP 每分钟请求数（防换 Cookie 绕过）
+    ip_burst: int = 10
+    daily_requests: int = 200     # 每 owner 每日问答次数
+    daily_tokens: int = 2_000_000 # 每 owner 每日 token 额度
+    max_concurrency: int = 4      # 全局同时进行的问答数
+    breaker_failures: int = 5
+    breaker_cooldown_s: float = 60.0
+    acquire_timeout_s: float = 2.0
+
+
+@dataclass
+class PricingConfig:
+    """成本口径：单价为 0 表示不计价，接口返回 priced=false。"""
+
+    input_per_1k: float = 0.0     # 元 / 千 input token，0 表示不计价
+    output_per_1k: float = 0.0
+    currency: str = "CNY"
+
+
+@dataclass
+class ObservabilityConfig:
+    """监控平台的采集与存储参数。
+
+    enabled=False 时观测层整体退化为 no-op（不建库、不写盘），
+    用于压测与「只想跑问答」的场景；默认开启，因为监控平台与问答同进程启动。
+    """
+
+    enabled: bool = True
+    db_path: str = "data/observability.db"
+    # 单条输入/输出落库上限。超过即截断并标记，避免一条超长 prompt 把库撑爆。
+    max_body_chars: int = 20000
+    # 外部调用是否记录输入输出正文；关掉只留元数据（模型、耗时、token、状态码）
+    record_payload: bool = True
+    # 观测数据保留天数，配合 scripts/init_obs_db.py --prune 使用；0 表示不清理
+    retain_days: int = 30
 
 
 @dataclass
@@ -73,7 +200,14 @@ class Config:
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
     loop: LoopConfig = field(default_factory=LoopConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
+    nvidia: NvidiaConfig = field(default_factory=NvidiaConfig)
     verify: VerifyConfig = field(default_factory=VerifyConfig)
+    observability: ObservabilityConfig = field(default_factory=ObservabilityConfig)
+    security: SecurityConfig = field(default_factory=SecurityConfig)
+    auth: AuthConfig = field(default_factory=AuthConfig)
+    safety: SafetyConfig = field(default_factory=SafetyConfig)
+    guard: GuardConfig = field(default_factory=GuardConfig)
+    pricing: PricingConfig = field(default_factory=PricingConfig)
 
     @property
     def index_path(self) -> Path:
@@ -92,26 +226,229 @@ class Config:
         return ROOT / self.corpus.index_dir / "corpus.db"
 
 
-def _apply(obj: Any, data: dict) -> None:
+class ConfigError(ValueError):
+    """配置不合法。
+
+    这类错误必须在启动期暴露：配置写错的表现为「系统照常运行、但行为不是你要的」，
+    比直接崩溃难查一个数量级——你不会收到任何报错，只会看到结果不对。
+    """
+
+
+def _field_types(dc: Any) -> dict[str, Any]:
+    """取 dataclass 字段的真实类型。
+
+    本模块用了 `from __future__ import annotations`，field.type 是字符串字面量，
+    必须经 get_type_hints 解析后才能做 isinstance 判断。
+    """
+    try:
+        return get_type_hints(type(dc))
+    except Exception:  # noqa: BLE001  解析失败退化为「不做类型校验」，不阻断启动
+        return {}
+
+
+def _coerce(path: str, value: Any, expected: Any) -> Any:
+    """校验类型并返回可安全赋值的值。
+
+    int 字段收 10.0 时转成 10 而不是原样存入：top_k 若留成 float，
+    下游 `hits[:top_k]` 会抛 TypeError——校验通过但运行期崩，比不校验更糟。
+    """
+    if expected is bool:
+        if not isinstance(value, bool):
+            raise ConfigError(f"{path} 需要布尔值（true/false），实际为 {type(value).__name__}：{value!r}")
+        return value
+    if expected is int:
+        if isinstance(value, bool):
+            raise ConfigError(f"{path} 需要整数，实际为布尔值：{value!r}")
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        raise ConfigError(f"{path} 需要整数，实际为 {type(value).__name__}：{value!r}")
+    if expected is float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ConfigError(f"{path} 需要数字，实际为 {type(value).__name__}：{value!r}")
+        return float(value)
+    if expected is str:
+        if not isinstance(value, str):
+            raise ConfigError(f"{path} 需要字符串，实际为 {type(value).__name__}：{value!r}")
+        return value
+    return value
+
+
+def _apply(obj: Any, data: dict, path: str = "") -> None:
+    """把 YAML 覆盖到 dataclass。未知键与类型不符一律报错。
+
+    早期实现对未知键 `continue`，于是把 verify.max_refs 写成 verify.max_ref 时，
+    系统不报错、静默用默认值跑完全程——这正是「配置改了但不生效」的成因。
+    """
+    types = _field_types(obj)
+    known = {f.name for f in fields(obj)}
     for k, v in (data or {}).items():
-        if not hasattr(obj, k):
-            continue
+        full = f"{path}.{k}" if path else k
+        if k not in known:
+            hint = get_close_matches(k, sorted(known), n=1, cutoff=0.6)
+            suggest = f"，是否想写 {path + '.' if path else ''}{hint[0]}？" if hint else ""
+            raise ConfigError(f"未知配置项 {full}{suggest}")
         cur = getattr(obj, k)
-        if hasattr(cur, "__dataclass_fields__") and isinstance(v, dict):
-            _apply(cur, v)
-        else:
-            setattr(obj, k, v)
+        if is_dataclass(cur) and isinstance(v, dict):
+            _apply(cur, v, full)
+            continue
+        expected = types.get(k)
+        setattr(obj, k, _coerce(full, v, expected) if expected is not None else v)
+
+
+def _env_number(env: str, cast: type, current: Any) -> Any:
+    """读数值型环境变量。写错就报错，不静默回退默认值。
+
+    早期实现 `except ValueError: pass`，于是 `CIVIL_QA_MAX_TOKENS=16k`
+    会安静地退回 16384——你以为调小了输出，其实没生效。
+    """
+    raw = os.getenv(env)
+    if not raw:
+        return current
+    try:
+        return cast(raw)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"环境变量 {env}={raw!r} 无法转换为 {cast.__name__}") from exc
+
+
+def _load_dotenv() -> None:
+    """极简 .env 加载：不引入 python-dotenv，避免为了六行配置多一个依赖。
+
+    只接受 KEY=VALUE，忽略注释与空行；已存在的环境变量优先，不覆盖。
+    """
+    p = ROOT / ".env"
+    if not p.exists():
+        return
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def validate_config(cfg: Config) -> None:
+    """跨字段与取值校验。只拦「一定跑不对」的配置，不干涉风格偏好。
+
+    刻意不校验 verify.max_refs / guard.daily_requests / observability.retain_days
+    —— 它们的 0 表示「不限」，是合法用法。
+    """
+    minimums = (
+        ("corpus.expected_total", cfg.corpus.expected_total, 1),
+        ("retrieval.top_k", cfg.retrieval.top_k, 1),
+        ("retrieval.rrf_k", cfg.retrieval.rrf_k, 1),
+        ("loop.max_turns", cfg.loop.max_turns, 1),
+        ("loop.max_plan_queries", cfg.loop.max_plan_queries, 1),
+        ("llm.max_tokens", cfg.llm.max_tokens, 1),
+        ("llm.context_window", cfg.llm.context_window, 1),
+        ("guard.rpm", cfg.guard.rpm, 1),
+        ("guard.max_concurrency", cfg.guard.max_concurrency, 1),
+        ("safety.max_question_chars", cfg.safety.max_question_chars, 1),
+        ("safety.max_answer_chars", cfg.safety.max_answer_chars, 1),
+    )
+    for path, value, minimum in minimums:
+        if value < minimum:
+            raise ConfigError(f"{path} 必须 >= {minimum}，当前为 {value}")
+
+    if cfg.loop.wall_time_s <= 0:
+        raise ConfigError(f"loop.wall_time_s 必须 > 0，当前为 {cfg.loop.wall_time_s}")
+
+    if cfg.llm.max_tokens > cfg.llm.max_tokens_cap:
+        raise ConfigError(
+            f"llm.max_tokens({cfg.llm.max_tokens}) 超过 llm.max_tokens_cap"
+            f"({cfg.llm.max_tokens_cap})，服务端会直接拒绝该请求"
+        )
 
 
 def load_config(path: str | Path | None = None) -> Config:
+    _load_dotenv()
     cfg = Config()
     p = Path(path) if path else DEFAULT_CONFIG
     if p.exists():
-        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        raw = p.read_text(encoding="utf-8")
+        try:
+            data = yaml.safe_load(raw) or {}
+        except yaml.YAMLError as exc:
+            raise ConfigError(f"配置文件 {p} 不是合法 YAML：{exc}") from exc
+        if not isinstance(data, dict):
+            raise ConfigError(f"配置文件 {p} 顶层必须是映射（key: value），实际为 {type(data).__name__}")
         _apply(cfg, data)
     # 环境变量优先级最高，便于实验期切模型而不改文件
-    cfg.llm.api_key = os.getenv("CIVIL_QA_API_KEY", cfg.llm.api_key)
+    cfg.nvidia.api_key = (os.getenv("NVIDIA_API_KEY") or cfg.nvidia.api_key).strip()
+    cfg.llm.api_key = (os.getenv("CIVIL_QA_API_KEY") or cfg.llm.api_key or cfg.nvidia.api_key).strip()
     cfg.llm.base_url = os.getenv("CIVIL_QA_BASE_URL", cfg.llm.base_url)
     cfg.llm.model = os.getenv("CIVIL_QA_MODEL", cfg.llm.model)
     cfg.llm.provider = os.getenv("CIVIL_QA_PROVIDER", cfg.llm.provider)
+    cfg.llm.referer = os.getenv("CIVIL_QA_REFERER", cfg.llm.referer)
+    cfg.llm.app_name = os.getenv("CIVIL_QA_APP_NAME", cfg.llm.app_name)
+    cfg.llm.timeout_s = _env_number("CIVIL_QA_TIMEOUT", float, cfg.llm.timeout_s)
+    # 上下文窗口与请求参数：100 万 token 由 llm.context_window 统一定义；
+    # max_tokens 只约束输出，不随窗口等比放大（输出无限增大只会拖慢验收）
+    for env, attr, cast in (
+        ("CIVIL_QA_CONTEXT_WINDOW", "context_window", int),
+        ("CIVIL_QA_MAX_TOKENS", "max_tokens", int),
+        ("CIVIL_QA_TOP_P", "top_p", float),
+    ):
+        setattr(cfg.llm, attr, _env_number(env, cast, getattr(cfg.llm, attr)))
+    reasoning = os.getenv("CIVIL_QA_REASONING")
+    if reasoning is not None:
+        cfg.llm.reasoning = reasoning.strip().lower() in {"1", "true", "yes", "on"}
+
+    # embed / rerank 独立开关：无网络或无额度时可退回 BM25-only，不影响主链路
+    for env, attr in (("CIVIL_QA_VECTOR", "vector_enabled"), ("CIVIL_QA_RERANK", "rerank_enabled")):
+        raw = os.getenv(env)
+        if raw is not None:
+            setattr(cfg.retrieval, attr, raw.strip().lower() in {"1", "true", "yes", "on"})
+    if os.getenv("CIVIL_QA_EMBED_MODEL"):
+        cfg.nvidia.embed_model = os.environ["CIVIL_QA_EMBED_MODEL"]
+    if os.getenv("CIVIL_QA_RERANK_MODEL"):
+        cfg.nvidia.rerank_model = os.environ["CIVIL_QA_RERANK_MODEL"]
+
+    # 离线开关：测试与 demo 不依赖任何外部端点（pytest 由 conftest 注入）
+    if (os.getenv("CIVIL_QA_OFFLINE") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        cfg.retrieval.vector_enabled = False
+        cfg.retrieval.rerank_enabled = False
+
+    # 观测层开关与库路径：压测/单测时置 CIVIL_QA_OBS=0 即可完全不落盘
+    obs_env = os.getenv("CIVIL_QA_OBS")
+    if obs_env is not None:
+        cfg.observability.enabled = obs_env.strip().lower() in {"1", "true", "yes", "on"}
+    if os.getenv("CIVIL_QA_OBS_DB"):
+        cfg.observability.db_path = os.environ["CIVIL_QA_OBS_DB"]
+    cfg.observability.max_body_chars = _env_number(
+        "CIVIL_QA_OBS_MAX_BODY", int, cfg.observability.max_body_chars
+    )
+    cfg.auth.bootstrap_user = os.getenv("CIVIL_QA_ADMIN_USER", cfg.auth.bootstrap_user)
+    cfg.auth.bootstrap_password = os.getenv("CIVIL_QA_ADMIN_PASSWORD", cfg.auth.bootstrap_password)
+    cfg.auth.db_path = os.getenv("CIVIL_QA_AUTH_DB", cfg.auth.db_path)
+    auth_switch = os.getenv("CIVIL_QA_AUTH")
+    if auth_switch is not None:
+        cfg.auth.enabled = auth_switch.strip().lower() not in {"0", "false", "no", "off"}
+    pii_switch = os.getenv("CIVIL_QA_MASK_PII")
+    if pii_switch is not None:
+        cfg.security.mask_pii = pii_switch.strip().lower() not in {"0", "false", "no", "off"}
+    safety_switch = os.getenv("CIVIL_QA_SAFETY")
+    if safety_switch is not None:
+        cfg.safety.enabled = safety_switch.strip().lower() not in {"0", "false", "no", "off"}
+    # 运营闸门开关与阈值：单测默认关闸（conftest 注入），用例自己显式打开
+    guard_switch = os.getenv("CIVIL_QA_GUARD")
+    if guard_switch is not None:
+        cfg.guard.enabled = guard_switch.strip().lower() not in {"0", "false", "no", "off"}
+    for env, attr, cast in (
+        ("CIVIL_QA_GUARD_RPM", "rpm", int),
+        ("CIVIL_QA_GUARD_BURST", "burst", int),
+        ("CIVIL_QA_GUARD_IP_RPM", "ip_rpm", int),
+        ("CIVIL_QA_GUARD_IP_BURST", "ip_burst", int),
+        ("CIVIL_QA_GUARD_DAILY_REQUESTS", "daily_requests", int),
+        ("CIVIL_QA_GUARD_DAILY_TOKENS", "daily_tokens", int),
+        ("CIVIL_QA_GUARD_CONCURRENCY", "max_concurrency", int),
+        ("CIVIL_QA_GUARD_BREAKER_FAILURES", "breaker_failures", int),
+        ("CIVIL_QA_GUARD_BREAKER_COOLDOWN", "breaker_cooldown_s", float),
+    ):
+        setattr(cfg.guard, attr, _env_number(env, cast, getattr(cfg.guard, attr)))
+    validate_config(cfg)
     return cfg

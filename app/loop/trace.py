@@ -37,6 +37,14 @@ class Tracer:
         }
         with self.path.open("a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        # 双写：JSONL 是可复算的原始事实源，观测库只是可查询的索引。
+        # 写入失败必须静默——轨迹记录不能成为问答失败的原因。
+        try:
+            from ..observe import record_event
+
+            record_event(rec)
+        except Exception:  # pragma: no cover - 观测旁路，任何异常都不影响主流程
+            pass
         if self.on_event is not None:
             try:
                 self.on_event(rec)

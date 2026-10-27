@@ -12,6 +12,28 @@ data/index/*
 logs/*
 !logs/.gitkeep
 
+# 观测数据（可清理、可重建，不入库）
+data/observability.db
+data/observability.db-wal
+data/observability.db-shm
+
+# 案例库二进制（16.7MB，可由 scripts/build_case_corpus.py 从 data/raw/case_corpus/ 完整重建）
+# 刻意只忽略 .db 而保留 cases.jsonl：后者是文本、可 diff、可审计，是案例库的事实源
+data/cases/cases.db
+
+# schema 迁移前自动备份（含用户数据，绝不入库）
+data/backups/
+data/sessions.db
+data/sessions.db-wal
+data/sessions.db-shm
+
+# 身份数据（用户、令牌、审计）与初始凭证，绝不入库
+data/auth.db
+data/auth.db-wal
+data/auth.db-shm
+data/bootstrap_admin.txt
+tests/_tmp/
+
 # 前端
 web/node_modules/
 web/.vite/

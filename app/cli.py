@@ -13,10 +13,10 @@ import json
 import sys
 from pathlib import Path
 
-from .config import load_config
+from .config import ConfigError, load_config
 from .corpus.db import build_db
 from .corpus.db import stats as db_stats
-from .corpus.parser import load_jsonl, parse_dir, save_jsonl, validate
+from .corpus.parser import parse_dir, save_jsonl, validate
 from .eval import run_eval
 from .loop.driver import FakeDriver
 from .loop.engine import Engine, RunResult
@@ -37,7 +37,8 @@ def _setup_stdout() -> None:
 
 def cmd_ingest(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
-    print(f"[1/3] 解析语料目录 {cfg.corpus.raw_dir}")
+    steps = 4 if cfg.retrieval.vector_enabled else 3
+    print(f"[1/{steps}] 解析语料目录 {cfg.corpus.raw_dir}")
     articles = parse_dir(
         ROOT / cfg.corpus.raw_dir,
         law=cfg.corpus.law_name,
@@ -59,10 +60,10 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     if cfg.corpus.expected_total and stats.total != cfg.corpus.expected_total:
         print(f"[!] 条数与预期 {cfg.corpus.expected_total} 不符")
 
-    print(f"[2/3] 写入条文索引 {cfg.index_path}")
+    print(f"[2/{steps}] 写入条文索引 {cfg.index_path}")
     save_jsonl(articles, cfg.index_path)
 
-    print("[3/3] 构建 BM25 索引与 SQLite 元数据库")
+    print(f"[3/{steps}] 构建 BM25 索引与 SQLite 元数据库")
     BM25Index(cfg.retrieval.bm25_k1, cfg.retrieval.bm25_b).build(articles).save(cfg.bm25_path)
     build_db(
         articles,
@@ -74,6 +75,31 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             "source": "国家法律法规数据库方向的结构化文本",
         },
     )
+    if cfg.retrieval.vector_enabled:
+        print(f"[4/{steps}] 构建向量索引（{cfg.retrieval.vector_backend}: {cfg.retrieval.vector_model}）")
+        from .nvidia import NvidiaError
+        from .retrieval.vector import VectorIndex
+
+        backend = (cfg.retrieval.vector_backend or "local").lower()
+        client = None
+        if backend == "nvidia":
+            from .nvidia import NvidiaClient
+
+            client = NvidiaClient(cfg.nvidia)
+            if not client.available:
+                print("[!] 缺少 NVIDIA_API_KEY，跳过向量索引；检索将退化为 BM25-only")
+                print(f"[✓] 入库完成：{len(articles)} 条（无向量索引）")
+                return 0
+        vp = Path(str(cfg.vectors_path).replace(".npy", ".npz"))
+        try:
+            index = VectorIndex(cfg.retrieval.vector_model, backend=backend, client=client).build(articles)
+            index.save(vp)
+            print(f"      {len(index.doc_ids)} 条 × {index.matrix.shape[1]} 维 -> {vp}")
+        except NvidiaError as e:
+            # 索引构建失败不阻断入库：BM25 仍可用，精排也可单独工作
+            print(f"[!] 向量索引构建失败：{e}")
+            print("      已跳过向量层，检索退化为 BM25-only")
+
     print(f"[✓] 入库完成：{len(articles)} 条，索引位于 {cfg.corpus.index_dir}")
     return 0
 
@@ -174,6 +200,9 @@ def cmd_demo(args: argparse.Namespace) -> int:
         c = load_config(args.config)
         c.llm.provider = "fake"
         c.llm.fake_mode = mode  # type: ignore[attr-defined]
+        # demo 声明为离线演示：关闭需要网络的向量与精排，保证断网可跑
+        c.retrieval.vector_enabled = False
+        c.retrieval.rerank_enabled = False
         engine = Engine(c, driver=FakeDriver(mode=mode))
         res = engine.run(q)
         print(f"    status={res.status} rounds={res.rounds} citations={len(res.citations)} gate={res.gate or '-'}")
@@ -262,7 +291,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     _setup_stdout()
     args = build_parser().parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except ConfigError as exc:
+        # 配置错误是「人写错了」，不是程序缺陷：给一行说明 + 退出码 2，
+        # 不要甩一段 traceback 让人去猜是哪一行。
+        print(f"配置错误：{exc}", file=sys.stderr)
+        print("请检查 config.yaml 或 CIVIL_QA_* 环境变量。", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

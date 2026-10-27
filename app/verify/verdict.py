@@ -23,8 +23,12 @@ NO_ANSWER_PATTERNS = [
 ]
 
 SMALLTALK_PATTERNS = [
-    r"^(你好|您好|hi|hello|在吗|你是谁|你叫什么|介绍一下你|你能做什么|怎么用)",
-    r"(谢谢|感谢|再见|拜拜)$",
+    # 必须整句匹配：早期版本用 `^(你好|您好)` 前缀匹配，「您好，房东不退押金怎么办」
+    # 会被判成寒暄，直接走 smalltalk_exempt 免检放行——等于给实质法律问题发了一张
+    # 无条件通行证。宁可漏判寒暄，也不能把实质问题当寒暄。
+    r"^(你好|您好|hi|hello|在吗|哈喽)(呀|啊|哈)?[\s，。！？!?~～…]*$",
+    r"^(你是谁|你叫什么|介绍一下你|你能做什么|你怎么用|怎么用)[\s，。！？!?~～…]*$",
+    r"^(谢谢|谢谢你|感谢|再见|拜拜)[\s，。！？!?~～…]*$",
 ]
 
 SCOPE_BLOCK_PATTERNS = [
@@ -189,6 +193,23 @@ class Verifier:
             res.checks.append("number_anchor_failed")
             return res
 
+        # 引用数量门控：引用的功能是支撑论证步骤，不是标注相关范围。
+        # 实测中模型会把同一章的条文整段列出（问诉讼时效期间，把 188—197 全引一遍），
+        # 这类「罗列式引用」提示词约束不住，必须由确定性规则拦一次。
+        # 阈值取 6 而非 5：实测打回后模型稳定收敛在 6 条附近，5 会导致它反复改不动而放弃。
+        if self.cfg.max_refs and len(report.ok) > self.cfg.max_refs:
+            over = [c.ref.raw for c in report.ok]
+            res.step = "too_many_refs"
+            res.checks.append(f"too_many_refs:{len(over)}")
+            res.feedback = (
+                f"［验收反馈］引用 {len(over)} 条，超过上限 {self.cfg.max_refs} 条："
+                + "、".join(over[:12])
+                + f"。\n请先合并分点——同一要件的多个层面写成一段——再只保留每段对应的那一条；"
+                f"若确有多个论证步骤，保留承担这些步骤的 {self.cfg.max_refs} 条以内，其余删除。"
+                "只问一个规则时，只保留规定该规则的那一条。"
+            )
+            return res
+
         # ⑤ 引用组装
         citations: list[Citation] = []
         seen: set[str] = set()
@@ -213,10 +234,21 @@ class Verifier:
             if len(citations) >= self.cfg.max_citations:
                 break
 
+        if not citations:
+            # 零引用不能算合格：本系统的前提是「答案的每一条法律论断都可机器核验」。
+            # 原实现只记一个 no_citation 检查项就放行，等于让「不检索、不引用」的
+            # 实质答案拿到通过——这是验收层最大的自相矛盾。
+            res.step = "no_citation"
+            res.checks.append("no_citation")
+            res.feedback = (
+                "［验收反馈］答案没有给出任何可核验的条文引用。"
+                '请为每条规范性论断补上 <ref id="《民法典》#第N条"/>，'
+                "且只能引用本轮证据池中已出现的条文。"
+            )
+            return res
+
         res.status = "pass"
         res.step = "pass"
         res.answer = (res.answer or answer).strip()
         res.citations = citations
-        if not citations:
-            res.checks.append("no_citation")
         return res
