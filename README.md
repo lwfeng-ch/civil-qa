@@ -13,9 +13,9 @@
 | 语言 / 服务 | Python 3.11 · FastAPI · asyncio · SSE | 流式推送检索与作答过程，答辩可现场演示 |
 | 编排 | **自研受控循环**（不用 LangGraph / AutoGen） | 门控、验收、回填必须是可逐行解释的代码；框架会把控制权藏进抽象里，论文无法展开 |
 | 词法检索 | jieba + BM25（含法律术语词典、字二元组、条号精确通道） | 条号、罪名、术语这类精确匹配，向量做不好 |
-| 语义检索 | BGE 中文向量 + FAISS（可选，需装模型） | 口语与法条措辞差异大，纯词法必漏 |
+| 语义检索 | NVIDIA `nemotron-3-embed-1b`（2048 维，passage/query 双输入类型） | 口语与法条措辞差异大，纯词法必漏 |
 | 融合 | RRF（Reciprocal Rank Fusion） | 不依赖两路分数量纲，工程上最稳 |
-| 精排 | bge-reranker（可选，cross-encoder） | 召回负责不漏，精排负责排准；条文措辞高度相似时是决定性的一层 |
+| 精排 | NVIDIA `nemotron-3.5-rerank-8b`（retrieval 端点） | 召回负责不漏，精排负责排准；条文措辞高度相似时是决定性的一层 |
 | 结构化存储 | SQLite（条文元数据 / 会话 / 评测） | 零外部服务、断网可演示、元数据过滤可用 SQL 验证 |
 | 索引文件 | JSONL（条文）+ pickle（BM25）+ npy/npz（向量） | 可重建、可 diff、可入版本库审计 |
 | 可观测 | 一行一事件 JSONL 轨迹 | 每次运行可复算，实验章的数据来源 |
@@ -119,7 +119,7 @@ python -m app.cli retrieval "房东不退押金怎么办？"
 | 查询理解 | ✅ | 案由/编章多标签先验、显式条号、程序法信号 |
 | 元数据治理 | ✅ | 硬过滤（时效）+ 软先验（编章加权）+ 检索诊断 |
 | SQLite 存储 | ✅ | 条文元数据、建库信息、FTS5 |
-| 向量检索 / 精排 | ⏸ 可插拔 | 代码就绪，需装 `sentence-transformers` 并建索引 |
+| 向量检索 / 精排 | ✅ | NVIDIA `nemotron-3-embed-1b` + `nemotron-3.5-rerank-8b`，可用 `vector_backend/rerank_backend` 切回本地模型 |
 | 受控循环 + 六门控 | ✅ | 正常交卷 / 门控降级 / 合法拒答 三出口 |
 | 五步验收判定树 | ✅ | L2 条文号锚定、L1 数值锚定、时效守卫 |
 | 轨迹日志 | ✅ | 一行一事件 JSON，可复算 |
@@ -127,7 +127,15 @@ python -m app.cli retrieval "房东不退押金怎么办？"
 | 用户端问答 | ✅ | Vue 3 单页：多轮会话、流式过程、引用展开 |
 | 管理控制台 | ✅ | Vue 3 单页：概览 / 测试台 / 检索调试 / 语料 / 评测 / 轨迹 / 配置 |
 | 多轮会话存储 | ✅ | SQLite `data/sessions.db`，最近 5 轮投影 |
-| 真实模型接入 | ⚙️ 待配置 | JSON 协议已实现，Function Calling 待补 |
+| 真实模型接入 | ✅ | NVIDIA NIM：`deepseek-ai/deepseek-v4.1-flash`，100 万 token 上下文 |
+| 调用链路追踪 | ✅ | trace / span / event 三层，`data/observability.db`，支持瀑布图下钻 |
+| 外部接口 IO 记录 | ✅ | chat / embed / rerank 的请求体与响应体全量落库（脱敏 + 截断 + 向量摘要） |
+| 指标看板 | ✅ | 请求量、通过率、P50/P95、Token、错误率、按小时趋势、模型维度 |
+| 会话与问答记录 | ✅ | 会话正文（业务库）+ 链路状态（观测库）双源合并 |
+| 身份与鉴权 | ✅ | 匿名 Cookie / 管理员 opaque token，端点三级分权，跨主体会话 404 |
+| 审计日志 | ✅ | 登录、登出、配置变更、索引重载、越权拒绝，写入 `data/auth.db` |
+| PII 脱敏 | ✅ | 手机号 / 身份证 / 银行卡 / 邮箱入模与落库前替换，标题同步 |
+| 内容护栏 | ✅ | 输入：越狱、诱导违法、超长；输出：系统提示泄露、乱码、超长；命中 `status=blocked` |
 | 款级子块索引 | ⏳ 待做 | 当前以「条」为最小单元，长条文检索会被稀释 |
 | 双模式对照实验 | ⏳ 待做 | 固定流水线基线尚未实现 |
 
@@ -152,8 +160,15 @@ pytest -q
 python -m app.cli serve      # http://127.0.0.1:8000
 ```
 
+一键拉起问答与监控（推荐，含环境自检、建库、前端构建）：
+
+```bash
+python scripts/start_platform.py
+```
+
 - `/` 用户端问答（多轮对话、流式过程、引用可展开）
 - `/admin/dashboard` 管理控制台（概览 / 测试台 / 检索调试 / 语料 / 评测 / 轨迹 / 配置）
+- `/obs/overview` 监控平台（指标看板 / 调用链路 / 会话记录 / 外部调用）
 
 ### 前端开发与构建
 
@@ -169,28 +184,131 @@ python scripts/build_web.py
 > 构建脚本把源码镜像到 ASCII 临时目录再打包，产物回写 `web/dist`，源码位置不变。
 > 这是 Windows 中文路径下 esbuild 的已知限制，不是工程配置问题。
 
-接真实模型：
+接真实模型（NVIDIA NIM，统一 Bearer 鉴权）：
 
 ```bash
+# 密钥只从环境变量读取，不写进代码与 config.yaml
+export NVIDIA_API_KEY=nvapi-xxx
 export CIVIL_QA_PROVIDER=openai
-export CIVIL_QA_API_KEY=sk-xxx
-export CIVIL_QA_BASE_URL=https://api.deepseek.com/v1
-export CIVIL_QA_MODEL=deepseek-chat
+export CIVIL_QA_BASE_URL=https://integrate.api.nvidia.com/v1
+export CIVIL_QA_MODEL=deepseek-ai/deepseek-v4.1-flash
+# 上下文窗口 100 万；max_tokens 只约束输出，与窗口无关
+export CIVIL_QA_CONTEXT_WINDOW=1000000
+export CIVIL_QA_MAX_TOKENS=16384
 ```
 
-未配置时前端会显示「离线演示模式」，回答由条文抽取模拟生成，仅用于验证链路与引用核验。
+也可以直接写 `.env`（已在 `.gitignore` 中）。环境变量优先于 `.env`，两者都缺时进入离线演示模式。
 
-启用语义检索与精排：
+启用语义检索与精排（默认已启用，需先建索引用）：
 
 ```bash
-pip install -i https://pypi.tuna.tsinghua.edu.cn/simple sentence-transformers
-# config.yaml: retrieval.vector_enabled: true / rerank_enabled: true
+# 一次 ingest 会把 embed 索引一并构建（1260 条 × 2048 维）
 python -m app.cli ingest
+
+# 临时退回 BM25-only（无网络或无额度时）
+export CIVIL_QA_VECTOR=0 CIVIL_QA_RERANK=0
 ```
+
+本地模型后端仍保留：`config.yaml` 里把 `vector_backend / rerank_backend` 改成 `local` 即可，
+此时需 `pip install sentence-transformers`，不产生 API 调用。
 
 ---
 
-## 六、目录结构
+## 六、监控管理平台
+
+对齐 Langfuse / LangSmith 的核心抽象：**trace（一次请求） → span（请求内的一步） → event（离散事件）**。
+差别在于本项目把「外部接口调用的输入输出」当作一等公民——每一次 `chat/completions`、
+`embeddings`、`reranking` 的请求体与响应体都落库，可在页面上逐字查看，而不只是记一条耗时。
+
+### 6.1 功能模块
+
+| 页面 | 路由 | 对应能力 | 内容 |
+|---|---|---|---|
+| 指标看板 | `/obs/overview` | Langfuse Dashboard | 请求量 / 通过率 / P50·P95 延迟 / Token 用量 / 外部调用错误率、按小时趋势、状态分布、模型维度聚合、门控计数 |
+| 调用链路 | `/obs/traces` | Traces 列表 | 按类型/状态/时间/关键词筛选，分页，行内耗时条形对比 |
+| 链路详情 | `/obs/traces/:id` | Trace Detail | span 瀑布图（按时间轴定位）、每个 span 的输入输出 JSON、编排事件时间轴、最终答案与引用清单 |
+| 会话记录 | `/obs/sessions` | Sessions | 会话列表 + 完整问答正文（复用会话库），每条助手消息可跳到对应链路 |
+| 外部调用 | `/obs/calls` | Generations | 所有出网调用：类型、模型、端点、状态码、耗时、token 入/出、请求与响应全文，支持展开对比 |
+
+### 6.2 数据记录范围
+
+观测库 `data/observability.db`（三张表，独立于业务库）：
+
+| 表 | 一行代表 | 关键字段 |
+|---|---|---|
+| `obs_traces` | 一次请求（一条问答、一次评测、一次独立外部调用） | `kind`(qa/chat/eval/external)、`status`、`session_id`、`question`、`answer`、`rounds`、`tokens_in/out`、`latency_ms`、`external_calls`、`errors`、`gate`、`checks` |
+| `obs_spans` | 请求内的一步 | `type`(generation/embedding/rerank/retrieval/span)、`parent_id`、`depth`、`provider`、`model`、`endpoint`、`status_code`、`request`/`response`（JSON）、`request_chars`、`truncated`、`input_tokens/output_tokens` |
+| `obs_events` | 编排层事件 | `event`(start/intent/decision/search/evidence_delta/verify/gate_triggered/blocked/final/nudge)、`seq`、`ts`、`payload` |
+
+三类存储的分工：
+
+| 存储 | 用途 | 是否可重建 |
+|---|---|---|
+| `logs/traces.jsonl` | 原始事实源，一行一事件，可复算 | 否（运行产物） |
+| `data/observability.db` | 上面这张表，供查询与聚合 | 否，但可 `--prune` 清理 |
+| `data/sessions.db` | 会话正文（用户问了什么、答了什么） | 否 |
+
+**记录边界（三点必须写进论文的取舍）**：
+
+1. **脱敏**：请求体里 `api_key / authorization / token / secret` 等整键名被替换为 `***`；按整键匹配，不做子串匹配（否则 `max_tokens` 会被误伤）。
+2. **截断**：单条请求/响应默认上限 `observability.max_body_chars=20000`，超出即截断并置 `truncated=1`，页面上有「已截断」标记。
+3. **向量摘要**：embedding 的响应是 2048 维浮点，单次调用就上 MB 且无排障价值，故只存「条数 / 维度 / 前 5 维 / usage」；其余类型（LLM、rerank）存全文。
+
+### 6.3 与 QA 功能的集成方式
+
+```
+浏览器
+  └─ FastAPI（单进程单端口）
+       ├─ /api/*           问答与管理接口
+       ├─ /api/monitor/*   监控接口
+       └─ SPA              /  /admin/*  /obs/*
+              │
+              ▼
+        Engine.run ── 开根 trace（kind=chat|qa|eval）
+          ├─ 编排事件 ── Tracer.event ── 双写 obs_events（JSONL 仍是事实源）
+          ├─ 检索     ── Retriever.search ── 检索 span（查询 + 命中 + 分数）
+          └─ 外部调用 ── OpenAIDriver.decide / NvidiaClient._post
+                         （唯一出网收口，自动记录请求体/响应体/状态码/token）
+```
+
+四个集成决策：
+
+1. **同进程同端口**，不做独立监控服务：避免跨服务鉴权、时钟偏差与「监控挂了影响问答」的反向依赖。
+2. **根 trace 收口在 `Engine.run`**：命令行 `ask`、`/api/ask`、`/api/chat`、评测跑分全部自动覆盖，调用方无需传参。
+3. **上下文用 `contextvars` 传播**，不给 Driver / 客户端加 `trace_id` 参数——观测需求不该焊进业务签名。线程边界（如 embedding 分批并发）拿不到上下文时，外部调用自建 `external` 独立 trace，保证「所有外部调用都有记录」在进程级成立。
+4. **观测是旁路**：任何写入异常都被吞掉并退化为 no-op；`CIVIL_QA_OBS=0` 或 `observability.enabled=false` 可整体关闭，问答行为不变。
+
+### 6.4 脚本的用途与执行顺序
+
+| 脚本 | 用途 | 何时用 |
+|---|---|---|
+| `scripts/init_obs_db.py` | 建表（幂等）+ 结构校验 + 过期数据清理 | 首次部署、改表结构后、定期清理 |
+| `scripts/start_platform.py` | 一键拉起问答 + 监控 | 日常启动、答辩演示 |
+
+```bash
+# 1) 初始化观测库（幂等，可反复执行）
+python scripts/init_obs_db.py --check
+
+# 2) 一键启动（内部顺序：依赖自检 → 观测库 → 语料索引 → 前端产物 → 端口检查 → uvicorn）
+python scripts/start_platform.py
+
+# 其它常用参数
+python scripts/start_platform.py --port 8080 --build   # 换端口并强制重建前端
+python scripts/start_platform.py --offline             # 断网演示：关闭向量与精排
+python scripts/start_platform.py --no-obs              # 关闭观测层，只跑问答
+python scripts/start_platform.py --ingest              # 首次运行自动建语料索引
+
+# 维护
+python scripts/init_obs_db.py --prune 30 --vacuum      # 清理 30 天前观测数据并压缩
+python scripts/init_obs_db.py --reset --yes            # 重建观测库（会清空链路，不动会话库）
+```
+
+启动脚本之所以不只 `uvicorn.run`：前端产物缺失、索引缺失、端口占用这三件事，
+在答辩现场表现为「页面白屏 / 检索为空 / 启动报错」，提前一步检查比事后排查便宜得多。
+
+---
+
+## 七、目录结构
 
 ```
 app/
@@ -216,29 +334,55 @@ app/
 │   ├── repeal.py        # 时效守卫（废止法映射）
 │   └── verdict.py       # 五步判定树
 ├── chat/            # 会话层
-│   └── store.py         # 多轮会话存储（SQLite）
+│   └── store.py         # 多轮会话存储（SQLite，含 owner_id 归属）
+├── auth/            # 身份层
+│   ├── store.py         # 用户 / 管理员令牌 / 审计（SQLite，WAL）
+│   └── deps.py          # Cookie 名、AuthStore 单例、require_owner / require_admin
+├── security/        # 安全规则层
+│   └── pii.py           # 手机号 / 身份证 / 银行卡 / 邮箱脱敏
+├── observe/         # 观测层（旁路，写失败自动降级）
+│   ├── store.py         # 观测库 schema + 写入 + 聚合（trace/span/event）
+│   ├── context.py       # contextvars 传播 + trace/span 上下文管理器
+│   └── recorder.py      # 外部接口调用记录（脱敏 / 截断 / 向量摘要）
 └── api/             # 服务层
-    ├── admin.py         # 管理接口：语料 / 检索 / 评测 / 轨迹 / 配置 / 多轮问答
-    └── server.py        # FastAPI 入口 + SPA 托管
+    ├── runtime.py       # 配置 / 检索器 / 会话库 / Engine 的共享单例
+    ├── public.py        # 公开端点：健康检查、条文详情
+    ├── auth.py          # 登录 / 登出 / 当前用户
+    ├── chat.py          # 用户端多轮问答（含 PII 接线）
+    ├── admin.py         # 管理接口：语料 / 检索 / 评测 / 轨迹 / 配置
+    ├── monitor.py       # 监控接口：链路 / 外部调用 / 会话 / 指标
+    └── server.py        # 身份中间件 + 路由挂载 + SPA 托管
 
 web/                 # Vue 3 前端（Vite）
 ├── src/views/
 │   ├── Chat.vue         # 用户端问答
+│   ├── Login.vue        # 管理员登录
 │   ├── Dashboard.vue    # 管理端概览
 │   ├── Bench.vue        # 问答测试台（异常场景）
 │   ├── Retrieval.vue    # 检索调试
 │   ├── Corpus.vue       # 语料浏览
 │   ├── Eval.vue         # 评测集
 │   ├── Traces.vue       # 运行轨迹
-│   └── Settings.vue     # 参数配置
+│   ├── Settings.vue     # 参数配置
+│   ├── ObsOverview.vue  # 监控：指标看板
+│   ├── ObsTraces.vue    # 监控：调用链路列表
+│   ├── ObsTraceDetail.vue # 监控：链路详情（瀑布 + IO + 事件）
+│   ├── ObsSessions.vue  # 监控：会话与问答记录
+│   └── ObsCalls.vue     # 监控：外部接口调用记录
 └── dist/              # 构建产物（随仓库提交，便于直接运行）
 
-scripts/build_web.py   # 前端构建（绕开中文路径下的 esbuild 限制）
+scripts/
+├── build_web.py         # 前端构建（绕开中文路径下的 esbuild 限制）
+├── init_obs_db.py       # 观测库初始化 / 校验 / 清理
+└── start_platform.py    # 一键拉起问答 + 监控
+data/
+├── sessions.db          # 会话正文
+└── observability.db     # 观测数据（可清理，不影响会话）
 ```
 
 ---
 
-## 七、关键设计决策
+## 八、关键设计决策
 
 **1. 引用 ID 用 `《民法典》#第577条` 而不是哈希。**
 验收可机器校验条号存在性，前端可直接跳转原文，答辩可解释性最好。
@@ -256,7 +400,7 @@ scripts/build_web.py   # 前端构建（绕开中文路径下的 esbuild 限制�
 
 ---
 
-## 八、与开题方案的差异（需在论文中说明）
+## 九、与开题方案的差异（需在论文中说明）
 
 | 项 | 开题报告 | 本实现 | 原因 |
 |---|---|---|---|
@@ -268,7 +412,39 @@ scripts/build_web.py   # 前端构建（绕开中文路径下的 esbuild 限制�
 
 ---
 
-## 九、下一步（按优先级）
+## 十、身份与安全
+
+系统从「单机演示」升级为「有主体边界」的服务，算法层零改动。
+
+| 能力 | 实现 |
+|---|---|
+| 匿名身份 | `HttpOnly` Cookie `civilqa_owner`，会话按浏览器隔离；换浏览器看不到别人的会话 |
+| 管理员登录 | `/admin/login`，opaque token（库里只存 `sha256`），`scrypt` 密码哈希，8 小时有效 |
+| 端点分级 | 公开：`/api/health`、`/api/article`；用户：`/api/chat/*`；管理：其余全部 + `/api/monitor/*` |
+| 归属校验 | 跨主体带他人 `session_id` 一律 404（不泄露存在性）；列表接口只返回自己的会话 |
+| 审计 | 登录成功/失败、登出、配置变更、索引重载、越权拒绝；同 IP 同路径 60 秒去重 |
+| PII | 手机号/身份证/银行卡/邮箱在入模前与落库前脱敏，会话标题同样脱敏；身份证过 mod 11-2 校验位，避免把 18 位卡号误判 |
+
+**初始管理员凭证**
+
+- 优先读 `CIVIL_QA_ADMIN_PASSWORD`；
+- 未设置时首次启动随机生成，写入 `data/bootstrap_admin.txt`（权限 600，已加入 `.gitignore`）并打印一次；
+- 账号名由 `CIVIL_QA_ADMIN_USER` 或 `config.yaml` 的 `auth.bootstrap_user` 决定。
+
+**开关**
+
+```bash
+export CIVIL_QA_AUTH=0        # 关闭鉴权，仅用于单机离线演示
+export CIVIL_QA_MASK_PII=0    # 关闭 PII 脱敏（调试用，不建议）
+```
+
+> 设计取舍：用 opaque token + 数据库会话而非 JWT，因为本系统只有一个后端消费令牌，且需要「登出即失效、禁用账号立即生效」；JWT 的无状态优势用不上，撤销还得再引入黑名单。SSE 鉴权走 Cookie，因为 `EventSource` 无法附加请求头。
+
+> PII 只做确定性格式：姓名需要 NER，正则会把「本人」「相对人」误判，破坏法律语义，因此姓名的处理放在提示词层（要求不复述当事人身份）。
+
+---
+
+## 十一、下一步（按优先级）
 
 1. **款级子块索引**：长条文按款切块，检索命中子块后回填父条——这是当前最影响召回精度的一项
 2. **启用向量 + 精排**：装模型后跑三组对照（BM25 / +Dense / +Rerank），这组消融本身就是论文的一节
@@ -279,6 +455,6 @@ scripts/build_web.py   # 前端构建（绕开中文路径下的 esbuild 限制�
 
 ---
 
-## 十、免责声明
+## 十二、免责声明
 
 本系统仅依据公开法条文本做检索与说明，输出不构成法律意见。涉及具体权益的重大事项，请咨询执业律师。

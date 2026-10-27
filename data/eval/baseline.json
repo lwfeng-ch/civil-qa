@@ -1,0 +1,6 @@
+{
+  "completion_rate": 1.0,
+  "n": 12,
+  "citation_recall": 0.75,
+  "refusal_accuracy": 1.0
+}

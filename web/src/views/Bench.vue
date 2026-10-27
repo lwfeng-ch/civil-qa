@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, computed } from 'vue'
-import { api, openStream, statusMeta, fmtNum } from '../api'
+import { api, openStream, statusMeta, renderAnswer } from '../api'
 
 const question = ref('房东不退押金怎么办？')
 const mode = ref('normal')
@@ -24,14 +24,6 @@ const examples = [
 ]
 
 const modeHint = computed(() => scenarios.value.find(s => s.mode === mode.value)?.desc || '')
-
-function renderAnswer(text) {
-  const esc = (text || '')
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  return esc
-    .replace(/&lt;ref id="([^"]+)"\/&gt;/g, '<span class="ref">［$1］</span>')
-    .replace(/\n/g, '<br>')
-}
 
 function pushEvent(name, data) {
   events.value.push({ name, data, at: (Date.now() - startedAt.value) / 1000 })

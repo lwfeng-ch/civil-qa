@@ -17,10 +17,20 @@ const examples = [
   '公司股东不出资要承担什么责任？'
 ]
 
-const maxScore = computed(() => {
-  if (!diag.value?.hits?.length) return 1
-  return Math.max(...diag.value.hits.map(h => h.score)) || 1
+// 精排后 score 是 logit（可负），直接按最大值取比例会让所有条都变成 0；
+// 这里在当前结果集内做 min-max 归一，条形只表达「本批次里的相对强弱」。
+const scoreRange = computed(() => {
+  const scores = (diag.value?.hits || []).map(h => h.score)
+  if (!scores.length) return { min: 0, span: 1 }
+  const min = Math.min(...scores)
+  const span = Math.max(...scores) - min
+  return { min, span: span || 1 }
 })
+
+function barPct(score) {
+  const { min, span } = scoreRange.value
+  return Math.min(100, Math.max(2, ((score - min) / span) * 100))
+}
 
 async function run() {
   if (!query.value.trim()) return
@@ -122,13 +132,13 @@ onMounted(run)
             <td class="strong">{{ h.id }}</td>
             <td>
               <div class="row" style="gap: 8px">
-                <div class="bar-track" style="flex: 1"><div class="bar-fill" :style="{ width: (h.score / maxScore * 100) + '%' }"></div></div>
+                <div class="bar-track" style="flex: 1"><div class="bar-fill" :style="{ width: barPct(h.score) + '%' }"></div></div>
                 <span class="mono small dim" style="width: 58px; text-align: right">{{ h.score.toFixed(4) }}</span>
               </div>
             </td>
             <td><span class="tag" :class="h.source === 'article_no' ? 'accent' : 'neutral'">{{ h.source }}</span></td>
             <td class="small">{{ h.part }}<span class="dim"> / {{ h.chapter }}</span></td>
-            <td class="mono dim" style="font-size: 11px">{{ JSON.stringify(h.features) }}</td>
+            <td class="mono dim json" :title="JSON.stringify(h.features)">{{ JSON.stringify(h.features) }}</td>
           </tr>
         </tbody>
       </table>

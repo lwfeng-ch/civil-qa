@@ -93,15 +93,15 @@ async function save() {
           </label>
           <label class="row" style="gap: 8px; cursor: pointer">
             <input type="checkbox" v-model="cfg.retrieval.vector_enabled" />
-            <span class="small">向量检索（需装 sentence-transformers）</span>
+            <span class="small">向量检索（NVIDIA embed）</span>
           </label>
           <label class="row" style="gap: 8px; cursor: pointer">
             <input type="checkbox" v-model="cfg.retrieval.rerank_enabled" />
-            <span class="small">cross-encoder 精排</span>
+            <span class="small">NVIDIA 精排</span>
           </label>
         </div>
         <div class="small dim" style="margin-top: 10px">
-          向量与精排需要额外模型；未安装时开启会在重建检索器时报错，请先 pip install sentence-transformers。
+          向量与精排默认走 NVIDIA NIM，需在 .env 配置 NVIDIA_API_KEY 并先执行一次 ingest 建向量索引；无网络时可关闭退回 BM25-only。
         </div>
       </div>
     </div>

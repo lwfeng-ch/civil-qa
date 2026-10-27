@@ -1,9 +1,12 @@
 <script setup>
 import { onMounted, ref, computed } from 'vue'
-import { api, statusMeta } from '../api'
+import { api, statusMeta, fmtPct, fmtInt, monitor } from '../api'
 
 const stats = ref(null)
 const sessions = ref([])
+const quality = ref(null)
+const cost = ref(null)
+const usage = ref(null)
 const err = ref('')
 const loading = ref(true)
 
@@ -24,6 +27,13 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+  // 质量卡与主信息解耦：观测层没开时只显示占位，不阻塞页面
+  try {
+    const [q, c, u] = await Promise.all([monitor.quality(24), monitor.cost(24), api.usage()])
+    quality.value = q
+    cost.value = c
+    usage.value = u
+  } catch (e) { /* ignore */ }
 })
 </script>
 
@@ -55,6 +65,34 @@ onMounted(async () => {
           <span class="tag" :class="stats.index.rerank_enabled ? 'ok' : 'neutral'" style="margin-left: 6px">精排 {{ stats.index.rerank_enabled ? '开' : '关' }}</span>
         </div>
         <div class="foot">可在参数配置中启用</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 14px">
+      <div class="card-head">质量与成本 <span class="hint">近 24 小时 · 来自观测库</span></div>
+      <div v-if="!quality" class="empty">加载中…</div>
+      <div v-else-if="quality.available === false" class="empty">观测层未启用，启用后这里显示降级率、拒答率与延迟分位</div>
+      <div v-else class="grid grid-4">
+        <div class="stat">
+          <div class="label">问答量</div>
+          <div class="value">{{ fmtInt(quality.total) }}</div>
+          <div class="foot">拒答 {{ fmtPct(quality.refusal_rate) }} · 错误 {{ fmtPct(quality.error_rate) }}</div>
+        </div>
+        <div class="stat">
+          <div class="label">降级率</div>
+          <div class="value">{{ fmtPct(quality.degrade_rate) }}</div>
+          <div class="foot">重试率 {{ fmtPct(quality.retry_rate) }} · 均轮 {{ quality.avg_rounds }}</div>
+        </div>
+        <div class="stat">
+          <div class="label">延迟 P50 / P95</div>
+          <div class="value" style="font-size: 18px">{{ (quality.latency_ms.p50 / 1000).toFixed(1) }}s / {{ (quality.latency_ms.p95 / 1000).toFixed(1) }}s</div>
+          <div class="foot">token {{ fmtInt(quality.tokens.in) }} 入 / {{ fmtInt(quality.tokens.out) }} 出</div>
+        </div>
+        <div class="stat">
+          <div class="label">今日成本（估算）</div>
+          <div class="value">{{ cost && cost.priced ? `¥${cost.total.toFixed(2)}` : '未计价' }}</div>
+          <div class="foot">今日调用 {{ fmtInt(usage?.requests || 0) }} 次 · {{ fmtInt(usage?.tokens || 0) }} tokens</div>
+        </div>
       </div>
     </div>
 
