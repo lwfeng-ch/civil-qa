@@ -1,37 +1,35 @@
-"""管理端接口：语料浏览、检索调试、评测、轨迹、配置。
-
-设计约束：
-  - 单体本地运行，不加鉴权；所有写操作（改配置）默认只作用于进程内存。
-  - 评测与问答都复用同一个 Engine，避免「管理台看到的」和「命令行跑的」是两套逻辑。
-"""
+"""管理端接口：语料浏览、检索调试、评测、轨迹、配置。全部要求管理员身份。"""
 from __future__ import annotations
 
-import copy
 import json
 import queue
 import threading
-import time
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
 
 import yaml
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..config import Config, load_config
-from ..chat.store import ChatStore
+from ..auth.deps import auth_store, require_admin
+from ..config import Config
 from ..corpus.db import connect as db_connect
 from ..corpus.db import stats as db_stats
 from ..eval import run_eval
-from ..loop.driver import FakeDriver, build_driver
-from ..loop.engine import Engine
-from ..retrieval.hybrid import Retriever
+from ..guard import ServiceDegraded
 from ..retrieval.understanding import analyze
+from ..security.pii import mask
+from .runtime import cfg as _cfg
+from .runtime import make_engine as _make_engine
+from .runtime import reset_retriever as _reset_retriever
+from .runtime import retriever as _retriever
+from .runtime import run_lock as _lock
+from .runtime import sse as _sse
+from .runtime import store as _store
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-router = APIRouter(prefix="/api", tags=["admin"])
+router = APIRouter(prefix="/api", tags=["admin"], dependencies=[Depends(require_admin)])
 
 SCENARIOS = [
     {"mode": "auto", "label": "真实模型", "desc": "使用 config.yaml 中配置的模型端点"},
@@ -45,54 +43,8 @@ SCENARIOS = [
     {"mode": "smalltalk", "label": "寒暄直答", "desc": "不检索直接作答，应触发直答豁免"},
 ]
 
-_state: dict[str, Any] = {"cfg": load_config(), "retriever": None}
-_lock = threading.Lock()
-_store = ChatStore(ROOT / "data" / "sessions.db")
-
-
-def _cfg() -> Config:
-    return _state["cfg"]
-
-
-def _retriever() -> Retriever:
-    if _state["retriever"] is None:
-        _state["retriever"] = Retriever(_cfg())
-    return _state["retriever"]
-
-
-def _reset_retriever() -> None:
-    _state["retriever"] = None
-
-
-def _make_engine(mode: str | None = None, overrides: dict | None = None) -> Engine:
-    cfg = copy.deepcopy(_cfg())
-    if overrides:
-        for k, v in overrides.items():
-            section, _, field = k.partition(".")
-            if field and hasattr(cfg, section):
-                setattr(getattr(cfg, section), field, v)
-    if mode and mode != "auto":
-        cfg.llm.provider = "fake"
-        cfg.llm.fake_mode = mode  # type: ignore[attr-defined]
-        driver = FakeDriver(mode=mode)
-    else:
-        driver = build_driver(cfg)
-    return Engine(cfg, retriever=_retriever(), driver=driver)
-
 
 # ---------------- 基础信息 ----------------
-
-@router.get("/health")
-def health() -> dict:
-    cfg = _cfg()
-    return {
-        "ok": True,
-        "index_exists": cfg.index_path.exists(),
-        "provider": cfg.llm.provider,
-        "model": cfg.llm.model,
-        "articles": len(_retriever().articles) if cfg.index_path.exists() else 0,
-    }
-
 
 @router.get("/scenarios")
 def scenarios() -> list[dict]:
@@ -173,19 +125,6 @@ def list_articles(
         conn.close()
 
 
-@router.get("/article")
-def get_article(id: str) -> dict:
-    cfg = _cfg()
-    conn = db_connect(cfg.db_path)
-    try:
-        row = conn.execute("SELECT * FROM articles WHERE id = ?", (id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "条文不存在")
-        return dict(row)
-    finally:
-        conn.close()
-
-
 # ---------------- 检索调试 ----------------
 
 class RetrievalReq(BaseModel):
@@ -213,21 +152,67 @@ class AskReq(BaseModel):
     overrides: dict = Field(default_factory=dict)
 
 
+def _safety_in(text: str):
+    """交互式问答的输入护栏。评测入口 eval_run 故意不经过这里。"""
+    s = _cfg().safety
+    if not s.enabled or not s.input_block:
+        return None
+    from ..safety.guardrails import check_input
+
+    return check_input(text, max_chars=s.max_question_chars)
+
+
+def _blocked_dict(message: str, rule: str) -> dict:
+    from ..loop.engine import RunResult
+
+    return RunResult(
+        status="blocked", answer=message, gate=rule, gate_reason="内容安全拦截"
+    ).to_dict()
+
+
 @router.post("/ask")
-def ask(req: AskReq) -> dict:
-    with _lock:
-        res = _make_engine(req.mode, req.overrides).run(req.question)
+def ask(req: AskReq, request: Request) -> dict:
+    question = req.question
+    if _cfg().security.mask_pii:
+        question = mask(question)[0]
+    v = _safety_in(question)
+    if v is not None and v.blocked:
+        # 评测集是受控数据，故 eval_run 不接护栏；交互式问答要接，避免把拒答话术喂给模型
+        return _blocked_dict(v.message, v.rule)
+    try:
+        with _lock:
+            res = _make_engine(req.mode, req.overrides).run(question)
+    except ServiceDegraded:
+        raise HTTPException(
+            503, "模型服务已熔断，请稍后重试", headers={"Retry-After": "60"}
+        ) from None
     return res.to_dict()
 
 
 @router.get("/ask/stream")
 def ask_stream(question: str, mode: str = "auto") -> StreamingResponse:
+    if _cfg().security.mask_pii:
+        question = mask(question)[0]
+
+    v = _safety_in(question)
+    if v is not None and v.blocked:
+        def gen_blocked():
+            yield _sse({"type": "result", "data": _blocked_dict(v.message, v.rule)})
+            yield "event: done\ndata: {}\n\n"
+
+        return StreamingResponse(
+            gen_blocked(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     def gen():
         q: queue.Queue = queue.Queue()
 
         def sink(rec: dict) -> None:
             if rec.get("event") in {
-                "intent", "decision", "search", "evidence_delta", "verify", "gate_triggered", "blocked"
+                "start", "intent", "decision", "search", "evidence_delta", "verify",
+                "gate_triggered", "blocked", "nudge",
             }:
                 q.put({"type": "event", "event": rec.get("event"), "data": rec})
 
@@ -236,6 +221,8 @@ def ask_stream(question: str, mode: str = "auto") -> StreamingResponse:
                 with _lock:
                     res = _make_engine(mode).run(question, on_event=sink)
                 q.put({"type": "result", "data": res.to_dict()})
+            except ServiceDegraded:
+                q.put({"type": "error", "code": "llm_breaker", "message": "模型服务已熔断"})
             except Exception as e:  # noqa: BLE001
                 q.put({"type": "error", "message": str(e)})
             finally:
@@ -259,105 +246,6 @@ def ask_stream(question: str, mode: str = "auto") -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
-
-def _sse(obj: dict) -> str:
-    return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
-
-
-# ---------------- 用户端多轮问答 ----------------
-
-class ChatReq(BaseModel):
-    question: str
-    session_id: str | None = None
-    mode: str = "auto"
-
-
-def _resolve_session(sid: str | None, question: str) -> str:
-    if sid and _store.exists(sid):
-        return sid
-    return _store.create(title=question)
-
-
-@router.post("/chat")
-def chat(req: ChatReq) -> dict:
-    sid = _resolve_session(req.session_id, req.question)
-    history = _store.history(sid, max_turns=5)
-    _store.append(sid, "user", req.question)
-    with _lock:
-        res = _make_engine(req.mode).run(req.question, session_id=sid, history=history)
-    _store.append(
-        sid,
-        "assistant",
-        res.answer,
-        [c.to_dict() for c in res.citations],
-        {"status": res.status, "rounds": res.rounds, "tokens": res.tokens, "checks": res.checks},
-    )
-    return {"session_id": sid, "result": res.to_dict()}
-
-
-@router.get("/chat/stream")
-def chat_stream(question: str, session_id: str = "", mode: str = "auto") -> StreamingResponse:
-    sid = _resolve_session(session_id or None, question)
-    history = _store.history(sid, max_turns=5)
-    _store.append(sid, "user", question)
-
-    def gen():
-        q: queue.Queue = queue.Queue()
-
-        def sink(rec: dict) -> None:
-            if rec.get("event") in {
-                "intent", "decision", "search", "evidence_delta", "verify", "gate_triggered", "blocked"
-            }:
-                q.put({"type": "event", "event": rec.get("event"), "data": rec})
-
-        def work() -> None:
-            try:
-                with _lock:
-                    res = _make_engine(mode).run(question, session_id=sid, history=history, on_event=sink)
-                _store.append(
-                    sid,
-                    "assistant",
-                    res.answer,
-                    [c.to_dict() for c in res.citations],
-                    {"status": res.status, "rounds": res.rounds, "tokens": res.tokens, "checks": res.checks},
-                )
-                q.put({"type": "result", "data": {**res.to_dict(), "session_id": sid}})
-            except Exception as e:  # noqa: BLE001
-                q.put({"type": "error", "message": str(e)})
-            finally:
-                q.put(None)
-
-        threading.Thread(target=work, daemon=True).start()
-        yield _sse({"type": "start", "session_id": sid})
-        while True:
-            try:
-                item = q.get(timeout=15)
-            except queue.Empty:
-                yield ": ping\n\n"
-                continue
-            if item is None:
-                break
-            yield _sse(item)
-        yield "event: done\ndata: {}\n\n"
-
-    return StreamingResponse(
-        gen(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
-
-
-@router.get("/chat/session")
-def chat_session(session_id: str) -> dict:
-    if not _store.exists(session_id):
-        raise HTTPException(404, "会话不存在")
-    return {"session_id": session_id, "messages": _store.messages(session_id)}
-
-
-@router.get("/chat/sessions")
-def chat_sessions(limit: int = 30) -> dict:
-    return {"sessions": _store.recent(limit)}
 
 
 # ---------------- 评测 ----------------
@@ -384,6 +272,8 @@ def eval_run(mode: str = "normal") -> StreamingResponse:
                 with _lock:
                     summary = run_eval(_cfg(), mode, on_row=progress, engine_factory=_make_engine)
                 q.put({"type": "summary", "data": summary})
+            except ServiceDegraded:
+                q.put({"type": "error", "code": "llm_breaker", "message": "模型服务已熔断"})
             except Exception as e:  # noqa: BLE001
                 q.put({"type": "error", "message": str(e)})
             finally:
@@ -476,8 +366,17 @@ def get_config() -> dict:
 
 
 @router.put("/config")
-def put_config(body: ConfigPatch) -> dict:
+def put_config(body: ConfigPatch, request: Request) -> dict:
     cfg = _cfg()
+    # before 采集要容忍非法 key：patch 里可能有前端拼错或不该暴露的段；
+    # 只采集允许写的段，避免把 llm.api_key 之类的密钥写进审计
+    before = {
+        k: getattr(getattr(cfg, k.split(".")[0], None), k.split(".")[1])
+        for k in body.patch
+        if "." in k
+        and k.split(".")[0] in _PUBLIC_KEYS
+        and hasattr(getattr(cfg, k.split(".")[0], None), k.split(".")[1])
+    }
     applied = {}
     for key, value in body.patch.items():
         section, _, field = key.partition(".")
@@ -491,15 +390,73 @@ def put_config(body: ConfigPatch) -> dict:
     if body.persist:
         data = asdict(cfg)
         data["llm"].pop("api_key", None)
+        # 同 llm：密钥只允许来自环境变量，绝不写回 config.yaml
+        if isinstance(data.get("nvidia"), dict):
+            data["nvidia"].pop("api_key", None)
+        # bootstrap 密码同理：只在环境变量里，不落盘
+        if isinstance(data.get("auth"), dict):
+            data["auth"].pop("bootstrap_password", None)
         (ROOT / "config.yaml").write_text(
             yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
         )
     if any(k.startswith("retrieval.") for k in applied):
         _reset_retriever()
+    auth_store().audit(
+        "config.update",
+        actor=f"u:{request.state.user['id']}",
+        role=request.state.user["role"],
+        target="config.yaml" if body.persist else "memory",
+        before=json.dumps(before, ensure_ascii=False, default=str),
+        after=json.dumps(applied, ensure_ascii=False, default=str),
+        ip=request.client.host if request.client else "",
+        result="ok",
+    )
     return {"applied": applied, "persisted": body.persist}
 
 
 @router.post("/reload")
-def reload_index() -> dict:
+def reload_index(request: Request) -> dict:
     _reset_retriever()
+    auth_store().audit(
+        "index.reload", actor=f"u:{request.state.user['id']}", role=request.state.user["role"],
+        ip=request.client.host if request.client else "", result="ok",
+    )
     return {"ok": True, "articles": len(_retriever().articles)}
+
+
+# ---------------- 反馈运营 ----------------
+
+class FeedbackReview(BaseModel):
+    status: str
+
+
+@router.get("/feedback")
+def list_feedback(status: str = Query("open"), limit: int = Query(50, ge=1, le=200)) -> dict:
+    return {"items": _store().list_feedback(status, limit)}
+
+
+@router.get("/feedback/export")
+def export_feedback(limit: int = Query(500, ge=1, le=5000)) -> Response:
+    """已采纳反馈导出为 JSONL 评测候选（question / answer / rating / reason）。"""
+    rows = _store().feedback_export(limit)
+    body = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
+    return Response(content=body, media_type="application/x-ndjson")
+
+
+@router.patch("/feedback/{fid}")
+def review_feedback(fid: int, body: FeedbackReview, request: Request) -> dict:
+    if body.status not in {"accepted", "rejected"}:
+        raise HTTPException(400, "status 只能是 accepted 或 rejected")
+    ok = _store().review_feedback(fid, body.status, f"u:{request.state.user['id']}")
+    if not ok:
+        raise HTTPException(404, "反馈不存在")
+    auth_store().audit(
+        "feedback.review",
+        actor=f"u:{request.state.user['id']}",
+        role=request.state.user["role"],
+        target=str(fid),
+        after=body.status,
+        ip=request.client.host if request.client else "",
+        result="ok",
+    )
+    return {"ok": True}
