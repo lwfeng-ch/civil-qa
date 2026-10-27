@@ -21,6 +21,10 @@ data/observability.db-shm
 # 刻意只忽略 .db 而保留 cases.jsonl：后者是文本、可 diff、可审计，是案例库的事实源
 data/cases/cases.db
 
+# 评测跑批产物（含真实模型输出与逐题明细，体积大、可按需重跑，不入库）
+# 论文引用的定稿报告请放 docs/ 而不是这里
+reports/
+
 # schema 迁移前自动备份（含用户数据，绝不入库）
 data/backups/
 data/sessions.db

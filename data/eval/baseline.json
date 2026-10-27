@@ -1,6 +1,13 @@
 {
-  "completion_rate": 1.0,
-  "n": 12,
-  "citation_recall": 0.75,
-  "refusal_accuracy": 1.0
+  "approved_by": "刘伟峰",
+  "approved_at": "2026-10-27",
+  "kind": "structural",
+  "set": "case_testset_v1.jsonl",
+  "n": 100,
+  "completion_rate": 0.99,
+  "overall_ok_rate": 0.89,
+  "citation_recall": 0.2386,
+  "must_not_hits": 0,
+  "key_point_rate": 0.059,
+  "note": "结构回归基线：由 CIVIL_QA_OFFLINE=1 的脚本模型跑出，只用于发现崩溃与接口改动，不代表真实回答质量。质量基线请用 --kind quality 跑真实模型后单独确认。"
 }

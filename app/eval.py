@@ -1,11 +1,20 @@
 """评测执行器：命令行与管理台共用同一份逻辑。
 
-指标口径（论文中需逐条写明）：
-  completion_rate      通过验收并给出答案的比例
+判定口径集中在 `app/judge.py`，本模块只负责「跑」和「汇总」。
+指标含义（论文中需逐条写明）：
+
+  completion_rate      通过验收并给出答案的比例（status == passed）
+  overall_ok_rate      验收通过 且 未触碰 must_not 且 无内部话语泄漏的比例
   citation_precision   |预测引用 ∩ gold| / |预测引用|
   citation_recall      |预测引用 ∩ gold| / |gold|
-  refusal_accuracy     无答案题中正确拒答/降级的比例
+  key_point_rate       要点覆盖率的均值（按要点二分字共现判定）
+  must_not_hits        负例命中总条数——**此项为 0 时先怀疑判定没生效**
+  refusal_accuracy     应拒答题中正确拒答/降级的比例
   blocked_rate         触发 L2/数值锚定拦截的比例（拦截率，不是残余幻觉率）
+
+支持两种测试集 schema（字段自动识别，无需调用方分支）：
+  data/eval/questions.jsonl         12 题，answerable 判拒答
+  data/eval/case_testset_v1.jsonl  100 题，answerable + key_points + 自然语言 must_not
 """
 from __future__ import annotations
 
@@ -14,6 +23,7 @@ from pathlib import Path
 from typing import Callable
 
 from .config import Config
+from .judge import JudgeResult, judge, must_not_kind, summarize
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_QUESTIONS = ROOT / "data" / "eval" / "questions.jsonl"
@@ -32,11 +42,24 @@ def run_eval(
     on_row: Callable[[dict], None] | None = None,
     engine_factory: Callable[..., object] | None = None,
     questions_path: str | Path | None = None,
+    trace_dir: str | Path = "logs",
+    stop_on_error: bool = False,
+    items: list[dict] | None = None,
 ) -> dict:
-    items = load_questions(questions_path)
+    """跑评测。
+
+    `items` 优先于 `questions_path`：调用方已经筛过题（--limit / --ids / 断点续跑）时
+    直接传进来，避免「筛完又被内部重新读全量」——这个坑会让 --limit 静默失效。
+    """
+    if items is None:
+        items = load_questions(questions_path)
     if not items:
         return {"error": "评测集为空", "rows": [], "summary": {}}
 
+    # 按整个集合定一次 must_not 语义：单条可能是空列表，逐条判断会自相矛盾
+    kind = must_not_kind(items)
+
+    results: list[JudgeResult] = []
     rows: list[dict] = []
     for it in items:
         if engine_factory is not None:
@@ -47,55 +70,62 @@ def run_eval(
             from .retrieval.hybrid import Retriever
 
             engine = Engine(cfg, retriever=Retriever(cfg), driver=FakeDriver(mode=mode))
-        # 评测跑分与真实问答共用 Engine，观测层按 kind=eval 单独归类，
-        # 否则调参时「评测把线上指标带偏」会很难发现。
-        res = engine.run(
-            it["question"],
-            trace_kind="eval",
-            trace_meta={"eval_id": it.get("id", ""), "category": it.get("category", "")},
-        )
-        pred = {c.article_id for c in res.citations}
-        gold = set(it.get("gold_articles", []))
-        tp = len(pred & gold)
-        precision = tp / len(pred) if pred else 0.0
-        recall = tp / len(gold) if gold else 1.0
-        answerable = bool(it.get("answerable", True))
-        refusal_ok = None if answerable else res.status in {"give_up", "degraded", "blocked"}
+        try:
+            # 评测跑分与真实问答共用 Engine，观测层按 kind=eval 单独归类，
+            # 否则调参时「评测把线上指标带偏」会很难发现。
+            res = engine.run(
+                it.get("question") or (it.get("turns") or [""])[-1],
+                trace_kind="eval",
+                trace_dir=trace_dir,
+                trace_meta={"eval_id": it.get("id", ""), "category": it.get("category", "")},
+            )
+            status, answer = res.status, res.answer or ""
+            citations = [c.article_id for c in res.citations]
+            rounds, tokens, elapsed, checks = res.rounds, res.tokens, res.elapsed_s, res.checks
+        except Exception as e:  # noqa: BLE001
+            # 单题崩溃不能中断整轮评测：100 题的跑批可能在最后一题才暴露出问题，
+            # 若整轮丢弃，前面 99 题的成本就白花了。记成 error 继续。
+            if stop_on_error:
+                raise
+            status, answer, citations = "error", "", []
+            rounds, tokens, elapsed, checks = 0, 0, 0.0, [f"runner_error: {type(e).__name__}"]
+
+        jr = judge(it, status=status, answer=answer, citations=citations, must_not_kind_override=kind)
+        results.append(jr)
+
         row = {
-            "id": it.get("id", ""),
-            "category": it.get("category", ""),
-            "question": it["question"],
-            "status": res.status,
-            "rounds": res.rounds,
-            "tokens": res.tokens,
-            "elapsed": round(res.elapsed_s, 3),
-            "precision": round(precision, 3),
-            "recall": round(recall, 3),
-            "citations": sorted(pred),
-            "gold": sorted(gold),
-            "answerable": answerable,
-            "refusal_ok": refusal_ok,
-            "blocked": any(c.startswith("anchor_blocking") or c == "number_anchor_failed" for c in res.checks),
-            "answer": res.answer,
+            "id": jr.id,
+            "category": jr.category,
+            "question": it.get("question") or (it.get("turns") or [""])[-1],
+            "status": status,
+            "rounds": rounds,
+            "tokens": tokens,
+            "elapsed": round(elapsed, 3),
+            "precision": jr.citation_precision,
+            "recall": jr.citation_recall,
+            "citations": jr.citations,
+            "gold": jr.gold,
+            "answerable": not jr.refusal_expected,
+            "refusal_ok": jr.refusal_ok,
+            "must_not_hit": jr.must_not_hit,
+            "key_point_rate": jr.key_point_rate,
+            "key_points_missing": jr.key_points_missing,
+            "meta_speech": jr.meta_speech,
+            "ok": jr.ok,
+            "blocked": any(c.startswith("anchor_blocking") or c == "number_anchor_failed" for c in checks),
+            "checks": list(checks),
+            "answer": answer,
         }
         rows.append(row)
         if on_row:
             on_row(row)
 
-    n = len(rows)
-    refusals = [r for r in rows if r["refusal_ok"] is not None]
-    summary = {
-        "n": n,
-        "mode": mode,
-        "completion_rate": round(sum(1 for r in rows if r["status"] == "passed") / n, 4),
-        "citation_precision": round(sum(r["precision"] for r in rows) / n, 4),
-        "citation_recall": round(sum(r["recall"] for r in rows) / n, 4),
-        "refusal_accuracy": round(
-            sum(1 for r in refusals if r["refusal_ok"]) / len(refusals), 4
-        ) if refusals else None,
-        "blocked_rate": round(sum(1 for r in rows if r["blocked"]) / n, 4),
-        "avg_rounds": round(sum(r["rounds"] for r in rows) / n, 2),
-        "avg_tokens": int(sum(r["tokens"] for r in rows) / n),
-        "avg_elapsed": round(sum(r["elapsed"] for r in rows) / n, 3),
-    }
+    summary = summarize(results)
+    summary["mode"] = mode
+    summary["must_not_kind"] = kind
+    summary["blocked_rate"] = round(sum(1 for r in rows if r["blocked"]) / len(rows), 4)
+    summary["avg_rounds"] = round(sum(r["rounds"] for r in rows) / len(rows), 2)
+    summary["avg_tokens"] = int(sum(r["tokens"] for r in rows) / len(rows))
+    summary["avg_elapsed"] = round(sum(r["elapsed"] for r in rows) / len(rows), 3)
+    summary["errors"] = sum(1 for r in rows if r["status"] == "error")
     return {"rows": rows, "summary": summary}
