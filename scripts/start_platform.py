@@ -44,6 +44,29 @@ def step(n: int, total: int, text: str) -> None:
     print(f"[{n}/{total}] {text}")
 
 
+def check_proxy_env() -> bool:
+    """检查代理环境变量能否被 httpx 正常解析。
+
+    放在依赖自检之后、任何出网调用之前：这个缺陷的表现是「所有模型端点都失败」，
+    不在这里拦下来，排查方向就会被带到服务端去（2026-10-23 就因此误判过一次，
+    把本机 no_proxy 问题当成 NVIDIA 服务端 500，整组消融数据作废）。
+    """
+    from app.net import proxy_env_problems, sanitize_proxy_env
+
+    before = proxy_env_problems()
+    if not before:
+        print("      代理变量可正常解析")
+        return True
+    sanitize_proxy_env()
+    after = proxy_env_problems()
+    if after:
+        print(f"      [!] 代理变量仍有无法解析的条目：{after}")
+        print("          建议清空 no_proxy 后重试，否则所有出网调用都会在建连前失败")
+        return True
+    print(f"      [i] 已自动修正 no_proxy（移除 {before}），否则出网调用会全部失败")
+    return True
+
+
 def check_deps() -> bool:
     missing = []
     for name in REQUIRED:
@@ -155,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     step(1, total, "依赖自检")
     if not check_deps():
         return 2
+    check_proxy_env()
 
     step(2, total, "观测库")
     ensure_obs_db()

@@ -65,8 +65,7 @@ class NvidiaClient:
     # ---------------- 底层 ----------------
 
     def _post(self, url: str, payload: dict[str, Any], timeout: float | None = None) -> dict:
-        import httpx
-
+        from .net import new_client
         from .observe.recorder import external_call
 
         if not self.cfg.api_key:
@@ -92,7 +91,7 @@ class NvidiaClient:
                     request=payload,
                     meta={"attempt": attempt + 1},
                 ) as call:
-                    with httpx.Client(timeout=timeout or self.cfg.timeout_s) as client:
+                    with new_client(timeout or self.cfg.timeout_s) as client:
                         r = client.post(url, headers=headers, json=payload)
                     data: dict | None = None
                     error_text = ""

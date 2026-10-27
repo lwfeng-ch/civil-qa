@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from ..corpus.db import connect as db_connect
+from ..net import proxy_env_problems
 from .runtime import cfg, retriever
 
 router = APIRouter(prefix="/api", tags=["public"])
@@ -62,6 +63,11 @@ def ready(response: Response) -> dict:
     except Exception:  # noqa: BLE001 健康快照拿不到不影响判定
         retrieval = {}
 
+    # 代理变量畸形不是「依赖不可用」，而是「出网调用一定失败」的前置环境缺陷。
+    # 它不进 checks（否则会把还能用 BM25 回答的实例判成不可服务），但必须可见：
+    # 该缺陷曾把本机问题伪装成远端 500，导致整组检索实验数据作废。
+    proxy_problems = proxy_env_problems()
+
     serverable = checks["index_exists"] and checks["articles_loaded"] and checks["corpus_db"]
     if not serverable:
         response.status_code = 503
@@ -73,6 +79,7 @@ def ready(response: Response) -> dict:
         "articles": articles,
         "expected_total": c.corpus.expected_total,
         "retrieval": retrieval,
+        "network": {"proxy_env_problems": proxy_problems},
     }
 
 

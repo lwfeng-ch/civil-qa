@@ -77,7 +77,7 @@ class OpenAIDriver:
         return h
 
     def decide(self, messages: list[dict], runtime: Runtime) -> Decision:
-        import httpx
+        from ..net import new_client
 
         if not self.api_key:
             raise RuntimeError("未配置 API Key：请设置环境变量 CIVIL_QA_API_KEY 或写入 .env")
@@ -112,7 +112,7 @@ class OpenAIDriver:
                     request=payload,
                     meta={"attempt": attempt + 1},
                 ) as call:
-                    with httpx.Client(timeout=self.timeout_s) as client:
+                    with new_client(self.timeout_s) as client:
                         r = client.post(url, headers=self._headers(), json=payload)
                     data = None
                     error_text = ""
