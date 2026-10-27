@@ -199,7 +199,10 @@ def test_engine_writes_trace_end_to_end(store):
     cfg = load_config()
     cfg.retrieval.vector_enabled = False
     cfg.retrieval.rerank_enabled = False
-    res = Engine(cfg, driver=FakeDriver("normal")).run("定金和订金有什么区别？")
+    # 测试轨迹单独落盘：默认会写进 logs/traces.jsonl 并污染真实运行统计
+    res = Engine(cfg, driver=FakeDriver("normal")).run(
+        "定金和订金有什么区别？", trace_dir="logs/test", trace_source="test"
+    )
 
     assert res.trace_id.startswith("tr_")
     data = store.get_trace(res.trace_id)

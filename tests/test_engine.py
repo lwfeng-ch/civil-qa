@@ -23,8 +23,10 @@ def retriever(cfg):
 def run(cfg, retriever, mode: str, question: str):
     c = load_config()
     c.loop.wall_time_s = 30
+    # 单测轨迹必须与真实运行分开：否则每次 pytest 都会往 logs/traces.jsonl
+    # 灌入重复样本，让基于该文件统计的通过率失真
     return Engine(c, retriever=retriever, driver=FakeDriver(mode=mode)).run(
-        question, trace_dir="logs/test"
+        question, trace_dir="logs/test", trace_source="test"
     )
 
 

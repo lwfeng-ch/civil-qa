@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -20,7 +21,7 @@ from .driver import Driver, Runtime, build_driver, estimate_tokens
 from .evidence import Evidence, EvidencePool
 from .gates import GateEvaluator, LoopState
 from .protocol import assistant_message, build_system_prompt, protocol_error_message
-from .trace import Tracer
+from .trace import Tracer, trace_path_for
 
 _ARTICLE_MENTION = re.compile(r"第\s*(?:\d+|[一二三四五六七八九十百千零〇两]+)\s*条")
 
@@ -113,13 +114,23 @@ class Engine:
         history: list[dict] | None = None,
         trace_kind: str = "",
         trace_meta: dict | None = None,
+        trace_source: str = "",
     ) -> RunResult:
         """执行一次作答，并在观测层开一条根 trace。
 
         观测是旁路：观测库不可用时本方法的行为与接入前完全一致，
         返回值只多一个 trace_id 字段（空串表示未记录）。
+
+        `trace_source` 决定轨迹落到哪个文件（见 `trace_path_for`）：
+        真实问答默认进 `traces.jsonl`，demo / test / eval / verify 各进独立文件。
+        不区分来源会让「通过率」这类统计被重复的演示题稀释——
+        历史上就有单题重复 648 次、占样本 38% 的记录。
         """
         kind = trace_kind or ("chat" if session_id else "qa")
+        source = trace_source or kind
+        # 全局轨迹目录可由环境变量覆盖：单元测试与离线演示用它把轨迹整体
+        # 重定向到临时目录，避免污染 logs/traces.jsonl（那是真实运行的纯净样本）。
+        trace_dir = os.environ.get("CIVIL_QA_TRACE_DIR") or trace_dir
         with observe_trace(
             name="qa.run",
             kind=kind,
@@ -129,7 +140,7 @@ class Engine:
             provider=self.cfg.llm.provider,
             meta=trace_meta,
         ) as tr:
-            res = self._run(question, session_id, trace_dir, on_event, history)
+            res = self._run(question, session_id, trace_dir, on_event, history, source)
             res.trace_id = tr.id
             tr.set_session(res.session_id)
             tr.finish(res)
@@ -142,8 +153,14 @@ class Engine:
         trace_dir: str | Path = "logs",
         on_event=None,
         history: list[dict] | None = None,
+        trace_source: str = "qa",
     ) -> RunResult:
-        tracer = Tracer(Path(trace_dir) / "traces.jsonl", session_id, on_event=on_event)
+        tracer = Tracer(
+            trace_path_for(trace_dir, trace_source),
+            session_id,
+            on_event=on_event,
+            source=trace_source,
+        )
         sid = tracer.session_id
         t0 = time.time()
         tracer.event("start", question=question)

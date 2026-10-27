@@ -23,6 +23,11 @@ os.environ.setdefault("CIVIL_QA_OFFLINE", "1")
 # 需要验证采集逻辑的用例用 app.observe.configure(tmp_path / "obs.db") 显式指向临时库。
 os.environ.setdefault("CIVIL_QA_OBS", "0")
 
+# 轨迹整体重定向：走 /api/chat 的用例会真的跑 Engine 并写轨迹，
+# 若不重定向就会往 logs/traces.jsonl 灌测试样本，让「真实运行通过率」失真
+# （历史上前端与接口测试贡献了大量重复题目，占样本 38%）。
+os.environ.setdefault("CIVIL_QA_TRACE_DIR", str(ROOT / "tests" / "_tmp" / "traces"))
+
 # 运营闸门默认关闭：限流/配额用例自己显式打开，避免用例之间互相扣额度。
 os.environ.setdefault("CIVIL_QA_GUARD", "0")
 # 测试恒用脚本模型，绝不带真实 key 出网。

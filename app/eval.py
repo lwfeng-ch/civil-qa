@@ -78,6 +78,7 @@ def run_eval(
                 trace_kind="eval",
                 trace_dir=trace_dir,
                 trace_meta={"eval_id": it.get("id", ""), "category": it.get("category", "")},
+                trace_source="eval",
             )
             status, answer = res.status, res.answer or ""
             citations = [c.article_id for c in res.citations]

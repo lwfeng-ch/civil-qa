@@ -172,7 +172,8 @@ def cmd_ask(args: argparse.Namespace) -> int:
         cfg.llm.provider = "fake"
         cfg.llm.fake_mode = args.fake  # type: ignore[attr-defined]
     engine = Engine(cfg)
-    res = engine.run(args.question)
+    # 手工单问属于真实运行，进 traces.jsonl
+    res = engine.run(args.question, trace_source="qa")
     _print_result(res, args.json)
     return 0 if res.status == "passed" else 1
 
@@ -204,7 +205,9 @@ def cmd_demo(args: argparse.Namespace) -> int:
         c.retrieval.vector_enabled = False
         c.retrieval.rerank_enabled = False
         engine = Engine(c, driver=FakeDriver(mode=mode))
-        res = engine.run(q)
+        # demo 是固定脚本题，反复跑同一句；若不单独落盘会污染真实语录，
+        # 让「通过率」被重复样本稀释（历史上单题重复 648 次，占样本 38%）
+        res = engine.run(q, trace_source="demo")
         print(f"    status={res.status} rounds={res.rounds} citations={len(res.citations)} gate={res.gate or '-'}")
         rows.append((mode, q, res.status, res.rounds, len(res.citations), res.gate or "-"))
     print("\n" + "=" * 84)
