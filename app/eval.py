@@ -36,6 +36,39 @@ def load_questions(path: str | Path | None = None) -> list[dict]:
     return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _build_engine(cfg: Config, mode: str, engine_factory=None):
+    """按评测模式构造编排器。
+
+    双模式对照的核心：两种模式共用同一个 Retriever，只换编排结构。
+    若各自建 Retriever（或一边开向量一边关），测出来的就是检索差异，不是编排差异。
+
+    `mode` 取值：
+      normal / <场景名>   Agent Loop；normal 走真实驱动，其余走脚本化 FakeDriver
+      pipeline           固定流水线（单次检索 + 单次生成）
+      loop + fake_driver  见 `force_fake`
+    """
+    from .loop.driver import FakeDriver, build_driver
+    from .loop.engine import Engine
+    from .loop.pipeline import FixedPipeline
+    from .retrieval.hybrid import Retriever
+
+    if engine_factory is not None:
+        return engine_factory(mode)
+
+    retriever = Retriever(cfg)
+    # 驱动选择的对称性：`pipeline` 不是脚本场景名，不能让它拿到 FakeDriver，
+    # 而 loop 拿到真实驱动——那会让对照差异全部来自模型而不是编排。
+    # 因此只有「确实是脚本场景名」时才用 FakeDriver。
+    fake_scenarios = {"normal_fake", "loop", "fabricate", "dangling", "repealed", "no_answer", "smalltalk", "protocol_error"}
+    if mode in fake_scenarios or mode == "fake":
+        driver = FakeDriver(mode="normal" if mode == "fake" else mode)
+    else:
+        driver = build_driver(cfg)
+    if mode == "pipeline":
+        return FixedPipeline(cfg, retriever=retriever, driver=driver)
+    return Engine(cfg, retriever=retriever, driver=driver)
+
+
 def run_eval(
     cfg: Config,
     mode: str = "normal",
@@ -50,6 +83,9 @@ def run_eval(
 
     `items` 优先于 `questions_path`：调用方已经筛过题（--limit / --ids / 断点续跑）时
     直接传进来，避免「筛完又被内部重新读全量」——这个坑会让 --limit 静默失效。
+
+    `mode` 除 FakeDriver 的异常场景外，还接受 `pipeline`：
+    走固定流水线（单次检索 + 单次生成），用于与 Agent Loop 做同一题集对照。
     """
     if items is None:
         items = load_questions(questions_path)
@@ -65,11 +101,7 @@ def run_eval(
         if engine_factory is not None:
             engine = engine_factory(mode)
         else:  # pragma: no cover - 兜底路径
-            from .loop.driver import FakeDriver
-            from .loop.engine import Engine
-            from .retrieval.hybrid import Retriever
-
-            engine = Engine(cfg, retriever=Retriever(cfg), driver=FakeDriver(mode=mode))
+            engine = _build_engine(cfg, mode)
         try:
             # 评测跑分与真实问答共用 Engine，观测层按 kind=eval 单独归类，
             # 否则调参时「评测把线上指标带偏」会很难发现。

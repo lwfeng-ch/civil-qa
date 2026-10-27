@@ -59,7 +59,7 @@ class LoopConfig:
 class LLMConfig:
     provider: str = "fake"  # fake | openai
     base_url: str = "https://integrate.api.nvidia.com/v1"
-    model: str = "deepseek-ai/deepseek-v4.1-flash"
+    model: str = "nvidia/nemotron-3.5-bolt-e4b"
     api_key: str = ""
     temperature: float = 0.0
     top_p: float = 0.95

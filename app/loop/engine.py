@@ -199,6 +199,7 @@ class Engine:
         ever_searched = False
         attempts = 0
         nudge_sent = False
+        zero_nudge_sent = False
 
         while True:
             state.turn += 1
@@ -221,6 +222,26 @@ class Engine:
                     }
                 )
                 tracer.event("nudge", actions=state.actions)
+
+            # 零新增证据的强提醒：必须在门控判定**之前**给模型一次改口机会。
+            #
+            # 门控在每轮开头评估，而 no_progress_rounds 默认 2 —— 模型第二次零新增检索后，
+            # 下一轮开门就已被判降级，上一轮追加的那句温和提示根本没机会起作用
+            # （实测 100 题里 95 题这样降级）。模型真正需要的是「不要再查了，直接作答」这条明确指令。
+            if state.new_evidence_per_round and state.new_evidence_per_round[-1] == 0 and not zero_nudge_sent:
+                zero_nudge_sent = True
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "［系统提示］上一轮检索没有新增任何条文。重复相同或近似的查询不会带来新证据。"
+                            "请立即调用 submit_answer 基于现有条文作答；"
+                            "若现有条文确实不足以回答，就在答案中说明已检索范围并声明无法回答。"
+                            "禁止再发起检索。"
+                        ),
+                    }
+                )
+                tracer.event("nudge_zero", actions=getattr(state, "actions", 0))
 
             runtime = Runtime(question=question, evidence=pool, turn=state.turn)
             decision = self.driver.decide(
@@ -380,10 +401,23 @@ class Engine:
                 text = text[:cap] + "\n……（已截尾）"
             blocks.append(f'<evidence id="{r["id"]}">\n{text}\n</evidence>')
         head = f"［检索结果］本轮新增 {new_count} 条，证据池累计 {total} 条。"
-        tail = (
-            "\n\n［请判断］现有证据是否足以作答：足够则立即调用 submit_answer；"
-            "不足再用 search_knowledge 补查一次，并说明还缺哪一类条文。"
-        )
+
+        # 零新增时的引导必须与正常情况不同。
+        # 原先两种情况都说「不足再用 search_knowledge 补查一次」，模型于是把同一道题
+        # 原样再检索一遍（实测：同一 query 连发 3 次、新增 0 条，最后被判 no_progress 降级）。
+        # 这是提示词层的缺陷，不是门控的：门控只是如实拦下了一次没有进展的循环。
+        if new_count == 0:
+            tail = (
+                "\n\n［重要］本轮没有检索到任何新条文——已检索过的内容不会因为再查一次而变多。"
+                "请立即基于现有证据调用 submit_answer；"
+                "若现有条文确实不足以回答，就说明缺少哪一类依据，并列出可核对的现有条文。"
+                "**不要再用相同或近似的查询检索。**"
+            )
+        else:
+            tail = (
+                "\n\n［请判断］现有证据是否足以作答：足够则立即调用 submit_answer；"
+                "不足再用 search_knowledge 补查一次，并说明还缺哪一类条文。"
+            )
         return head + "\n" + "\n".join(blocks) + tail
 
     @staticmethod

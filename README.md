@@ -127,7 +127,8 @@ python -m app.cli retrieval "房东不退押金怎么办？"
 | 用户端问答 | ✅ | Vue 3 单页：多轮会话、流式过程、引用展开 |
 | 管理控制台 | ✅ | Vue 3 单页：概览 / 测试台 / 检索调试 / 语料 / 评测 / 轨迹 / 配置 |
 | 多轮会话存储 | ✅ | SQLite `data/sessions.db`，最近 5 轮投影 |
-| 真实模型接入 | ✅ | NVIDIA NIM：`deepseek-ai/deepseek-v4.1-flash`，100 万 token 上下文 |
+| 真实模型接入 | ✅ | NVIDIA NIM：`nvidia/nemotron-3.5-bolt-e4b`（2026-10-27 由 deepseek-v4.1-flash 切换，见下） |
+| 双模式对照 | ✅ | 固定流水线 vs Agent Loop，`scripts/compare_modes.py`，共用同一检索与验收层 |
 | 调用链路追踪 | ✅ | trace / span / event 三层，`data/observability.db`，支持瀑布图下钻 |
 | 外部接口 IO 记录 | ✅ | chat / embed / rerank 的请求体与响应体全量落库（脱敏 + 截断 + 向量摘要） |
 | 指标看板 | ✅ | 请求量、通过率、P50/P95、Token、错误率、按小时趋势、模型维度 |
@@ -137,7 +138,24 @@ python -m app.cli retrieval "房东不退押金怎么办？"
 | PII 脱敏 | ✅ | 手机号 / 身份证 / 银行卡 / 邮箱入模与落库前替换，标题同步 |
 | 内容护栏 | ✅ | 输入：越狱、诱导违法、超长；输出：系统提示泄露、乱码、超长；命中 `status=blocked` |
 | 款级子块索引 | ⏳ 待做 | 当前以「条」为最小单元，长条文检索会被稀释 |
-| 双模式对照实验 | ⏳ 待做 | 固定流水线基线尚未实现 |
+
+### 模型切换记录（2026-10-27）
+
+`deepseek-ai/deepseek-v4.1-flash` 在当日连续两次实测中出现 **100 s+ 无响应**
+（单次 chat completions 调用即超时，`timeout=100` 仍读不到响应体），
+答辩现场不可接受，切至 `nvidia/nemotron-3.5-bolt-e4b`：
+
+| 项 | deepseek-v4.1-flash | nemotron-3.5-bolt-e4b |
+|---|---|---|
+| 简单问答响应 | 100 s+ 超时 | 2.5 s |
+| 带法条上下文作答 | — | 4.2 s |
+| 端到端单题（含检索+验收） | 78 s（10-23 实测） | **26.7 s** |
+| JSON 协议合规 | — | 稳定（`{"tool":...,"args":{...}}`） |
+| 引用锚定 | — | 通过（`《民法典》第586条` 被 `STRICT_RE` 正确识别） |
+
+切换同时下调了输出预算（`max_tokens` 16384→4096）与超时（120s→60s）。
+这两个值原本是为 78 s 的长答案留的余量，换模型后不再需要；
+**压 max_tokens 也是 10-23 评估里"收益最大、改动最小"的延迟优化项之一**。
 
 ---
 
@@ -191,10 +209,11 @@ python scripts/build_web.py
 export NVIDIA_API_KEY=nvapi-xxx
 export CIVIL_QA_PROVIDER=openai
 export CIVIL_QA_BASE_URL=https://integrate.api.nvidia.com/v1
-export CIVIL_QA_MODEL=deepseek-ai/deepseek-v4.1-flash
-# 上下文窗口 100 万；max_tokens 只约束输出，与窗口无关
-export CIVIL_QA_CONTEXT_WINDOW=1000000
-export CIVIL_QA_MAX_TOKENS=16384
+export CIVIL_QA_MODEL=nvidia/nemotron-3.5-bolt-e4b
+# 输出预算与上下文窗口是两件事：max_tokens 只约束输出，与窗口无关。
+# 4096 足够 800 字答案；调大只会拉长单次生成耗时（实测长答案正是延迟主因）。
+export CIVIL_QA_CONTEXT_WINDOW=128000
+export CIVIL_QA_MAX_TOKENS=4096
 ```
 
 也可以直接写 `.env`（已在 `.gitignore` 中）。环境变量优先于 `.env`，两者都缺时进入离线演示模式。
@@ -447,11 +466,15 @@ export CIVIL_QA_MASK_PII=0    # 关闭 PII 脱敏（调试用，不建议）
 ## 十一、下一步（按优先级）
 
 1. **款级子块索引**：长条文按款切块，检索命中子块后回填父条——这是当前最影响召回精度的一项
-2. **启用向量 + 精排**：装模型后跑三组对照（BM25 / +Dense / +Rerank），这组消融本身就是论文的一节
-3. **Function Calling 驱动**
-4. **固定流水线基线**，跑双模式对照
-5. **扩语料**：按「每部法至少支撑 2 道评测题」选 6 部单行法
-6. **评测集扩到 50 题**（单条 15 / 跨条 10 / 多轮 10 / 无答案 10 / 寒暄 5）
+2. **检索层消融正式跑批**（R1 BM25 → R2 +Dense → R3 +Rerank → R4 −元数据先验）：
+   注意 10-23 那次消融数据已作废——它是在 no_proxy 畸形、向量层整体失效的情况下跑的，
+   详见 `docs/轨迹日志分流与通过率重算-2026-10-27.md` 与 `docs/项目评估与优化方案-2026-10-23.md`
+3. **Function Calling 驱动**（当前只有 JSON 协议，与开题报告的"FC 主、JSON 降级"有偏差）
+4. **扩语料**：按「每部法至少支撑 2 道评测题」选 6 部单行法
+5. **质量基线**：当前 `data/eval/baseline.json` 是 `kind=structural`（离线脚本模型），
+   只防结构回归。需要用真实模型跑一次 100 题、人工核对后以 `--kind quality` 另存质量基线。
+
+已完成：固定流水线基线（`app/loop/pipeline.py`）与双模式对照（`scripts/compare_modes.py`）。
 
 ---
 
