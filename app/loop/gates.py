@@ -28,6 +28,9 @@ class LoopState:
     tokens: int = 0
     actions: int = 0
     no_progress_rounds: int = 0
+    # 被系统拒绝的检索动作计数。给「零新增后仍反复请求检索」的模型兜底：
+    # 拒绝两次之后直接降级，而不是让它继续请求、把 max_turns 烧光才被拦。
+    rejected_actions: int = 0
     fingerprints: deque[str] = field(default_factory=lambda: deque(maxlen=8))
     new_evidence_per_round: list[int] = field(default_factory=list)
 

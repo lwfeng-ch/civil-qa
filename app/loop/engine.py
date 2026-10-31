@@ -278,6 +278,29 @@ class Engine:
                 continue
 
             if decision.tool == "submit_plan":
+                # 同 search_knowledge：零新增提醒之后不再执行任何检索动作
+                if zero_nudge_sent:
+                    rejected = state.rejected_actions + 1
+                    state.rejected_actions = rejected
+                    if rejected > 2:
+                        # 提醒 + 拒绝都不管用，说明模型已经卡死在「只会检索」的模式里。
+                        # 此时继续放行只会烧 token，直接走降级出口（附已检索条文）。
+                        tracer.event("gate_triggered", gate="stuck_on_search", reason="零新增后仍反复请求检索", turn=state.turn)
+                        return self._degrade(
+                            "stuck_on_search", "零新增证据后仍反复请求检索", pool, state, tracer, t0
+                        )
+                    messages.append(assistant_message(decision))
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "［动作被拒］已有检索轮次零新增证据，系统不再执行检索计划。"
+                                "请立即调用 submit_answer。"
+                            ),
+                        }
+                    )
+                    tracer.event("search_rejected", reason="zero_new_evidence", tool="submit_plan")
+                    continue
                 queries = self._dedupe(decision.queries)[: self.cfg.loop.max_plan_queries]
                 if not queries:
                     messages.append(assistant_message(decision))
@@ -301,6 +324,51 @@ class Engine:
                 if not q:
                     messages.append(assistant_message(decision))
                     messages.append({"role": "user", "content": "［协议纠偏］query 不能为空。"})
+                    continue
+                # 硬性约束：已经提醒过「零新增、禁止再检索」之后，模型若仍然发起检索，
+                # 直接拒绝该动作而不是放行。
+                #
+                # 为什么不能只靠提示：实测中模型在收到 nudge_zero 后仍然继续检索
+                # （同一 query 第 3、4 次），随后被 no_progress 判降级。
+                # 文本提醒对已陷入重复模式的模型无效，必须由代码强制收口。
+                # 这不是绕过门控，而是把「不再有进展的动作」在执行前就拦下，
+                # 让模型只剩「作答」这一条路可走。
+                if zero_nudge_sent and decision.tool == "search_knowledge":
+                    rejected = state.rejected_actions + 1
+                    state.rejected_actions = rejected
+                    # 拒绝也要有上限。
+                    #
+                    # 实测踩过的坑：只拒绝、不设上限时，模型会把「被拒」当成普通反馈，
+                    # 继续每轮请求检索，直到 max_turns 才被拦下——100 题对照里
+                    # 67/68 个会话都栽在这里，累计 444 次无效拒绝，纯粹烧 token。
+                    # 拒绝两次后直接走降级出口，把「已检索条文」交给用户核对。
+                    if rejected > 2:
+                        tracer.event(
+                            "gate_triggered",
+                            gate="stuck_on_search",
+                            reason="零新增后仍反复请求检索",
+                            turn=state.turn,
+                        )
+                        return self._degrade(
+                            "stuck_on_search",
+                            "零新增证据后仍反复请求检索",
+                            pool,
+                            state,
+                            tracer,
+                            t0,
+                        )
+                    messages.append(assistant_message(decision))
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "［动作被拒］已有检索轮次零新增证据，系统不再执行检索。"
+                                "你只能调用 submit_answer：基于现有条文作答，"
+                                "或在答案中说明已检索范围并声明无法回答。"
+                            ),
+                        }
+                    )
+                    tracer.event("search_rejected", query=q[:120], reason="zero_new_evidence")
                     continue
                 results = self._search([q], state, tracer, intent)
                 ever_searched = True
