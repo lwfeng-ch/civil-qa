@@ -44,7 +44,7 @@ def _chat(client: TestClient, question: str = _QUESTION, mode: str = "normal"):
     return client.post("/api/chat", json={"question": question, "mode": mode})
 
 
-def test_rate_limit_returns_429(anon_client):
+def test_rate_limit_returns_429(anon_client, index_ready):
     _set_guard(rpm=1, burst=1, ip_rpm=1000, ip_burst=1000, daily_requests=1000, daily_tokens=10**9)
 
     assert _chat(anon_client).status_code == 200
@@ -53,7 +53,7 @@ def test_rate_limit_returns_429(anon_client):
     assert "频繁" in r.json()["detail"]
 
 
-def test_ip_bucket_stops_cookie_rotation(anon_client):
+def test_ip_bucket_stops_cookie_rotation(anon_client, index_ready):
     """换 Cookie 只是换了 owner，IP 桶仍然要拦住。"""
     _set_guard(rpm=1000, burst=1000, ip_rpm=1, ip_burst=1, daily_requests=1000, daily_tokens=10**9)
 
@@ -64,7 +64,7 @@ def test_ip_bucket_stops_cookie_rotation(anon_client):
     assert r.status_code == 429
 
 
-def test_daily_quota_blocks(anon_client):
+def test_daily_quota_blocks(anon_client, index_ready):
     _set_guard(rpm=1000, burst=1000, ip_rpm=1000, ip_burst=1000, daily_requests=1, daily_tokens=10**9)
 
     assert _chat(anon_client).status_code == 200
@@ -73,7 +73,7 @@ def test_daily_quota_blocks(anon_client):
     assert "额度" in r.json()["detail"]
 
 
-def test_stream_rate_limit_is_visible_in_sse(anon_client):
+def test_stream_rate_limit_is_visible_in_sse(anon_client, index_ready):
     _set_guard(rpm=1, burst=1, ip_rpm=1000, ip_burst=1000, daily_requests=1000, daily_tokens=10**9)
     params = {"question": _QUESTION, "mode": "normal"}
 
@@ -84,7 +84,7 @@ def test_stream_rate_limit_is_visible_in_sse(anon_client):
     assert "rate_limited" in body
 
 
-def test_degraded_when_breaker_open(anon_client):
+def test_degraded_when_breaker_open(anon_client, index_ready):
     _set_guard(rpm=1000, burst=1000, ip_rpm=1000, ip_burst=1000, daily_requests=1000, daily_tokens=10**9)
     b = breaker()
     for _ in range(5):
@@ -100,7 +100,7 @@ def test_degraded_when_breaker_open(anon_client):
     assert len(body["citations"]) >= 1
 
 
-def test_guard_disabled_allows_everything(anon_client):
+def test_guard_disabled_allows_everything(anon_client, index_ready):
     _set_guard(enabled=False, rpm=1, burst=1, daily_requests=1)
 
     for _ in range(3):

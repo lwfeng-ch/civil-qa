@@ -190,7 +190,7 @@ def test_disabled_observation_is_noop(tmp_path):
     assert get_store() is None
 
 
-def test_engine_writes_trace_end_to_end(store):
+def test_engine_writes_trace_end_to_end(store, index_ready):
     """引擎埋点：一次真实（假模型）作答必须留下完整链路。"""
     from app.config import load_config
     from app.loop.driver import FakeDriver

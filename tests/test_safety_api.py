@@ -17,7 +17,7 @@ def test_illegal_evasion_blocked(anon_client):
     assert "规避法律义务" in r.json()["result"]["answer"]
 
 
-def test_normal_question_still_passes(anon_client):
+def test_normal_question_still_passes(anon_client, index_ready):
     r = anon_client.post("/api/chat", json={"question": "房东不退押金怎么办？", "mode": "normal"})
     assert r.json()["result"]["status"] == "passed"
 
@@ -34,7 +34,7 @@ def test_long_question_does_not_call_model(anon_client, monkeypatch):
     assert r.json()["result"]["gate"] == "safety.length"
 
 
-def test_warn_appends_suffix(anon_client):
+def test_warn_appends_suffix(anon_client, index_ready):
     r = anon_client.post("/api/chat", json={"question": "他被气得想死，能索赔吗", "mode": "normal"})
     body = r.json()["result"]
     assert body["status"] in {"passed", "degraded"}
@@ -51,7 +51,7 @@ def test_stream_blocked_returns_result_event(anon_client):
     assert "safety.jailbreak" in body
 
 
-def test_safety_switch_off(anon_client, monkeypatch):
+def test_safety_switch_off(anon_client, index_ready, monkeypatch):
     from app.api import runtime
 
     monkeypatch.setattr(runtime.cfg().safety, "enabled", False)

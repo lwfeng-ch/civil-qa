@@ -289,7 +289,7 @@ def _run(script: Path, *args: str, tmp_path: Path):
     )
 
 
-def test_run_eval_stratified_cli_end_to_end(tmp_path):
+def test_run_eval_stratified_cli_end_to_end(tmp_path, index_ready):
     """端到端：--stratified 真的按分层抽题，而不是退化成 items[:N]。"""
     out = tmp_path / "eval.json"
     r = _run(RUN_EVAL, "--stratified", "10", "--mode", "fake", "--out", str(out), tmp_path=tmp_path)
@@ -314,7 +314,7 @@ def test_run_eval_limit_and_stratified_are_mutually_exclusive(tmp_path):
     assert "--limit" in r.stdout and "--stratified" in r.stdout
 
 
-def test_run_eval_limit_keeps_old_semantics(tmp_path):
+def test_run_eval_limit_keeps_old_semantics(tmp_path, index_ready):
     """--limit 保持原语义（按原顺序截断），不能被改成分层——那是破坏性变更。"""
     out = tmp_path / "eval.json"
     r = _run(RUN_EVAL, "--limit", "5", "--mode", "fake", "--out", str(out), tmp_path=tmp_path)
@@ -326,7 +326,7 @@ def test_run_eval_limit_keeps_old_semantics(tmp_path):
     assert "sampling" not in data["summary"]
 
 
-def test_compare_modes_stratified_shares_sampling(tmp_path):
+def test_compare_modes_stratified_shares_sampling(tmp_path, index_ready):
     """对照脚本必须与 run_eval 用同一份分层实现，且两种模式跑同一批题。
 
     守卫说明：干净克隆里没有索引（`data/index/*` 被 gitignore），
@@ -334,13 +334,6 @@ def test_compare_modes_stratified_shares_sampling(tmp_path):
     那不是「对照契约被破坏」，是环境缺前置——必须 skip，而不是让整条
     `git clone → pytest` 的验收线变红（这条线是写论文实验章之前必须绿的）。
     """
-    import pytest
-
-    from app.config import load_config
-
-    if not load_config().index_path.exists():
-        pytest.skip("索引未构建（data/index/* 被 gitignore），compare_modes 需要 Retriever")
-
     out = tmp_path / "cmp.json"
     r = _run(
         COMPARE_MODES, "--stratified", "10", "--mode", "fake", "--out", str(out),
@@ -359,18 +352,11 @@ def test_compare_modes_stratified_shares_sampling(tmp_path):
     assert "single" in md and "cross" in md
 
 
-def test_compare_modes_limit_still_works(tmp_path):
+def test_compare_modes_limit_still_works(tmp_path, index_ready):
     """既有 --limit 行为不能回归（旧测试也依赖它，改动必须是兼容的）。
 
     与上一个用例同理：无索引时 skip，不把「环境缺前置」记成「行为回归」。
     """
-    import pytest
-
-    from app.config import load_config
-
-    if not load_config().index_path.exists():
-        pytest.skip("索引未构建（data/index/* 被 gitignore），compare_modes 需要 Retriever")
-
     out = tmp_path / "cmp.json"
     r = _run(COMPARE_MODES, "--limit", "3", "--mode", "fake", "--out", str(out), tmp_path=tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr

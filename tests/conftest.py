@@ -51,3 +51,34 @@ def anon_client():
     from app.api.server import app
 
     return TestClient(app)
+
+
+@pytest.fixture(scope="session")
+def index_ready():
+    """声明「本用例需要真实语料索引」，无索引时 skip 而不是崩。
+
+    为什么需要它
+    ----------
+    `data/index/*` 被 gitignore（索引可由 `python -m app.cli ingest` 重建，
+    不入库是为了不让二进制产物污染 diff）。因此**干净克隆里没有索引**，
+    凡是走完整问答链路（Retriever → Engine）的用例都会在
+    `app/corpus/parser.py:load_jsonl` 抛 `FileNotFoundError`。
+
+    这不是「契约被破坏」，是「环境缺前置」。两者的处理必须分开：
+      - 契约违规 → 测试必须红
+      - 环境缺前置 → `pytest.skip`，让 `git clone → pytest` 这条验收线保持可解读
+
+    现状不对称正是问题的来源：`test_engine.py` / `test_retrieval.py` /
+    `test_degrade.py` / `test_multiturn_eval.py` / `test_pipeline.py` 都写了自己的
+    守卫，而 `test_guard_api.py` / `test_safety_api.py` / `test_observe.py` /
+    `test_stratified_sampling.py` 的 CLI 用例漏了 —— 于是同一条验收线在干净克隆里是红的。
+
+    用法：在需要索引的用例签名里加 `index_ready` 参数即可；不要做成 autouse，
+    否则连「引擎之前就拦截」的用例（如 test_jailbreak_blocked）也会被误 skip。
+    """
+    from app.config import load_config
+
+    c = load_config()
+    if not c.index_path.exists() or not c.bm25_path.exists():
+        pytest.skip("索引未构建，请先执行 python -m app.cli ingest")
+    return True
