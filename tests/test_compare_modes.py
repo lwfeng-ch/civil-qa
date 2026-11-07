@@ -104,3 +104,11 @@ def test_script_runs_offline(tmp_path):
     md = out.with_suffix(".md")
     assert md.exists()
     assert "不可作为实验结论引用" in md.read_text(encoding="utf-8")
+
+# 本模块整体依赖真实语料索引与语料库（`data/index/*` 被 gitignore，可由
+# `python -m app.cli ingest` 重建）：干净克隆里缺 articles.jsonl / corpus.db，
+# 走检索或条文查询的用例会抛 FileNotFoundError / sqlite3.OperationalError。
+# 那不是「契约被破坏」而是「环境缺前置」——契约违规必须红，环境缺前置应 skip。
+# 故整模块声明 index_ready：无索引时 skip，有索引时照常全跑（本地与 CI 一致）。
+import pytest
+pytestmark = pytest.mark.usefixtures("index_ready")

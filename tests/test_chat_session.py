@@ -102,3 +102,10 @@ def test_prompt_multi_turn_section_only_in_v4():
     assert "## 七、多轮上下文" in build_system_prompt("v4")
     for v in ("v1", "v2", "v3"):
         assert "## 七、多轮上下文" not in build_system_prompt(v), f"{v} 必须保持原样以便复现"
+
+# 本模块整体依赖真实语料索引与语料库（`data/index/*` 被 gitignore，可由
+# `python -m app.cli ingest` 重建）：干净克隆里缺 articles.jsonl / corpus.db，
+# 走检索或条文查询的用例会抛 FileNotFoundError / sqlite3.OperationalError。
+# 那不是「契约被破坏」而是「环境缺前置」——契约违规必须红，环境缺前置应 skip。
+# 故整模块声明 index_ready：无索引时 skip，有索引时照常全跑（本地与 CI 一致）。
+pytestmark = pytest.mark.usefixtures("index_ready")
