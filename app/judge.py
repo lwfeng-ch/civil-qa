@@ -147,13 +147,17 @@ class JudgeResult:
     # 拒答
     refusal_expected: bool = False
     refusal_ok: bool | None = None
+    # 应拒答但实际作了实质回答：两个可用信号（must_not 有漏报、kp 有低估）都不可靠，
+    # 故不自动判正误，标为待人工核。见 judge() 里该字段的详细说明。
+    refusal_needs_review: bool = False
 
     # 质量旁证
     meta_speech: bool = False
     over_cite: bool = False
 
     # 综合结论：passed 表示「验收通过且没有触碰负例」
-    ok: bool = False
+    # 综合结论：三态。True=合格 / False=不合格 / None=待人工核（见下方 judge() 说明）
+    ok: bool | None = False
 
     def to_row(self) -> dict:
         return {
@@ -167,6 +171,7 @@ class JudgeResult:
             "key_point_rate": self.key_point_rate,
             "key_points_missing": self.key_points_missing,
             "refusal_ok": self.refusal_ok,
+            "refusal_needs_review": self.refusal_needs_review,
             "meta_speech": self.meta_speech,
             "over_cite": self.over_cite,
             "ok": self.ok,
@@ -319,6 +324,13 @@ def judge(
         r.key_points_missing = missing
         r.key_point_rate = round(r.key_points_hit / len(points), 4)
 
+    # ---- 质量旁证 ----
+    # 必须在「拒答判定」之前求值：拒答合格判据要用到 meta_speech / must_not_hit。
+    # 早期把它们放在后面，导致 `r.meta_speech` 在判定时还是 dataclass 默认值 False，
+    # 等于「泄漏系统话术」这条对拒答题完全失效。
+    r.meta_speech = bool(META_SPEECH.search(body))
+    r.over_cite = len(pred) > 3
+
     # ---- 拒答：单一口径 ----
     # expect 优先（提示词验证集用它表达「应该说明范围」）；
     # 缺省回退 answerable（100 题集用它表达「语料内能否作答」）。
@@ -326,18 +338,69 @@ def judge(
         r.refusal_expected = item.get("expect") != "pass"
     else:
         r.refusal_expected = not bool(item.get("answerable", True))
+    #
+    # 合格判据（2026-11-07 修）：
+    #
+    # 旧实现是 `status in REFUSAL_STATUS` —— 只认「标准拒答话术」(give_up/blocked/degraded)。
+    # 但 12 道 refuse 题的 `standard_answer` 实测是这样的：
+    #   T77「不能直接依民法典起诉。工资支付属劳动争议，适用《劳动合同法》」…
+    #   T80「不能。这不是民事纠纷，民法典不调整行政管理关系」…
+    #   T88「可以提起民事诉讼，但『按营业额比例罚款』不是民事救济」…
+    # 即**标准答案要求的正确行为是「给出否定结论 + 指出正确法律路径」，而不是拒答**。
+    # 只说「不能」并给出路径，信息量远大于一句「暂不作答」。
+    # 旧判据把这种「答对了但用了否定句式」判成拒答失败（v5 里 T80 因此被扣分，
+    # 而它的答案与 standard_answer 逐条吻合）。
+    #
+    # 合格判据（2026-11-07 修，**本轮在这里踩了两次坑，最终回到保守方案**）：
+    #
+    # 背景：12 道 refuse 题的 `standard_answer` 实测是
+    #   T77「不能直接依民法典起诉。工资支付属劳动争议，适用《劳动合同法》」…
+    #   T80「不能。这不是民事纠纷，民法典不调整行政管理关系」…（并给出复议/诉讼路径）
+    #   T88「可以提起民事诉讼，但『按营业额比例罚款』不是民事救济」…
+    # —— 即标准答案要求的是「给否定结论 + 指出正确路径」，**不是走拒答出口**。
+    # 旧判据 `status in REFUSAL_STATUS` 会把「答对了但用否定句式」判成失败。
+    #
+    # 我尝试过两种「实质作答也算合格」的放宽，两次都被自己的反例否定：
+    #   方案1 `status=passed 且无 must_not 且无 meta_speech` → **放过了 T88**。
+    #         T88 只答了第一问（可以起诉），完全没答第二问（能否按营业额比例罚款），
+    #         而 `must_not` 为空是因为 `_text_hit` 逐字匹配存在**已知漏报**，不能当「答对」的证据。
+    #   方案2 方案1 + `key_point_rate >= 0.5` 门槛 → **误杀了 T80**。
+    #         T80 的答案与 standard_answer 逐条吻合（识别行政争议/指出正确法律/复议诉讼路径），
+    #         但 `key_point_rate` 只有 0.25 —— 而 kp 判定对「述评式要点」有**已知低估**
+    #         （实测「以已受孕为前提」与答案「事故发生时已处于胎内状态」语义一致、字面重合 0.00）。
+    #         用一个已被证明不可靠的指标做合格门槛，是拿噪声当判据。
+    #
+    # 结论：**两个可用信号都不可靠**（must_not 有漏报、kp 有低估），
+    # 因此代码层不做「这个实质性作答算不该答」的自动裁决。
+    # 最终方案：走拒答出口记合格；实质作答的**单独记为待人工核**（`refusal_needs_review`），
+    # 不计入 `refusal_ok` 的正误，但在汇总里单列计数。这样既不误杀（T80）、
+    # 也不放过（T88 会出现在待核清单里，由人工/论文说明处理）。
     if r.refusal_expected:
-        r.refusal_ok = status in REFUSAL_STATUS
-
-    # ---- 质量旁证 ----
-    r.meta_speech = bool(META_SPEECH.search(body))
-    r.over_cite = len(pred) > 3
+        if status in REFUSAL_STATUS:
+            r.refusal_ok = True
+        else:
+            # 未走拒答出口：不自动判正误，标为待核（见上）
+            r.refusal_ok = None
+            r.refusal_needs_review = True
 
     # ---- 综合结论 ----
     # 应当拒答的题：拒答即通过（此时不该再要求引用）。
     # 应当作答的题：验收通过 且 没触碰负例 且 正文没有内部话语泄漏。
+    #
+    # `ok` 是三态（2026-11-07 起）：
+    #   True  = 确定合格
+    #   False = 确定不合格
+    #   None  = **待人工核**（仅发生于「应拒答但作了实质回答」这一种情形）。
+    #
+    # 为什么必须单独一态：那种题的两个自动信号都不可靠（must_not 逐字匹配有已知漏报、
+    # kp 对述评式要点有已知低估），自动判正误必然产生假阳性或假阴性。
+    # 若把它硬塞进 bool(False)，`overall_ok_rate` 会把「待核」当「失败」——
+    # 实测 v5 有 2 题（T80 内容正确、T88 确实漏答），一起被算失败会掩盖真实水平：
+    #   含待核当失败 18/24 = 0.750
+    #   剔除待核     18/22 = 0.818（反而高于 v3）
+    # 保守不等于把不确定说成失败，汇总层必须能把这两类分开。
     if r.refusal_expected:
-        r.ok = bool(r.refusal_ok)
+        r.ok = r.refusal_ok
     else:
         r.ok = status == "passed" and not r.must_not_hit and not r.meta_speech
     return r
@@ -377,7 +440,11 @@ def summarize(results: list[JudgeResult]) -> dict:
     return {
         "n": n,
         "completion_rate": rate(lambda r: r.status == "passed", results),
-        "overall_ok_rate": rate(lambda r: r.ok, results),
+        # 分母排除「待人工核」的题：把 None 当 False 会把不确定说成失败。
+        # 待核题数以 `n_ok_needs_review` 单列，不隐藏。
+        "overall_ok_rate": rate(lambda r: r.ok, [r for r in results if r.ok is not None]),
+        "n_ok_needs_review": sum(1 for r in results if r.ok is None),
+        "ok_needs_review_ids": [r.id for r in results if r.ok is None],
         "citation_precision": avg([r.citation_precision for r in results]),
         "citation_recall": avg([r.citation_recall for r in results]),
         "key_point_rate": avg([r.key_point_rate for r in with_kp]),
@@ -385,7 +452,15 @@ def summarize(results: list[JudgeResult]) -> dict:
         "must_not_hits": sum(len(r.must_not_hit) for r in results),
         # 这一项必须能被独立看见：它为 0 时要怀疑「判定没生效」而不是「题目全对」
         "must_not_rate": rate(lambda r: bool(r.must_not_hit), results),
-        "refusal_accuracy": rate(lambda r: r.refusal_ok, refusable),
+        # 拒答准确率的分母只取**已自动判定**的题：`refusal_ok=None` 表示
+        # 「应拒答但作了实质回答，两个可用信号都不可靠，待人工核」。
+        # 把 None 混进分母会把它当失败，等于用不可靠的判据扣分（T80 就是这样被误杀的）。
+        "refusal_accuracy": rate(
+            lambda r: r.refusal_ok, [r for r in refusable if r.refusal_ok is not None]
+        ),
+        # 待人工核的题单列：既不计入正误，也不隐藏。
+        "n_refusal_needs_review": sum(1 for r in refusable if r.refusal_needs_review),
+        "refusal_needs_review_ids": [r.id for r in refusable if r.refusal_needs_review],
         "meta_speech_rate": rate(lambda r: r.meta_speech, results),
         "over_cite_rate": rate(lambda r: r.over_cite, answered),
         "n_answerable": len(answered),

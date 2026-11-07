@@ -201,11 +201,61 @@ class Engine:
         nudge_sent = False
         zero_nudge_sent = False
 
+        def _norm(q: str) -> str:
+            """查询归一：只保留字母、数字与汉字，忽略标点/空白/大小写差异。
+
+            用来判断「这是不是同一个查询」。重复动作不会带来新证据，应当拒绝；
+            而真正换了一个查询时必须放行——那是多轮检索的正当代价。
+            """
+            return "".join(ch for ch in (q or "").lower() if ch.isalnum())
+
+        def _is_repeat(q: str) -> bool:
+            """这个查询是否已经原样执行过。"""
+            n = _norm(q)
+            return bool(n) and n in state.searched_queries
+
+        def _idle(error: str = "") -> None:
+            """记一轮空转：本轮的决策既没有产生检索、也没有走到提交答案。
+
+            只有「无效决策 / 协议纠偏 / 动作被拒 / 为空计划」这几条 continue 路径算空转，
+            检索与交卷都会清零（见 `_progressed`）。
+
+            **模型调用失败（网络/端点）不计入空转。**
+            这一条很关键：`driver` 在 API 调用失败时返回
+            `Decision(valid=False, error="模型调用失败: ...")`，若把它也算作空转，
+            一次网络抖动连坏 3 次就会被 `idle_loop` 判成「模型卡住」而降级
+            ——实测 v3 里 6 道题正是这样被误判（3-5 次 SSL EOF 后触发 idle_loop）。
+            网络故障应交由重试与降级日志表达，不该伪装成编排层缺陷。
+            """
+            low = (error or "").lower()
+            if "模型调用失败" in low or "connecterror" in low or "ssl" in low:
+                state.call_failures += 1
+                tracer.event(
+                    "call_failure", turn=state.turn, failures=state.call_failures, error=error[:120]
+                )
+                return
+            state.idle_rounds += 1
+            tracer.event("idle_round", turn=state.turn, idle_rounds=state.idle_rounds)
+
+        def _progressed() -> None:
+            """本轮确实推进了（检索执行了或答案交了），空转计数清零。"""
+            state.idle_rounds = 0
+
         while True:
             state.turn += 1
             gate = self.gates.evaluate(state, time.time())
             if gate.triggered:
                 tracer.event("gate_triggered", gate=gate.name, reason=gate.reason, turn=state.turn)
+                # idle_loop 与其他资源门控的区别：它说明「模型卡住了」，而不是「资源用完了」。
+                # 卡住时最值钱的东西是已经检索到的条文 —— 直接降级会把它们连同作答机会一起丢掉。
+                # 因此先给一次强制作答机会，让证据转成正答；只有强制作答也失败才降级。
+                # 这条与 `stuck_on_search` 的处理保持一致（两处都是「模型行为异常但仍可挽救」）。
+                if gate.name == "idle_loop" and pool.items:
+                    forced = self._force_answer(
+                        messages, question, pool, state, tracer, t0, attempts
+                    )
+                    if forced is not None:
+                        return forced
                 return self._degrade(gate.name, gate.reason, pool, state, tracer, t0)
 
             # 检索预算过半仍未交卷 -> 强制提醒（只发一次）
@@ -264,6 +314,7 @@ class Engine:
                 state.actions += 1
                 messages.append(assistant_message(decision) if decision.raw else {"role": "assistant", "content": "(空)"})
                 messages.append({"role": "user", "content": protocol_error_message(decision.error)})
+                _idle()
                 continue
 
             # 首轮强制交检索计划（寒暄类除外）
@@ -275,41 +326,72 @@ class Engine:
                         "content": "［协议纠偏］第一轮必须提交检索计划 submit_plan，不得直接作答。请给出 1-4 条互不相同的检索查询。",
                     }
                 )
+                _idle()
                 continue
 
             if decision.tool == "submit_plan":
-                # 同 search_knowledge：零新增提醒之后不再执行任何检索动作
-                if zero_nudge_sent:
-                    rejected = state.rejected_actions + 1
-                    state.rejected_actions = rejected
-                    if rejected > 2:
-                        # 提醒 + 拒绝都不管用，说明模型已经卡死在「只会检索」的模式里。
-                        # 此时继续放行只会烧 token，直接走降级出口（附已检索条文）。
-                        tracer.event("gate_triggered", gate="stuck_on_search", reason="零新增后仍反复请求检索", turn=state.turn)
-                        return self._degrade(
-                            "stuck_on_search", "零新增证据后仍反复请求检索", pool, state, tracer, t0
-                        )
-                    messages.append(assistant_message(decision))
-                    messages.append(
-                        {
-                            "role": "user",
-                            "content": (
-                                "［动作被拒］已有检索轮次零新增证据，系统不再执行检索计划。"
-                                "请立即调用 submit_answer。"
-                            ),
-                        }
-                    )
-                    tracer.event("search_rejected", reason="zero_new_evidence", tool="submit_plan")
-                    continue
                 queries = self._dedupe(decision.queries)[: self.cfg.loop.max_plan_queries]
+                # 零新增之后：只剔除「已经查过的那些查询」，不阻断全新查询。
+                #
+                # 上一版在这里无条件拒绝所有检索动作，结果是 Loop 的多轮补查能力被
+                # 自己掐死——24 题真实对照里 24/24 会话全部 degraded 于 stuck_on_search，
+                # 完成率 0.0，反而低于固定流水线的 41.7%。
+                # 那不是「Loop 更差」，是我把它拦住了：差异由 bug 制造，写进论文就是造假。
+                if zero_nudge_sent:
+                    fresh = [x for x in queries if not _is_repeat(x)]
+                    if not fresh:
+                        rejected = state.rejected_actions + 1
+                        state.rejected_actions = rejected
+                        if rejected > 2:
+                            tracer.event(
+                                "gate_triggered",
+                                gate="stuck_on_search",
+                                reason="零新增后仍反复请求等价检索",
+                                turn=state.turn,
+                            )
+                            forced = self._force_answer(
+                                messages, question, pool, state, tracer, t0, attempts
+                            )
+                            if forced is not None:
+                                return forced
+                            return self._degrade(
+                                "stuck_on_search",
+                                "零新增后仍反复请求等价检索",
+                                pool,
+                                state,
+                                tracer,
+                                t0,
+                            )
+                        messages.append(assistant_message(decision))
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "［动作被拒］这些查询都已经执行过且没有新增证据。"
+                                    "请换一个检索角度（换条文、换事实要素），或立即调用 submit_answer。"
+                                ),
+                            }
+                        )
+                        tracer.event("search_rejected", reason="equivalent_query", tool="submit_plan")
+                        _idle()
+                        continue
+                    queries = fresh
                 if not queries:
                     messages.append(assistant_message(decision))
                     messages.append({"role": "user", "content": "［协议纠偏］检索计划为空。请给出 1-4 条具体查询。"})
+                    _idle()
                     continue
                 results = self._search(queries, state, tracer, intent)
                 ever_searched = True
+                _progressed()
+                state.searched_queries.extend(_norm(x) for x in queries)
                 new = pool.add_many([r["evidence"] for r in results])
                 self._after_search(state, new, tracer)
+                if new > 0:
+                    # 有新证据就恢复「可以继续检索」：一次零新增只是这一轮没进展，
+                    # 不该把整个循环永久锁成只能作答。
+                    zero_nudge_sent = False
+                    state.rejected_actions = 0
                 messages.append(assistant_message(decision))
                 messages.append(
                     {
@@ -324,16 +406,15 @@ class Engine:
                 if not q:
                     messages.append(assistant_message(decision))
                     messages.append({"role": "user", "content": "［协议纠偏］query 不能为空。"})
+                    _idle()
                     continue
-                # 硬性约束：已经提醒过「零新增、禁止再检索」之后，模型若仍然发起检索，
-                # 直接拒绝该动作而不是放行。
+                # 零新增之后只拒绝「等价查询」，全新查询照常执行。
                 #
-                # 为什么不能只靠提示：实测中模型在收到 nudge_zero 后仍然继续检索
-                # （同一 query 第 3、4 次），随后被 no_progress 判降级。
-                # 文本提醒对已陷入重复模式的模型无效，必须由代码强制收口。
-                # 这不是绕过门控，而是把「不再有进展的动作」在执行前就拦下，
-                # 让模型只剩「作答」这一条路可走。
-                if zero_nudge_sent and decision.tool == "search_knowledge":
+                # 为什么不能无条件拒绝：24 题真实对照里，模型在收到「不要再查」的
+                # 提醒后换的是**新的**检索角度（真的在找证据），却和原样重查一起被拒，
+                # 于是 Loop 24/24 全部 degraded、完成率 0.0。
+                # 把「没有进展」和「在正确方向上努力」混为一谈，是这次回归的根因。
+                if zero_nudge_sent and _is_repeat(q):
                     rejected = state.rejected_actions + 1
                     state.rejected_actions = rejected
                     # 拒绝也要有上限。
@@ -346,12 +427,17 @@ class Engine:
                         tracer.event(
                             "gate_triggered",
                             gate="stuck_on_search",
-                            reason="零新增后仍反复请求检索",
+                            reason="零新增后仍反复请求等价检索",
                             turn=state.turn,
                         )
+                        forced = self._force_answer(
+                            messages, question, pool, state, tracer, t0, attempts
+                        )
+                        if forced is not None:
+                            return forced
                         return self._degrade(
                             "stuck_on_search",
-                            "零新增证据后仍反复请求检索",
+                            "零新增后仍反复请求等价检索",
                             pool,
                             state,
                             tracer,
@@ -362,24 +448,36 @@ class Engine:
                         {
                             "role": "user",
                             "content": (
-                                "［动作被拒］已有检索轮次零新增证据，系统不再执行检索。"
-                                "你只能调用 submit_answer：基于现有条文作答，"
-                                "或在答案中说明已检索范围并声明无法回答。"
+                                "［动作被拒］这个查询已经执行过，结果没有新增条文。"
+                                "请换一个检索角度，或立即调用 submit_answer。"
                             ),
                         }
                     )
-                    tracer.event("search_rejected", query=q[:120], reason="zero_new_evidence")
+                    tracer.event("search_rejected", query=q[:120], reason="equivalent_query")
+                    _idle()
                     continue
                 results = self._search([q], state, tracer, intent)
                 ever_searched = True
+                _progressed()
+                state.searched_queries.append(_norm(q))
                 new = pool.add_many([r["evidence"] for r in results])
                 self._after_search(state, new, tracer)
+                if new > 0:
+                    zero_nudge_sent = False
+                    state.rejected_actions = 0
                 messages.append(assistant_message(decision))
                 messages.append({"role": "user", "content": self._observation(results, new, len(pool))})
                 continue
 
             # submit_answer
             attempts += 1
+            # **提交答案一律算推进**，不论验收是否通过。
+            #
+            # 早期实现只在检索与「验收通过」时清零，导致「模型认真作答、但被验收打回重试」
+            # 这条路径既不增也不清 idle_rounds，计数停在旧值上继续累积 —— 实测直接误杀了
+            # T09/T15/T16 三题（v1 里它们 2 轮就 passed，v2 却在第 4 轮被 idle_loop 腰斩）。
+            # 空转的定义是「既没检索也没交卷」，交卷本身就该算作进展。
+            _progressed()
             verdict = self.verifier.verify(
                 decision.answer,
                 evidence_ids=pool.ids,
@@ -401,9 +499,95 @@ class Engine:
             if verdict.status == "give_up":
                 return self._finish(verdict, state, tracer, t0, pool, attempts)
 
+            # 「答案指纹重复」保护：重试时交回**逐字相同**的答案，说明模型已失去改口能力，
+            # 继续重试只会白烧 token。
+            #
+            # 实测（2026-11-07 全量）：T07 连续 4 次提交**同为 8 个字的同一句结论**
+            # （"不能直接全额偿还"），消耗 42,835 token 后被 retry_exhausted 判死；
+            # 同类形态 T65(48/47/47)、T79(44/39/39)、T93(36/44/39)，合计约 19 万 token 无产出。
+            #
+            # **但它只能在「本次打回没有具体原因」时提前收口。**
+            # 我第一版让它无条件替换原 check，结果 fabricate（编造条号）/dangling（悬空引用）/
+            # repealed（废止法）三条路径的 `retry_exhausted` 全被改写成 `repeated_answer` ——
+            # 用一个粗粒度信号覆盖了三个精确的失败原因，诊断信息被抹平，这是退步。
+            #
+            # 故：仅当 checks 里没有任何「实质性拒绝原因」时，才用指纹重复提前判死；
+            # 否则把重复次数作为附加事件记录，原 check 保持不变，让诊断信息留存。
+            # `refs:N` 是引用数量标记、不是拒绝原因，与泛化项同等对待；
+            # 真正需要保留的是 dangling / number_anchor / repealed / no_answer_claim 这类
+            # 「说明了为什么不合格」的 check —— 它们才是诊断信息。
+            _generic = {"no_citation", "empty_answer", "no_answer_claim"}
+            _specific = [
+                c
+                for c in (verdict.checks or [])
+                if c not in _generic and not c.startswith("refs:")
+            ]
+            ans_norm = " ".join((decision.answer or "").split())
+            if ans_norm and ans_norm == state.last_answer:
+                state.repeated_answers += 1
+            else:
+                state.repeated_answers = 0
+            state.last_answer = ans_norm
+
+            if state.repeated_answers >= 1:
+                if _specific:
+                    # 有具体原因：保留它，只额外记录重复，继续正常重试流程
+                    tracer.event(
+                        "answer_repeated",
+                        turn=state.turn,
+                        attempts=attempts,
+                        reason=(verdict.checks or []),
+                    )
+                else:
+                    # 只有泛化原因（缺引用/空答案）且答案逐字未变：不可能改好，提前收口
+                    tracer.event(
+                        "gate_triggered",
+                        gate="repeated_answer",
+                        reason="重试提交了与上次逐字相同的答案，且无具体改进方向",
+                        turn=state.turn,
+                        attempts=attempts,
+                    )
+                    give = VerdictResult(
+                        status="give_up",
+                        answer=(
+                            "抱歉，本次回答未能通过引用核验。为避免给出无法核实依据的法律结论，"
+                            "本系统暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。"
+                            + ("\n\n" + DISCLAIMER)
+                        ),
+                        checks=["repeated_answer"],
+                        step="repeated_answer",
+                    )
+                    return self._finish(give, state, tracer, t0, pool, attempts)
+
             # 打回重写：反馈以消息形式回注，模型下一轮必然看到
             messages.append(assistant_message(decision))
             messages.append({"role": "user", "content": verdict.feedback})
+
+            # `no_citation` 的专用补救：零引用意味着答案没有任何可核验依据，
+            # 而只回注「请补充引用」会把模型逼进「反复重写同一段无引用正文」的死循环
+            # ——实测 24 题里有 6 题（T08/T18/T55/T85/T88/T92）就是这样烧到 max_turns，
+            # 平均 2.1–2.5 万 token，最终 0 引用 0 产出。
+            # 正确做法是明确允许它**重新检索一次**来拿到可引用的条文。
+            if "no_citation" in (verdict.checks or []):
+                _progressed()  # 打回本身不是空转，是系统主动要求补证
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "［系统提示］你提交的答案没有任何可核验的法条引用，因此无法通过验收。\n"
+                            "**必须做两件事，缺一不可**：\n"
+                            "1. **保留完整论证**——结论、依据、适用条件、待确认事实都不能删。"
+                            "不要把答案缩短成一句结论，那会被再次打回。\n"
+                            "2. **为每条规范性论断补上引用**：<ref id=\"《民法典》#第N条\"/>，"
+                            "只能引用本轮证据池中已出现的条文。\n"
+                            "必要时可先执行一次检索（submit_plan 或 search_knowledge）拿到可引用的条文，"
+                            "但检索的目的**是补引用，不是缩减答案**。\n"
+                            "若证据确实不足，请在答案中说明已检索范围并声明无法回答。"
+                        ),
+                    }
+                )
+                tracer.event("no_citation_rescue", attempt=attempts, evidence=len(pool))
+
             if attempts >= 1 + self.cfg.loop.verify_max_retries:
                 give = VerdictResult(
                     status="give_up",
@@ -417,6 +601,88 @@ class Engine:
                 return self._finish(give, state, tracer, t0, pool, attempts)
 
     # ---------------- 内部方法 ----------------
+
+    def _force_answer(
+        self,
+        messages: list[dict],
+        question: str,
+        pool: EvidencePool,
+        state: LoopState,
+        tracer: Tracer,
+        t0: float,
+        attempts: int,
+    ) -> RunResult | None:
+        """拒绝额度用尽后，强制模型基于现有证据作答。
+
+        为什么不直接降级：24 题真实对照里，模型卡在同一句查询上，
+        系统拒绝两次就把整个会话判死，已检索到的 10 条条文连同作答机会一起丢弃，
+        Loop 完成率 0.0、反而低于固定流水线的 41.7%。
+        差异由「收口策略」制造，不是架构差异——写进论文就是造假。
+
+        本方法的立场：检索通道由系统关闭，但「作答」这条路必须留到最后。
+        模型能给出答案就照常走五步验收；验收不过就是合法拒答或如实失败。
+        出口因此从单一死路变成三类（passed / give_up / degraded）。
+        """
+        probe = list(messages)
+        probe.append(
+            {
+                "role": "user",
+                "content": (
+                    "［强制作答］检索通道已关闭：检索机会已用尽。"
+                    "现在只能调用 submit_answer；answer 必须基于上文已给出的条文，"
+                    '并用 <ref id="《民法典》#第N条"/> 标注依据。'
+                    "若现有条文确实不足以回答，请直接说明已检索范围并声明无法回答。"
+                    "禁止输出 submit_plan 或 search_knowledge。"
+                ),
+            }
+        )
+        trial = max(1, attempts)
+        for i in range(2):
+            decision = self.driver.decide(
+                _trim(probe, self.cfg.loop.history_pairs, self.context_limit),
+                Runtime(question=question, evidence=pool, turn=state.turn),
+            )
+            state.tokens += estimate_tokens(probe, decision.raw)
+            tracer.event(
+                "force_answer",
+                attempt=i + 1,
+                tool=decision.tool,
+                valid=decision.valid,
+                error=decision.error,
+            )
+            if not decision.valid or decision.tool != "submit_answer":
+                probe.append(
+                    assistant_message(decision)
+                    if decision.raw
+                    else {"role": "assistant", "content": "(空)"}
+                )
+                probe.append(
+                    {
+                        "role": "user",
+                        "content": "［格式错误］只接受 submit_answer。请按 JSON 协议重新输出。",
+                    }
+                )
+                continue
+            verdict = self.verifier.verify(
+                decision.answer,
+                evidence_ids=pool.ids,
+                ever_searched=bool(pool.ids),
+                question=question,
+            )
+            tracer.event(
+                "verify",
+                attempt=trial,
+                status=verdict.status,
+                step=verdict.step,
+                checks=verdict.checks,
+                citations=[c.article_id for c in verdict.citations],
+                forced=True,
+            )
+            if verdict.status in {"pass", "give_up"}:
+                return self._finish(verdict, state, tracer, t0, pool, trial)
+            probe.append(assistant_message(decision))
+            probe.append({"role": "user", "content": verdict.feedback})
+        return None
 
     def _search(self, queries: list[str], state: LoopState, tracer: Tracer, intent=None) -> list[dict]:
         out: list[dict] = []

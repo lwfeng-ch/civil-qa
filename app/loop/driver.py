@@ -243,6 +243,48 @@ class FakeDriver:
                 "",
             )
 
+        # 「作答被打回重试」剧本：模型已经检索到证据，但答案故意漏掉引用，
+        # 于是 verify 反复打回、模型反复重写 —— 这正是真实 24 题里 T09/T15/T16 的形态。
+        #
+        # 存在的意义：`idle_loop` 门控若把「提交答案」也算作空转，这几题会被误杀
+        # （实测 v2 复跑时确实发生：三题从 passed 变成 degraded，checks=['gate:idle_loop']）。
+        # 本剧本让该回归在单测层面即可复现。
+        #
+        # 关键：被打回后**继续交零引用答案**（不返回检索分支），这样轮数会累积到足以
+        # 触发 idle_loop（阈值 3），而不是先被 verify_max_retries 挡掉 ——
+        # 否则两种终止条件临界，测试会在重试耗尽时通过，从而根本测不到 idle 误杀。
+        if self.mode == "review_reject":
+            self._rejects = getattr(self, "_rejects", 0) + 1
+            return Decision(
+                "submit_answer",
+                {"answer": "根据上述条文，你的问题可以主张相应权利。"},  # 故意零引用
+                "",
+            )
+
+        # 交替剧本：2 次非法输出（走 `_idle` 累加），再 1 次合法作答（应清零 idle）。
+        #
+        # 这是**唯一能真正复现 idle_loop 误杀的形态**：只交非法答案的剧本不会触发
+        # `_idle()`，`idle_rounds` 恒为 0，测不到门控；必须让两条路径交替出现。
+        # 真实 24 题里 T09/T15/T16 正是「检索成功 → 反复被打回重写」，
+        # 期间夹杂协议纠偏（非法输出），于是 idle 计数一路累积到阈值被腰斩。
+        if self.mode == "idle_vs_submit":
+            n = getattr(self, "_n", 0)
+            self._n = n + 1
+            if n % 3 < 2:
+                return Decision("", {}, "我再看一下条文", valid=False, error="非 JSON 输出")
+            return Decision(
+                "submit_answer", {"answer": "根据上述条文，可以主张相应权利。"}, ""
+            )
+
+        if self.mode == "no_citation_then_search":
+            # 首次零引用被打回 -> 之后补检索 -> 正常作答（验证 no_citation 补救路径）
+            self._rejects = getattr(self, "_rejects", 0) + 1
+            if self._rejects == 1:
+                return Decision(
+                    "submit_answer", {"answer": "根据条文，可以主张相应权利。"}, ""
+                )
+            return Decision("submit_plan", {"queries": self._queries(q)}, "")
+
         if self.mode == "dangling":
             return Decision(
                 "submit_answer",

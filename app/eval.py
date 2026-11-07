@@ -103,18 +103,73 @@ def run_eval(
         else:  # pragma: no cover - 兜底路径
             engine = _build_engine(cfg, mode)
         try:
-            # 评测跑分与真实问答共用 Engine，观测层按 kind=eval 单独归类，
-            # 否则调参时「评测把线上指标带偏」会很难发现。
-            res = engine.run(
-                it.get("question") or (it.get("turns") or [""])[-1],
-                trace_kind="eval",
-                trace_dir=trace_dir,
-                trace_meta={"eval_id": it.get("id", ""), "category": it.get("category", "")},
-                trace_source="eval",
-            )
-            status, answer = res.status, res.answer or ""
-            citations = [c.article_id for c in res.citations]
-            rounds, tokens, elapsed, checks = res.rounds, res.tokens, res.elapsed_s, res.checks
+            # 多轮题必须真跑多轮。
+            #
+            # 历史缺陷（2026-11-07 实测）：旧实现用
+            #   `it.get("question") or (it.get("turns") or [""])[-1]`
+            # 而 100 题集**全部都有 `question` 字段**，所以 `turns` 分支永不执行 ——
+            # 20 道 multi 题全只跑了第 1 轮，却拿「两轮合并」的 gold_articles 与 key_points 判分。
+            # 后果：multi 类 gold_cover 系统性为 0，而这不是模型答错，是**评测口径与标注错配**。
+            # 这是结构性缺陷，重跑网络也不会变，必须改代码。
+            #
+            # 修法：`turns` 非空时逐轮执行，把上一轮问答追加进 history（真实多轮会话的形态），
+            # 最终判定用**最后一轮**的答案与**累计引用**合并体。
+            # 判定口径仍走同一套 judge()，不改判据——只把「跑了几轮」与被判的对象对齐。
+            turns = [str(t).strip() for t in (it.get("turns") or []) if str(t).strip()]
+            if turns:
+                history: list[dict] = []
+                res = None
+                all_cites: list[str] = []
+                total_rounds = total_tokens = 0
+                total_elapsed = 0.0
+                last_status = ""
+                last_answer = ""
+                last_checks: list[str] = []
+                for turn_q in turns:
+                    res = engine.run(
+                        turn_q,
+                        history=history,
+                        trace_kind="eval",
+                        trace_dir=trace_dir,
+                        trace_meta={
+                            "eval_id": it.get("id", ""),
+                            "category": it.get("category", ""),
+                            "turn": len(history) // 2 + 1,
+                        },
+                        trace_source="eval",
+                    )
+                    # 多轮投影：只保留最近一轮的问答对，与线上会话库的 history_pairs 语义一致
+                    history.append({"role": "user", "content": turn_q})
+                    history.append({"role": "assistant", "content": res.answer or ""})
+                    all_cites.extend(c.article_id for c in res.citations)
+                    total_rounds += res.rounds
+                    total_tokens += res.tokens
+                    total_elapsed += res.elapsed_s
+                    last_status, last_answer = res.status, res.answer or ""
+                    last_checks = list(res.checks or [])
+                # 多轮题的引用是**累计**的：第 2 轮会沿用第 1 轮检索到的条文，
+                # 只取最后一轮的引用会漏掉前轮依据，与「两轮合并」的标注必然对不上。
+                citations = sorted(set(all_cites))
+                status, answer = last_status, last_answer
+                rounds, tokens, elapsed, checks = (
+                    total_rounds,
+                    total_tokens,
+                    total_elapsed,
+                    last_checks,
+                )
+            else:
+                # 评测跑分与真实问答共用 Engine，观测层按 kind=eval 单独归类，
+                # 否则调参时「评测把线上指标带偏」会很难发现。
+                res = engine.run(
+                    it.get("question") or "",
+                    trace_kind="eval",
+                    trace_dir=trace_dir,
+                    trace_meta={"eval_id": it.get("id", ""), "category": it.get("category", "")},
+                    trace_source="eval",
+                )
+                status, answer = res.status, res.answer or ""
+                citations = [c.article_id for c in res.citations]
+                rounds, tokens, elapsed, checks = res.rounds, res.tokens, res.elapsed_s, res.checks
         except Exception as e:  # noqa: BLE001
             # 单题崩溃不能中断整轮评测：100 题的跑批可能在最后一题才暴露出问题，
             # 若整轮丢弃，前面 99 题的成本就白花了。记成 error 继续。

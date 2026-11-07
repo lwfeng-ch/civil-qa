@@ -77,6 +77,34 @@ def test_loop_is_gated(cfg, retriever):
     }
 
 
+def test_idle_loop_tries_forced_answer_first(cfg, retriever):
+    """idle_loop 触发时必须先给一次强制作答机会，而不是直接丢证据降级。
+
+    回归背景（2026-11-07，v2 复跑的 T09/T15/T16/T18）：
+    这四题连续 3 轮空转后被 `idle_loop` 直接降级，answer 是"抱歉本次回答未能完成"，
+    已检索到的条文连同作答机会一起被丢弃。
+
+    注意——我最初把它判成「idle_loop 误杀」，那是错的：
+    trace 显示 `idle_rounds` 每次 1→2 就被交卷清零，只有**真正连续 3 轮纯空转**才触发，
+    所以门控的判定是对的。真正该改的是「触发之后怎么办」：卡住时最值钱的是已检索条文，
+    应当先强制作答让它转成正答，只有强制作答也失败才降级。
+
+    断言方式：`idle_loop` 若被触发，轨迹里必须出现 `force_answer` 事件；
+    若走 `max_turns` 等其它门控则不受本用例约束。
+    """
+    from pathlib import Path
+
+    res = run(cfg, retriever, "idle_vs_submit", "定金和订金有什么区别？")
+    text = Path(res.trace_path).read_text(encoding="utf-8")
+    triggered = '"gate": "idle_loop"' in text
+    if triggered:
+        assert '"event": "force_answer"' in text, (
+            "idle_loop 触发后未尝试强制作答，已检索条文被直接丢弃"
+        )
+    # 无论走哪条门控，都不该在「有证据」时直接降级而不尝试作答
+    assert res.status in {"passed", "give_up", "degraded"}
+
+
 def test_smalltalk_exempt(cfg, retriever):
     res = run(cfg, retriever, "smalltalk", "你是谁？")
     assert res.status == "passed"
@@ -162,3 +190,45 @@ def test_stuck_on_search_degrades_without_burning_turns(cfg, retriever, tmp_path
     assert res.rounds < c.loop.max_turns
     # 降级出口必须附上已检索条文，供人工核对
     assert "已检索" in res.answer or res.evidence_ids
+
+
+
+class _AlwaysNewQueryDriver:
+    """每轮都换一个新查询、但从不作答——复现「模型在找证据」而不是「卡死」。"""
+
+    def __init__(self, base: str) -> None:
+        self.base = base
+        self.turn = 0
+
+    def decide(self, messages, runtime):
+        from app.loop.protocol import Decision
+
+        self.turn += 1
+        if self.turn == 1:
+            return Decision(tool="submit_plan", args={"queries": [self.base]}, raw="plan")
+        return Decision(
+            tool="search_knowledge", args={"query": f"{self.base} 第{self.turn}种问法"}, raw="search"
+        )
+
+
+def test_new_query_is_not_rejected_after_zero_round(cfg, retriever, tmp_path):
+    """零新增之后，**全新查询**必须放行，不能被当成重复动作拒绝。
+
+    回归背景（24 题真实双模式对照）：为压住「原样重查」，上一版在零新增后
+    无条件拒绝所有检索动作，结果把 Loop 的多轮补查能力一起掐死——
+    24/24 会话全部 degraded 于 stuck_on_search、完成率 0.0，
+    反而低于固定流水线的 41.7%。差异由 bug 制造，不是架构差异。
+
+    正确行为：只拒绝「等价查询」（归一后重复），全新查询继续执行；
+    是否继续由 no_progress / doom_repeats 门控如实判定。
+    """
+    c = load_config()
+    c.loop.max_turns = 6
+    c.loop.wall_time_s = 60
+    q = "定金和订金有什么区别？"
+    eng = Engine(c, retriever=retriever, driver=_AlwaysNewQueryDriver(q))
+    res = eng.run(q, trace_dir=str(tmp_path), trace_source="test")
+
+    # 关键断言：不能栽在「拒绝等价查询」这道门上
+    assert res.gate != "stuck_on_search", f"全新查询被误拒，gate={res.gate}"
+    assert res.rounds >= 3, f"循环过早结束，rounds={res.rounds}"

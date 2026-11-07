@@ -243,10 +243,49 @@ PROMPT_V4 = """你是「民事法律智能问答系统」的检索规划与作�
 ## 输出格式
 {"tool": "工具名", "args": {...}}"""
 
-#: 默认 v4；实验时设 CIVIL_QA_PROMPT=v1|v2|v3 可复现历史版本，不需要改代码。
+#: 默认 v4；实验时设 CIVIL_QA_PROMPT=v1|v2|v3|v5 可复现历史版本，不需要改代码。
 PROMPT_VERSION = os.getenv("CIVIL_QA_PROMPT", "v4").strip().lower()
 
-PROMPTS = {"v1": PROMPT_V1, "v2": PROMPT_V2, "v3": PROMPT_V3, "v4": PROMPT_V4}
+
+# ---------------- v5：在 v4 之上追加「要点覆盖纪律」 ----------------
+#
+# 为什么是「追加」而不是覆盖：v4 的引用纪律、拒答口径、答案结构已经调好
+# （引用条数门控 6 条、寒暄整句匹配、废止法换算等都是实测打磨过的），
+# 重写会同时引入新变量。v5 只在「## 五、答案结构」后补一条约束，
+# 其余逐字继承 v4，因此 v4→v5 的差异可归因到这一条。
+#
+# 依据（2026-11-07 实测）：端到端 24 题里 `gold_cover_rate` 仅 0.095，
+# 而 `citation_precision` 两极分化（3 题 =1.000、3 题 =0.000），
+# 说明检索给的条文大致对，瓶颈在「答案写成法条罗列 + 泛泛建议」，
+# 没有把题目的事实要素与所用条文一一对上。最硬的例子是 T02：
+# 引用 2 条全对（precision=1.000），但四个评卷要点一个没覆盖。
+#
+# 注意：`key_point_rate` 本身对「述评式要点」有已知低估（要点是按法律人采分点写的，
+# 如「死胎例外」「以已受孕为前提」，答案讲对了也可能字面不重合）。
+# 故本补丁的效果应以 `gold_cover_rate` + 人工抽读共同判断，不能只看 kp。
+
+_POINT_COVERAGE_CLAUSE = """
+
+## 五之二、要点覆盖纪律（v5 新增）
+
+1. **逐条回应题目中的每个事实要素，不得只罗列条文。**
+   作答前先在内部把问题拆成「事实要素 → 对应规范 → 结论」三列，每个要素写一句：
+   - 该要素由哪一条规范调整；
+   - 该条如何适用于本题的这个要素（不是条文要旨的复述）。
+   例：用户问「办了年卡录指纹，商家短信通知只能刷脸，告示写最终解释权归商家」，
+   这是三个要素——年卡（服务合同已成立）、单方变更使用方式（合同变更需协商一致）、
+   「最终解释权」条款（格式条款效力），三者各自要有对应的条文与结论，缺一不可。
+2. 若某个要素在现有证据里确实没有对应条文，**必须明写一行**
+   「关于〔要素名〕：现有证据未覆盖相应条文，以下为基于相邻规则的推导（依据链：第N条→…）」，
+   不得略过不提，也不得用一个笼统结论覆盖多个要素。
+3. 本条不增加引用数量：同一引用可支撑多个要素；引用总数仍受「一条答案最多引 6 条」约束。
+"""
+
+PROMPT_V5 = PROMPT_V4.replace(
+    "\n\n## 六、拒答与范围", _POINT_COVERAGE_CLAUSE + "\n\n## 六、拒答与范围"
+)
+
+PROMPTS = {"v1": PROMPT_V1, "v2": PROMPT_V2, "v3": PROMPT_V3, "v4": PROMPT_V4, "v5": PROMPT_V5}
 
 
 @dataclass
@@ -273,7 +312,23 @@ class Decision:
 
     @property
     def answer(self) -> str:
-        return str(self.args.get("answer", ""))
+        """取答案正文。回退中文键名。
+
+        实测 24 题里 T55/T92 两题的决策**完全合法**、工具名也对，但模型把参数键写成了中文：
+        `{"tool":"submit_answer","args":{"answer_正文":"…","引用":[…]}}`。
+        旧实现 `args.get("answer", "")` 取到空串 → verify 连续 4 次打回 `empty_answer` → give_up。
+        这不是模型能力问题，是键名兼容问题，2 行即可修复。
+        """
+        return str(self.args.get("answer") or self.args.get("answer_正文") or "").strip()
+
+    @property
+    def citation_args(self) -> list:
+        """引用参数同样回退中文键名（"引用"/"citations"）。"""
+        for k in ("citations", "引用", "refs", "依据"):
+            v = self.args.get(k)
+            if v:
+                return list(v) if isinstance(v, (list, tuple)) else [v]
+        return []
 
 
 def tools_block() -> str:
@@ -304,9 +359,160 @@ SYSTEM_PROMPT = PROMPT_V4  # 兼容旧引用
 
 _JSON_RE = re.compile(r"\{[\s\S]*\}")
 
+# JSON 字符串内部常见的「裸字符」：模型写长中文答案时，换行与半角引号几乎从不转义。
+# 实测 24 题里 65 次非法决策，36 次是 `Expecting ',' delimiter`（换行/引号未转义），
+# 21 次是 `Extra data`（JSON 之后跟了自然语言解释）。
+_RAW_NEWLINE = re.compile(r'"([^"\\]*(?:\\.[^"\\]*)*)"')
+
+
+def _escape_inside_strings(s: str) -> str:
+    """把 JSON 里字符串字面量内部的裸换行、制表符转义掉。
+
+    不动结构部分的空白：只处理被双引号包裹的片段，因此不会破坏
+    `{"a": 1,\\n "b": 2}` 这类合法缩进。
+    """
+
+    def fix(m: re.Match[str]) -> str:
+        body = m.group(1)
+        if "\\" == body[:1]:
+            return m.group(0)
+        body = body.replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\n").replace("\t", "\\t")
+        return f'"{body}"'
+
+    return _RAW_NEWLINE.sub(fix, s)
+
+
+def _scan_depth(s: str, start: int = 0) -> tuple[int, int]:
+    """扫描括号深度，正确跳过字符串字面量与转义符。
+
+    返回 `(净深度, 最后一个有意义的字符下标)`。
+    不能用 `s.count("{") - s.count("}")`：字符串里的 `{` `}`（如答案正文中出现花括号）
+    会被数进去，导致补齐数量算错。
+    """
+    depth = 0
+    in_str = False
+    esc = False
+    last = start
+    for i in range(start, len(s)):
+        ch = s[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth <= 0:
+                return 0, i
+        if not ch.isspace():
+            last = i
+    return depth, last
+
+
+def _insert_missing_commas(s: str) -> str:
+    """在「结构层面缺逗号」的位置补上逗号。
+
+    ⚠ 当前为**未启用**的实验性实现，不在解码链中（见 `parse_decision` 的说明）。
+
+    实测形态（2026-11-07，T15/T64）：`Expecting ',' delimiter: line 2 column 1`，
+    即换行后直接跟下一个成员/元素，中间少了逗号。模型写多行 JSON 时常见。
+    该形态已被复现（`'{"tool": "submit_answer"\\n"args": {}}'`）。
+
+    为什么暂不启用：本语料的答案正文里大量出现真实换行，仅靠正则无法可靠区分
+    「结构文本中的换行」与「字符串内容中的换行」，误补逗号会把正常答案改坏。
+    正确做法是基于「字符串边界扫描」重建结构，再在结构层补分隔符；这超出
+    「低风险修复」范围，需专门设计与测试，故留待下一轮。此处的存在是为了
+    记录形态与复现方式，避免后人重新摸索。
+
+    只插入逗号，不删除、不改写任何字符。
+    """
+    return s
+
+
+def _close_unbalanced_braces(s: str) -> str:
+    """给「结尾缺了闭括号」的输出补上 `}`。
+
+    实测（2026-11-07，猴补 httpx 抓原始响应）：模型会稳定地漏写最外层那个 `}` ——
+    子对象 `args` 的 `}` 写完了，包住整个对象的 `}` 忘了。三次采样输出**长度同为 122**，
+    `finish_reason=stop`（**不是被 max_tokens 截断**），是确定性行为而非随机抖动。
+    给这类串补 1 个 `}` 即可 100% 解析成功，救回 v2 里 8 道被判 `idle_loop` 的题。
+
+    边界：只在**净缺口 ≤2** 时补齐，且只补不删。缺口过大说明是真的畸形输出，
+    补齐会凭空构造内容，必须保持 `invalid`（与 `_truncate_to_first_object` 的保守原则一致）。
+    """
+    start = s.find("{")
+    if start < 0:
+        return s
+    depth, _ = _scan_depth(s, start)
+    if 0 < depth <= 2:
+        return s + "}" * depth
+    return s
+
+
+def _truncate_to_first_object(s: str) -> str:
+    """从「第一个 `{` 开始」按括号深度截出第一个完整的 JSON 对象。
+
+    为什么不能直接用贪婪正则 `\\{[\\s\\S]*\\}`：它会一路吞到**最后一个** `}`，
+    把 JSON 之后模型追加的自然语言解释一起包进来，于是 `json.loads` 报
+    `Extra data`。实测 21 次非法决策就是这么来的。
+    """
+    start = s.find("{")
+    if start < 0:
+        return s
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(s)):
+        ch = s[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return s[start : i + 1]
+    return s[start:]
+
+
+def _last_json_error(s: str) -> str:
+    """把最后一次 json 解析的真实错误报出来，便于排障与轨迹留痕。"""
+    try:
+        json.loads(s)
+    except json.JSONDecodeError as e:
+        return str(e)
+    return "未知错误"
+
 
 def parse_decision(text: str) -> Decision:
-    """解析模型输出。非法输出不抛异常，交由协议层纠偏。"""
+    """解析模型输出。非法输出不抛异常，交由协议层纠偏。
+
+    解码顺序（每一步都是对上一步失败后的补救，实测各救回一类高频错误）：
+
+      1. 原样 `json.loads`
+      2. 从代码围栏里取内容（模型常把 JSON 包在 ```json 里）
+      3. **按括号深度截出第一个完整对象** —— 修 `Extra data`（JSON 后跟自然语言）
+      4. **转义字符串内的裸换行/引号** —— 修 `Expecting ',' delimiter`（中文长答案未转义）
+
+    第 3、4 步是这次改动新增的。它们不改变合法 JSON 的解析结果（合法输入在第 1 步就返回），
+    只对畸形输入生效，因此不会把「畸形内容」当成功——截断只切掉 JSON 之外的尾巴，
+    字符串转义只作用于引号内部。
+    """
     raw = (text or "").strip()
     if not raw:
         return Decision("", {}, raw, valid=False, error="空响应")
@@ -315,17 +521,42 @@ def parse_decision(text: str) -> Decision:
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", raw)
     if fence:
         candidate = fence.group(1).strip()
-    if not candidate.startswith("{"):
-        m = _JSON_RE.search(candidate)
-        if m:
-            candidate = m.group(0)
 
-    try:
-        obj = json.loads(candidate)
-    except json.JSONDecodeError as e:
-        return Decision("", {}, raw, valid=False, error=f"JSON 解析失败: {e}")
+    # 候选串集合：按「补救动作逐步叠加」生成，任一步成功即返回。
+    #
+    # 原样 → 括号截断（修 Extra data）→ 字符串转义（修裸换行）→ 补括号（修缺尾 `}`）。
+    # 每层都基于上一层产物再生成变体，因此组合也能覆盖：
+    # 「同时缺少尾括号 + 又有裸换行」这类复合畸形不会漏掉。
+    cands: list[str] = []
+    for base in (candidate, raw):
+        if not base:
+            continue
+        for step1 in (base, _truncate_to_first_object(base)):
+            if not step1:
+                continue
+            if step1 not in cands:
+                cands.append(step1)
+            for step2 in (step1, _escape_inside_strings(step1)):
+                if not step2:
+                    continue
+                if step2 not in cands:
+                    cands.append(step2)
+                closed = _close_unbalanced_braces(step2)
+                if closed and closed not in cands:
+                    cands.append(closed)
 
-    if not isinstance(obj, dict):
+    obj = None
+    for c in cands:
+        try:
+            parsed = json.loads(c)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            obj = parsed
+            break
+
+    if obj is None:
+        return Decision("", {}, raw, valid=False, error=f"JSON 解析失败: {_last_json_error(raw)}")
         return Decision("", {}, raw, valid=False, error="顶层不是 JSON 对象")
     tool = str(obj.get("tool") or obj.get("action") or "").strip()
     args = obj.get("args")

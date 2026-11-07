@@ -1,0 +1,150 @@
+"""模型输出解码的鲁棒性测试。
+
+为什么这批用例存在
+------------------
+2026-11-07 的 24 题端到端试跑里，65 次非法决策全部来自 JSON 解码失败：
+  - `Expecting ',' delimiter`（36 次）：模型写长中文答案时，字符串内的换行与引号不转义
+  - `Extra data`（21+ 次）：JSON 之后又跟了一段自然语言解释
+另有两题（T55/T92）决策完全合法，但参数键名写成了中文 `answer_正文`，旧实现取到空串。
+
+`parse_decision` 此前**没有任何测试覆盖**，所以这些缺陷长期未被发现。
+
+修复必须同时满足两个方向，缺一不可：
+  1. 畸形输入要能救回来（否则烧预算、降完成率）；
+  2. **真畸形不能被当成成功**（否则系统会基于残缺内容作答，比失败更危险）。
+第 2 条是本文件的 `test_unrecoverable_still_invalid` 守住的边界。
+"""
+from __future__ import annotations
+
+import pytest
+
+from app.loop.protocol import parse_decision
+
+
+def test_extra_data_with_trailing_prose():
+    """JSON 之后跟自然语言解释 —— 实测 21+ 次，`Extra data`。"""
+    text = '{"tool": "submit_answer", "args": {"answer": "第一句。"}}\n\n以上是回答，请参考。'
+    d = parse_decision(text)
+    assert d.valid is True
+    assert d.tool == "submit_answer"
+    assert d.answer == "第一句。"
+
+
+def test_raw_newline_inside_json_string():
+    """字符串内的裸换行 —— 实测 36 次，`Expecting ',' delimiter`。"""
+    text = '{"tool": "submit_answer", "args": {"answer": "第一款：有效。\n第二款：返还。"}}'
+    d = parse_decision(text)
+    assert d.valid is True
+    # 换行应作为字符串**内容**保留（两段文字都在同一答案里），而不是把字符串切断
+    assert "第一款" in d.answer and "第二款" in d.answer
+    assert "\n" in d.answer  # JSON 转义被还原成真实换行，这才是正确结果
+
+
+def test_code_fence_with_trailing_explanation():
+    text = '```json\n{"tool": "search_knowledge", "args": {"query": "押金 返还"}}\n```\n解释文字'
+    d = parse_decision(text)
+    assert d.valid is True
+    assert d.tool == "search_knowledge"
+    # search_knowledge 传单个 query（不是 queries 列表）
+    assert d.query == "押金 返还"
+
+
+def test_nested_object_with_trailing_prose():
+    text = '{"tool": "submit_plan", "args": {"queries": ["押金 返还", "租赁 终止"]}} 综上，接着检索。'
+    d = parse_decision(text)
+    assert d.valid is True
+    assert d.queries == ["押金 返还", "租赁 终止"]
+
+
+@pytest.mark.parametrize("key", ["answer_正文", "answer"])
+def test_chinese_argument_key_fallback(key):
+    """中文键名回退：T55/T92 因 `answer_正文` 取到空串而 give_up。"""
+    text = '{"tool": "submit_answer", "args": {"%s": "应返还押金。"}}' % key
+    d = parse_decision(text)
+    assert d.valid is True
+    assert d.answer == "应返还押金。"
+
+
+def test_chinese_citation_key_fallback():
+    text = (
+        '{"tool": "submit_answer", "args": {"answer_正文": "应返还押金。",'
+        ' "引用": ["《民法典》#第733条"]}}'
+    )
+    d = parse_decision(text)
+    assert d.valid is True
+    assert d.citation_args == ["《民法典》#第733条"]
+
+
+def test_valid_baseline_unchanged():
+    """合法输入的解析结果不能被修复逻辑改变。"""
+    text = '{"tool": "submit_answer", "args": {"answer": "应返还押金。"}}'
+    d = parse_decision(text)
+    assert d.valid is True
+    assert d.answer == "应返还押金。"
+
+
+def test_unrecoverable_still_invalid():
+    """边界：真畸形不能被当成功。
+
+    修复只做「截断 JSON 之外的尾巴」与「转义引号内裸字符」两件事，
+    一个不闭合的对象无法通过深度匹配，必须保持 invalid。
+    """
+    d = parse_decision('{"tool": "submit_answer", "args": {"answer": "没有闭合')
+    assert d.valid is False
+    assert d.error
+
+
+# ---------------- 缺尾括号（eval-runner 猴补 httpx 抓到的真实形态） ----------------
+#
+# 实测证据（2026-11-07）：模型会稳定漏写最外层 `}` —— 子对象 `args` 的 `}` 写完，
+# 包住整个对象的 `}` 忘了。三次采样输出长度同为 122，`finish_reason=stop`
+# （不是被 max_tokens 截断），属确定性行为。补 1 个 `}` 即可解析成功。
+# 这一类曾导致 v2 里 8 道题被判 `idle_loop`（cit=0、4 轮、约 6k token）。
+
+MISSING_ONE_BRACE = (
+    '{"tool": "submit_plan", "args": {"queries": ["租赁合同解除条件", "违约责任",'
+    ' "定金罚则", "合同效力要求"]}'
+)
+
+
+def test_missing_one_closing_brace_recovered():
+    d = parse_decision(MISSING_ONE_BRACE)
+    assert d.valid is True
+    assert d.tool == "submit_plan"
+    assert len(d.queries) == 4
+
+
+def test_missing_two_braces_recovered():
+    d = parse_decision('{"tool": "submit_answer", "args": {"answer": "ok"')
+    assert d.valid is True
+    assert d.tool == "submit_answer"
+
+
+def test_too_many_missing_braces_still_invalid():
+    """缺口 >2 说明是真畸形：补齐等于凭空构造内容，必须保持 invalid。"""
+    d = parse_decision('{"tool": "submit_answer", "args": {"x": {"y": {')
+    assert d.valid is False
+
+
+def test_missing_brace_plus_raw_newline():
+    """复合畸形：缺尾括号 + 字符串内裸换行，两者都要被补救。"""
+    d = parse_decision('{"tool": "submit_answer", "args": {"answer": "第一行\n第二行"}')
+    assert d.valid is True
+    assert "第一行" in d.answer
+
+
+def test_brace_fix_does_not_alter_valid_input():
+    """补齐逻辑不能改变合法输入的解析结果。"""
+    text = '{"tool": "submit_answer", "args": {"answer": "ok"}}'
+    d = parse_decision(text)
+    assert d.valid is True
+    assert d.answer == "ok"
+    # 花括号出现在字符串内部时不应被误计为结构缺口
+    d2 = parse_decision('{"tool": "submit_answer", "args": {"answer": "公式 {a}"}}')
+    assert d2.valid is True
+    assert "{a}" in d2.answer
+
+
+
+def test_empty_response_invalid():
+    assert parse_decision("").valid is False
