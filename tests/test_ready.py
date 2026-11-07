@@ -61,3 +61,29 @@ def test_vector_and_rerank_down_do_not_block_readiness(anon_client, monkeypatch)
     r = anon_client.get("/api/ready")
     assert r.status_code == 200
     assert r.json()["ok"] is True
+
+
+def test_ready_exposes_retrieval_degraded_and_reasons(anon_client):
+    """检索层降级必须出现在 readiness 顶层，不能只藏在嵌套快照里。
+
+    跑批脚本读的是这个响应的顶层字段。降级只在深处可见时，会出现
+    「看着 ok、实际在 BM25-only 跑」的沉默失效——实测掉 0.1 召回都不报错。
+    """
+    r = anon_client.get("/api/ready")
+    body = r.json()
+    assert "retrieval_degraded" in body
+    assert isinstance(body["retrieval_degraded"], bool)
+    assert isinstance(body["retrieval_reasons"], dict)
+    # 与「索引不完整」是两件不同的降级，必须分开表达
+    assert "degraded" in body
+    if body["retrieval_degraded"]:
+        assert body["retrieval_reasons"]  # 降级必须带原因，否则排障又回到猜
+
+
+def test_health_exposes_vector_active(anon_client):
+    """liveness 不拦依赖，但「向量有没有在走」必须看得见。"""
+    r = anon_client.get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert "vector_active" in body
+    assert body["ok"] is True

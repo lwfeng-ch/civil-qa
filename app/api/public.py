@@ -16,8 +16,17 @@ def health(request: Request) -> dict:
 
     刻意不在这里判断依赖——依赖挂掉时让编排系统重启进程没有意义，
     只会把一次降级放大成一轮滚动重启。依赖可用性由 /api/ready 回答。
+
+    但**检索层是否真的在走向量**要在这里露出（`vector_active`）：
+    liveness 不拦它，却必须能看见它。历史上向量层静默失效时，问答照常返回、
+    指标悄悄掉 0.1，程序一声不吭——把「有没有在走」暴露成一个布尔值是最廉价的解法。
     """
     c = cfg()
+    vector_active = None
+    try:
+        vector_active = bool(retriever().health.get("vector_active"))
+    except Exception:  # noqa: BLE001 健康快照拿不到不影响 liveness
+        vector_active = None
     return {
         "ok": True,
         "version": request.app.version,
@@ -26,6 +35,8 @@ def health(request: Request) -> dict:
         "model": c.llm.model,
         "articles": len(retriever().articles) if c.index_path.exists() else 0,
         "auth_enabled": bool(c.auth.enabled),
+        # 只观测、不判死：None 表示快照本身拿不到
+        "vector_active": vector_active,
     }
 
 
@@ -71,6 +82,20 @@ def ready(response: Response) -> dict:
     serverable = checks["index_exists"] and checks["articles_loaded"] and checks["corpus_db"]
     if not serverable:
         response.status_code = 503
+
+    # 检索层的降级与 reasons 必须出现在 readiness 顶层，而不是只藏在嵌套快照里：
+    # 负载均衡/跑批脚本读的是这个响应，如果降级只在深处可见，就会「看着 ok 而实际在
+    # BM25-only 跑」，实测掉 0.1 召回都不报错——这类沉默失效已经骗过一次跑批。
+    # 注意它与 `degraded`（索引不完整）是两件不同的降级，不能合并：一个是软数据缺陷，
+    # 一个是可选检索层不可用。
+    retrieval_degraded = bool(retrieval.get("degraded")) if retrieval else False
+    retrieval_reasons = {
+        k: retrieval.get(k)
+        for k in ("vector_reason", "rerank_reason",
+                  "vector_last_error", "rerank_last_error")
+        if retrieval and retrieval.get(k) is not None
+    }
+
     return {
         "ok": serverable,
         # 索引不完整仍可服务，但要在监控上看得见：这是软降级，不是硬故障
@@ -79,6 +104,9 @@ def ready(response: Response) -> dict:
         "articles": articles,
         "expected_total": c.corpus.expected_total,
         "retrieval": retrieval,
+        # 检索层是否降级 + 具体原因（顶层，便于告警直接取用）
+        "retrieval_degraded": retrieval_degraded,
+        "retrieval_reasons": retrieval_reasons,
         "network": {"proxy_env_problems": proxy_problems},
     }
 

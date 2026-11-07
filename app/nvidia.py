@@ -136,14 +136,37 @@ class NvidiaClient:
 
     @staticmethod
     def _hint(err: str) -> str:
-        """把最常见的 500 翻译成可执行的下一步，避免再去猜请求体。"""
-        if "service inference failed" not in err:
-            return ""
-        return (
-            "\n  原因指向模型端不可用而非请求体：请求体缺字段会返回 400 并指明字段名，"
-            "500 说明请求已进到推理阶段。请确认 nvidia.embed_model 为当前可用模型"
-            "（实测 nvidia/nemotron-3-embed-1b 稳定），换模型后重新执行 python -m app.cli ingest。"
-        )
+        """把最常见的故障翻译成可执行的下一步，避免再去猜请求体或等远端恢复。
+
+        实测（2026-11-07）三种「看起来像远端故障」的形态，其中两种根本不是远端的错：
+
+        1. `500 service inference failed` —— 模型端不可用（换模型 / 重建索引）。
+        2. `ConnectError: [SSL] UNEXPECTED_EOF_WHILE_READING` —— **本机 HTTP 代理**
+           对 NVIDIA 域名不可用，不是端点抖动。
+        3. `TypeError: 'str' object is not callable` —— 同样是代理导致：
+           走代理时 httpx 内部代理处理把字符串当 callable。
+           它看起来完全像代码 bug，但清空代理变量后立刻恢复（embed/rerank 均 200）。
+
+        判据（可在现场 30 秒内确诊）：同一 URL/key/payload，
+        `httpx trust_env=False` 返回 200 而 `trust_env=True` 失败 → 代理问题。
+        """
+        low = err.lower()
+        if "service inference failed" in err:
+            return (
+                "\n  原因指向模型端不可用而非请求体：请求体缺字段会返回 400 并指明字段名，"
+                "500 说明请求已进到推理阶段。请确认 nvidia.embed_model 为当前可用模型"
+                "（实测 nvidia/nemotron-3-embed-1b 稳定），换模型后重新执行 python -m app.cli ingest。"
+            )
+        if "unexpected_eof_while_reading" in low or "str' object is not callable" in err:
+            return (
+                "\n  ⚠ 该错误名为远端故障，实际多为**本机 HTTP 代理**对 NVIDIA 域名不可用："
+                "代理端口开着、但 CONNECT 后 TLS 握手中断，httpx 遂抛出 SSL EOF 或 TypeError。"
+                "\n  确诊：同一 URL/key/payload 用 `httpx trust_env=False` 能 200、`trust_env=True` 失败。"
+                "\n  处置：跑批前清空 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY（含小写共六项），"
+                "或把 integrate.api.nvidia.com、ai.api.nvidia.com 加入 no_proxy。"
+                "\n  注意：这会导致检索层整体降级为 BM25-only，务必先修好再跑任何实验数据。"
+            )
+        return ""
 
     # ---------------- embedding ----------------
 

@@ -39,6 +39,18 @@ _ENV_KEYS = ("no_proxy", "NO_PROXY")
 _warned: set[str] = set()
 _lock = threading.Lock()
 
+# NVIDIA 端点域名。本机代理若对它们不可用（CONNECT 后 TLS 握手中断），
+# 表现为 `SSL UNEXPECTED_EOF_WHILE_READING` 甚至 `TypeError: 'str' object is not callable`
+# ——后者看起来完全像代码 bug，实为 httpx 内部代理处理路径抛出的。
+# 实测（2026-11-07）：代理开着时 embed/rerank 均失败，绕过代理立刻 200。
+#
+# 处置选择「按域名直连」而非「清空全部代理变量」：
+# 用户可能还要用代理访问别的资源（pip、网页），清空是全局破坏；
+# 把这两个业务域名列入例外只影响本项目出网，是可逆、最小侵入的修法。
+_DIRECT_HOSTS = ("integrate.api.nvidia.com", "ai.api.nvidia.com")
+
+_MISSING_HOSTS: list[str] = []
+
 
 def _is_valid_entry(entry: str) -> bool:
     """判断单个 no_proxy 条目能否被 httpx 正常解析。
@@ -92,6 +104,47 @@ def sanitize_proxy_env() -> dict[str, list[str]]:
     return removed
 
 
+def ensure_direct_hosts(hosts: tuple[str, ...] = _DIRECT_HOSTS) -> list[str]:
+    """把业务域名加入 `no_proxy`，让它们**直连**而不是走代理。
+
+    为什么需要这一步：本机代理端口可能是开着的，但对 NVIDIA 域名 CONNECT 后
+    TLS 会中断，httpx 于是抛 SSL EOF 或 `TypeError: 'str' object is not callable`。
+    后一种错误**看起来像代码 bug**，曾让本项目两次把「本机代理故障」误判为
+    「向量层静默失效」与「远端服务抖动」，各浪费一轮完整实验。
+
+    返回本次新增的域名列表（空表示本来就有）。幂等。
+    """
+    added: list[str] = []
+    for key in _ENV_KEYS:
+        raw = os.environ.get(key)
+        if raw is None:
+            continue
+        entries = [p.strip() for p in raw.split(",") if p.strip()]
+        norm = {e.lower() for e in entries}
+        fresh = [h for h in hosts if h.lower() not in norm]
+        if not fresh:
+            continue
+        os.environ[key] = ",".join(entries + fresh)
+        added.extend(fresh)
+
+    # 两个变量都没设置时，说明用户没在用 no_proxy；此时不动环境，
+    # 只记录「本应直连」这一事实，交由调用方决定是否清代理。
+    global _MISSING_HOSTS
+    if added:
+        with _lock:
+            marker = ",".join(sorted(set(added)))
+            if marker not in _warned:
+                _warned.add(marker)
+                _MISSING_HOSTS = sorted(set(added))
+                print(
+                    f"[http] 已把 {_MISSING_HOSTS} 加入 no_proxy：这些域名改为直连，"
+                    f"不再经本机代理。若代理对它们不可用，走代理会抛 SSL EOF，"
+                    f"甚至伪装成 `TypeError: 'str' object is not callable`（看起来像代码 bug）。",
+                    flush=True,
+                )
+    return added
+
+
 def proxy_env_problems() -> list[str]:
     """只读检查：返回仍然畸形的条目描述，供启动自检与 readiness 使用。"""
     problems: list[str] = []
@@ -115,6 +168,7 @@ def new_client(timeout: float, **kwargs):
     import httpx
 
     sanitize_proxy_env()
+    ensure_direct_hosts()
     try:
         return httpx.Client(timeout=timeout, **kwargs)
     except Exception as e:  # noqa: BLE001 环境类失败要翻译成人能看懂的话

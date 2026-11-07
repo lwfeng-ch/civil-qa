@@ -38,6 +38,49 @@ class RetrievalConfig:
     rerank_backend: str = "nvidia"   # nvidia | local
     rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
 
+    # ---- 精排（2026-11-06 判据来自实测，不是拍脑袋） ----
+    # 只把最多的 rerank_candidates 条送远端精排：1260 条逐对打分既慢又贵。
+    # 30 是实测拐点：把候选从 20 扩到 30 时 30 题分层 R@10 由 0.6450 升到 0.6763，
+    # 说明确实有 gold 落在 RRF 第 21–30 名，旧实现根本没把它们送去精排。
+    # 再往上（40/60）无增益，只是白付延迟与额度。
+    rerank_candidates: int = 30
+    # 分数融合权重。**实测 logit 绝对值本身带信息**：30 题分层上扫
+    # 0.0/0.35/0.6/1.0 → R@10 0.5865/0.6186/0.6859/0.6891、MRR 0.608/0.6542/0.726/0.8333。
+    # 纯 RRF 明显最差，权重越大越好，故取 0.7（兼顾「logit 单调可加」与保留少量 RRF 名次信息；
+    # 1.0 与 0.7 的 R@10 仅差 0.013，但 0.7 在单题（押金）上更稳）。
+    rerank_weight: float = 0.7
+    # 判别力自检下限：候选集 logit 的 max-min 小于该值即判为「本次精排无判别力」，
+    # 直接跳过精排、按 RRF 原名次返回。负判别力的精排比没有精排更糟。
+    # 注意：单题（押金）spread 只有 0.2 量级，但 30 题样本上多数题 spread > 0.95，
+    # 所以这个阈值只该拦下真正退化的批次，不能按单题观测定得过高。
+    rerank_min_spread: float = 0.5
+    # score：融合 = w*归一logit + (1-w)*归一RRF；rank：名次级融合
+    # 1/(rrf_k+rank_rerank) + 1/(rrf_k+rank_rrf)。logit 绝对值无意义时名次仍可用。
+    rerank_fusion: str = "score"
+
+    # ---- 召回深度 ----
+    # 每一路召回的取数倍率：final_k * recall_depth。默认 5 与旧值 3 相比，
+    # 30 题分层 R@10 由 0.6442 升到 0.6923（T46 这类 gold 在 BM25 #397 的题才召得回来）。
+    # 深度再加大（8/12）无增益，只是多算 BM25 分。
+    recall_depth: int = 5
+
+    # ---- 元数据先验（只加分，不惩罚） ----
+    # 章先验倍数。30 题分层实测（健康态、精排融合后）：1.0→R@10 0.7596 / MRR 0.7641，
+    # 1.3→0.8429 / 0.8077，1.5→0.8590 / 0.8109，1.7→0.8590 / 0.8141，2.0→0.8590 / 0.8397。
+    # 也就是说 1.7–2.0 在小样本上更好。**这里仍取 1.3，理由不是数据，而是风险控制**：
+    # 30 题样本上「越大约好」极可能是过拟合（本项目已有先例：押金单题最优 1.6 时，
+    # 全局 R@10 反而从 0.4103 掉到 0.3910）。定值前必须用全量 88 题交叉验证，
+    # 验证脚本 reports/_tmp/full_sweep2.py 附带 n_degraded 健康门控；
+    # 截至 2026-11-07 该全量验证因端点抖动全部 DISCARD，尚未取得可用数据。
+    # 换值只改这一个数字即可，但请先把两组全量数字贴进 reports/component-ablation.md。
+    chapter_prior_boost: float = 1.3
+    # 编先验：只对命中的编加分。旧实现还对非命中编做惩罚 1.0-0.15*conf，
+    # 实测纯负收益（跨编题的正确条文被自己压下去），已删除。
+    # 注意编先验被 confidence 稀释（w = 1+(boost-1)*conf），实际效力只有 1.05–1.10，
+    # 这是刻意的：编的粒度太粗，让它主导会把同编内的错章推上来。
+    domain_prior_boost: float = 1.15
+    prior_cap: float = 1.6
+
 
 @dataclass
 class LoopConfig:
@@ -114,9 +157,14 @@ class NvidiaConfig:
 @dataclass
 class VerifyConfig:
     max_citations: int = 8
-    # 引用数量门控：罗列整章条文不是论证。0 = 不限；默认 5，足够覆盖
-    # 「先析产→再定顺位→再定份额」这类多步论证，又能压掉整章罗列。
-    max_refs: int = 5
+    # 引用数量门控：罗列整章条文不是论证。0 = 不限。
+    #
+    # **默认值必须与 config.yaml 一致**（那里是 6）。阈值取 6 而非 5 有实测依据：
+    # 打回后模型稳定收敛在 6 条附近，设 5 会让它反复改不动而放弃（见 verdict.py 同处注释）。
+    #
+    # 历史教训：config.yaml 曾写 `max_ref`（少个 s），而加载器对未知键 `continue`，
+    # 于是门控静默失效。现在两处严格一致，且 tests/test_config_validation.py 有校验。
+    max_refs: int = 6
     number_anchor: bool = True
     article_anchor: bool = True
     repeal_guard: bool = True

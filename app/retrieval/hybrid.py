@@ -4,6 +4,15 @@
   - 硬过滤（hard filter）：时效状态、法律版本、用户显式条号 —— 错了就是错误答案
   - 软先验（soft prior）  ：编/章路由 —— 只能加权，不能过滤，否则跨编问题召回归零
   - 精排（rerank）        ：cross-encoder 对候选重打分 —— 可选，缺模型时自动跳过
+
+两处历史教训写在这里，避免后来的人再踩：
+
+1. **先验只加分，不惩罚。** 早期实现在编不命中时乘 `1.0 - 0.15*conf`，
+   名为「抑制噪声编」，实际是纯负收益：跨编题的正确条文（如离婚分房要物权编）
+   被自己的先验压下去，而它本来就该在答案里。
+
+2. **章名比较必须全等，不能用子串/分词包含。**「融资租赁合同」包含「租赁合同」，
+   用 contains 会让章先验同时命中两章，等于没加。`chapter_title()` 归一后全等才是对的。
 """
 from __future__ import annotations
 
@@ -45,6 +54,13 @@ class SearchHit:
 class Retriever:
     def __init__(self, cfg: Config, articles: Sequence[Article] | None = None) -> None:
         self.cfg = cfg
+        # 降级原因分两类，必须分清，否则「一次抖动永久报降级」：
+        #   `_degrade_reason`   —— **当前**不可用的原因（可用时清空），`degraded` 只看它；
+        #   `_degrade_history`  —— **历史上**发生过的错误，只用于排障，永不参与判定。
+        # 只用单一字典时，一次瞬时失败会让 degraded 永久为 True——而 degraded 又是
+        # 「跑批准入」的条件，等于这个防沉默失效的机制自己变成了沉默失效。
+        self._degrade_reason: dict[str, str] = {}
+        self._degrade_history: dict[str, str] = {}
         self.articles = list(articles) if articles else load_jsonl(cfg.index_path)
         self.by_id = {a.id: a for a in self.articles}
         self.by_no = {a.article_no: a for a in self.articles}
@@ -70,6 +86,8 @@ class Retriever:
         self._rerank_down_until = 0.0
         self._vector_down_until = 0.0
         self.cooldown_s = float(getattr(cfg.retrieval, "degrade_cooldown_s", 60.0) or 60.0)
+        # 构造期没有兜底原因时视为可降级层「已就绪」：具体降级由 _init_vector 写入，
+        # 熔断由冷却窗写入，这里不预设，避免把「正常」写成「降级」。
 
     # ---------------- 初始化辅助 ----------------
 
@@ -82,13 +100,19 @@ class Retriever:
         )
 
     def _init_vector(self, cfg: Config):
-        """向量检索是可选层：初始化失败只能降级，不能拖垮 BM25 主链路。"""
+        """向量检索是可选层：初始化失败只能降级，不能拖垮 BM25 主链路。
+
+        每一处 return None 都要记 `_degrade_reason`：降级本身可接受，
+        但「为什么降级」不可见会让排障重新回到猜的阶段。
+        """
         if not cfg.retrieval.vector_enabled:
+            self._degrade_reason["vector"] = "disabled"
             return None
         from .vector import VectorIndex
 
         backend = (getattr(cfg.retrieval, "vector_backend", "local") or "local").lower()
         if backend == "nvidia" and (self.nvidia is None or not self.nvidia.available):
+            self._degrade_reason["vector"] = "missing_api_key"
             log.warning("vector_enabled=true 但缺少 NVIDIA_API_KEY，已跳过向量召回（退化为 BM25-only）")
             return None
 
@@ -100,10 +124,12 @@ class Retriever:
                 )
             if backend == "nvidia":
                 # 远程 embedding 按条计费且有速率限制，不在请求路径上现场构建 1260 条
+                self._degrade_reason["vector"] = "index_missing"
                 log.warning("向量索引不存在，已跳过向量召回；请先执行 python -m app.cli ingest")
                 return None
             return VectorIndex(cfg.retrieval.vector_model, backend=backend).build(self.articles)
         except Exception as e:  # noqa: BLE001
+            self._degrade_reason["vector"] = f"init_failed: {type(e).__name__}"
             log.warning("向量检索初始化失败，已退化为 BM25-only：%s", e)
             return None
 
@@ -155,12 +181,22 @@ class Retriever:
         top_k = top_k or self.cfg.retrieval.top_k
         allowed = self._hard_filter(intent)
         k = self.cfg.retrieval.rrf_k
+        # 候选池深度必须**与 top_k 解耦**，否则同一个 query 在不同 top_k 下会给出不同前缀：
+        # 池子大小决定送进精排的候选集，而精排做 min-max 归一化，归一区间随之漂移，
+        # 融合分整体搬家、相对顺序改变。实测 26 题里 22 题存在这种前缀不一致，
+        # 它会让 R@k 变成不可比的量，消融实验据此得出的差异全是伪差异。
+        # 解耦必须**贯穿整条链**，只改其中一处没用：
+        #   每路召回深度 → 融合候选池 → 精排候选集 → 精排返回条数，
+        # 四处都以同一个 pool 为基准，top_k 只在最后 `hits[:top_k]` 处生效。
+        cap = int(getattr(self.cfg.retrieval, "rerank_candidates", 30) or 30)
+        pool = max(cap, top_k)
+        depth = pool * max(1, int(getattr(self.cfg.retrieval, "recall_depth", 3) or 3))
 
         fused: dict[str, float] = {}
         sources: dict[str, set[str]] = {}
         ranks: dict[str, dict] = {}
 
-        lexical = self.bm25.search(query, top_k=top_k * 3, allowed=allowed)
+        lexical = self.bm25.search(query, top_k=depth, allowed=allowed)
         for rank, (doc_id, s) in enumerate(lexical, start=1):
             fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (k + rank)
             sources.setdefault(doc_id, set()).add("bm25")
@@ -169,10 +205,16 @@ class Retriever:
 
         if self.vector is not None and time.time() >= self._vector_down_until:
             try:
-                vec = self.vector.search(query, top_k=top_k * 3)
+                vec = self.vector.search(query, top_k=depth)
+                # 成功即清除「当前不可用」的原因，否则一次瞬时抖动会让 degraded 永久为 True。
+                # 「历史上出过错」单独留在 _degrade_history，供排障，不参与任何判定。
+                self._degrade_reason.pop("vector", None)
             except Exception as e:  # noqa: BLE001
                 # 向量是可选层：端点抖动时本轮退回纯词法，不能让整次问答失败
                 self._vector_down_until = time.time() + self.cooldown_s
+                reason = f"search_failed: {type(e).__name__}"
+                self._degrade_reason["vector"] = reason
+                self._degrade_history["vector"] = f"{reason} @ {time.strftime('%H:%M:%S')}"
                 log.warning(
                     "向量检索失败，%.0fs 内跳过向量层（仅用词法）：%s", self.cooldown_s, e
                 )
@@ -214,47 +256,133 @@ class Retriever:
                     score,
                     "+".join(sorted(sources.get(doc_id, {"hybrid"}))),
                     {
+                        # `rrf` 存**未经先验的原始 RRF 分**（可复现、可对照）；
+                        # `fused` 存**先验加权后**的融合分，它是精排第二阶段的基准。
+                        # 只存 rrf 会让先验在精排阶段被整体丢弃——见下方精排分支的注释。
                         "rrf": round(fused[doc_id], 5),
+                        "fused": round(score, 5),
                         "prior": round(self._prior(art, intent, use_domain_prior), 3),
                         **ranks.get(doc_id, {}),
                     },
                 )
             )
             seen.add(doc_id)
-            if len(hits) >= top_k * 2:
+            if len(hits) >= pool:
                 break
 
-        if self.reranker is not None and len(hits) > top_k and time.time() >= self._rerank_down_until:
+        # 是否进入精排**不能由 top_k 决定**：`len(hits) > top_k` 会让同一个 query
+        # 在 top_k=10 时走精排、在 top_k=30 时跳过，前缀因此分裂（实测 30/30 题不一致）。
+        # 进入条件只用承载候选通道的 pool：候选池本身够不够多是唯一真实的边界。
+        # 精排对全池重新打分、返回全序，最终才 `hits[:top_k]`——这才是「top_k 只影响截断」。
+        if self.reranker is not None and len(hits) >= pool and time.time() >= self._rerank_down_until:
+            # 送精排的候选数恒为 pool（不随 top_k 变化），保证归一化基准稳定。
+            # 返回条数也恒为 len(cand)：精排必须交回**整个候选集**的全序，
+            # 若按 top_k 截断，top_k=10 与 30 拿到的尾段不同，前缀又会被截断差异带偏。
+            cand = hits[: max(pool, top_k + len(explicit))]
+            want = len(cand)
             try:
-                # 多留 len(explicit) 个位置，保证用户显式点名的条号不会因精排截断而丢失
-                reranked = self.reranker.rerank(query, hits, top_k + len(explicit))
+                reranked = self.reranker.rerank(query, cand, want)
                 if explicit:
                     # 显式条号是用户的明确请求：始终前置，且保留 article_boost 原分。
                     # 旧实现让精排覆盖全部候选，577 这类被点名的条会被 logit 挤出结果。
                     keep = {e.article.id for e in explicit}
                     merged = list(explicit)
                     merged += [h for h in reranked if h.article.id not in keep]
+                    # 精排未返回的候选（低 spread 跳过 / 服务端只回部分）按原 RRF 序补齐。
+                    # 补齐上限用 pool 而不是 top_k，保证候选集大小与 top_k 无关。
+                    seen = {h.article.id for h in merged}
+                    merged += [h for h in cand if h.article.id not in seen][: max(0, pool - len(merged))]
                     hits = merged
                 else:
+                    # 精排跳过时 rerank() 原样返回候选（顺序仍是 RRF），候选集不会因此缩小
                     hits = reranked
+                if self.reranker is not None:
+                    meta = getattr(self.reranker, "last_meta", {}) or {}
+                    if meta.get("rerank_skipped") == "low_spread":
+                        self._degrade_reason["rerank"] = "low_spread"
+                    else:
+                        self._degrade_reason.pop("rerank", None)
             except Exception as e:  # noqa: BLE001
                 self._rerank_down_until = time.time() + self.cooldown_s
+                reason = f"failed: {type(e).__name__}"
+                self._degrade_reason["rerank"] = reason
+                self._degrade_history["rerank"] = f"{reason} @ {time.strftime('%H:%M:%S')}"
                 log.warning(
                     "NVIDIA 精排失败，%.0fs 内退回融合排序：%s", self.cooldown_s, e
                 )
+        elif self.reranker is not None:
+            # 精排被跳过时也要记原因：候选不足、冷却窗、判别力不足三种
+            if time.time() < self._rerank_down_until:
+                self._degrade_reason["rerank"] = "cooldown"
+            elif len(hits) <= top_k:
+                self._degrade_reason["rerank"] = "too_few_candidates"
         return hits[:top_k]
 
     @property
     def health(self) -> dict:
-        """检索层健康快照：写进轨迹，才能解释「这次为什么没走向量/精排」。"""
+        """检索层健康快照：写进轨迹，才能解释「这次为什么没走向量/精排」。
+
+        除了布尔值还必须给原因：`vector_active=False` 本身不说明任何事，
+        「缺 key」「索引缺失」「端点抖动进冷却」三种降级对排障的含义完全不同。
+
+        **`*_reason` 只表示「此刻不可用的原因」，`*_last_error` 是历史留痕。**
+        两者必须分开：只用 reason 记录历史时，一次瞬时抖动会让 `degraded` 永久为 True，
+        而 `degraded` 又是跑批准入条件——那个用来防沉默失效的机制会自己变成沉默失效
+        （已恢复的层一直被报降级，准入永久阻塞，排障被引向错误方向）。
+        """
         now = time.time()
+        v_reason = self._degrade_reason.get("vector")
+        if v_reason is None and self.vector is not None and now < self._vector_down_until:
+            v_reason = "cooldown"
+        if v_reason is None and self.vector is None:
+            v_reason = "disabled"
+        r_reason = self._degrade_reason.get("rerank")
+        if r_reason is None and self.reranker is not None and now < self._rerank_down_until:
+            r_reason = "cooldown"
+        if r_reason is None and self.reranker is None:
+            r_reason = "disabled"
+        # `degraded` 只表示「本该可用但此刻不可用」，**不含 disabled**：
+        # disabled 是配置选择（离线跑批、压测刻意关掉），把它算进降级会让
+        # 「degraded=true 就终止跑批」这条准入在离线环境下永久误触发。
+        # 真正要告警的是「配置说该开，但它挂了」——那才是沉默失效。
+        v_bad = v_reason is not None and v_reason != "disabled"
+        r_bad = r_reason is not None and r_reason != "disabled" and r_reason != "too_few_candidates"
         return {
             "vector_enabled": self.vector is not None,
             "vector_active": self.vector is not None and now >= self._vector_down_until,
+            "vector_reason": v_reason,
+            # 历史留痕：只用于排障，**不参与 degraded 判定**
+            "vector_last_error": self._degrade_history.get("vector"),
             "rerank_active": self.reranker is not None and now >= self._rerank_down_until,
+            "rerank_reason": r_reason,
+            "rerank_last_error": self._degrade_history.get("rerank"),
             "vector_backend": (getattr(self.cfg.retrieval, "vector_backend", "") or ""),
             "rerank_backend": (getattr(self.cfg.retrieval, "rerank_backend", "") or ""),
+            # 索引 meta 是「索引与配置是否同源」的唯一证据：换模型未重建索引时靠它发现
+            "index_meta": self._index_meta(),
+            # 只按「此刻」判定：recovered 的层不能继续算降级
+            "degraded": v_bad or r_bad,
         }
+
+    def _index_meta(self) -> dict:
+        """读向量索引里记录的模型与后端；缺失时返回空，不抛异常。"""
+        vp = Path(str(self.cfg.vectors_path).replace(".npy", ".npz"))
+        if not vp.exists():
+            return {"exists": False}
+        try:
+            import numpy as np
+
+            data = np.load(vp, allow_pickle=True)
+            meta = list(data["meta"]) if "meta" in data.files else []
+            return {
+                "exists": True,
+                "model": meta[0] if len(meta) > 0 else "",
+                "backend": meta[1] if len(meta) > 1 else "",
+                "configured_model": (getattr(self.cfg.retrieval, "vector_model", "") or ""),
+                "configured_backend": (getattr(self.cfg.retrieval, "vector_backend", "") or ""),
+            }
+        except Exception as e:  # noqa: BLE001 元信息读不出来不影响检索本身
+            return {"exists": True, "error": type(e).__name__}
 
     def get(self, article_id: str) -> Article | None:
         return self.by_id.get(article_id)
@@ -273,15 +401,45 @@ class Retriever:
         return {a.id for a in self.articles if a.status == "现行有效"}
 
     def _prior(self, art: Article | None, intent: QueryIntent | None, enabled: bool) -> float:
-        """编先验 + 章先验，合计上限 1.35，保证先验压不过证据本身。"""
+        """编先验 + 章先验，只加分、不惩罚。
+
+        **惩罚是纯负收益**：旧实现给非 top_domain 的条文乘 `1.0 - 0.15*conf`，
+        本意是压噪声编，实际会把跨编题的正确条文（离婚分房要物权编、一房二卖要物权编）
+        一起压下去。正确条文本来就该在答案里，先验没有理由让它更差。
+
+        章先验比编先验精确得多：同一编内「租赁合同」与「融资租赁合同」共用大量措辞，
+        只按编加权推不开这两章。倍数由 `retrieval.chapter_prior_boost` 配置。
+
+        章命中判定必须用 `chapter_title()` 归一后全等：「融资租赁合同」包含「租赁合同」，
+        用子串包含会让两章同时命中，等于把先验做成常数。
+
+        **倍数取 1.3，但这不是"最优值"，是"风险受控的默认值"。**
+        30 题分层实测（健康态、精排融合后）：1.0→R@10 0.7596 / MRR 0.7641；
+        1.3→0.8429 / 0.8077；1.7→0.8590 / 0.8141；2.0→0.8590 / 0.8397。
+        即小样本上「越大越好」。但本项目已有一次明确先例：押金单题最优 boost=1.6 时，
+        全局 R@10 反而从 0.4103 掉到 0.3910 —— 单题最优是噪声拟合。
+        所以 1.3 的定位是保守默认，不是实测最优；要改必须先拿到全量 88 题交叉验证数字
+        （脚本 `reports/_tmp/full_sweep2.py`，带 n_degraded 健康门控）。
+        截至 2026-11-07 该全量验证因端点抖动全部 DISCARD，尚未取得可用数据。
+        """
         if art is None or intent is None or not enabled:
             return 1.0
         w = 1.0
-        if intent.domains:
-            conf = intent.confidence
-            w = 1.0 + 0.30 * conf if art.part == intent.top_domain else 1.0 - 0.15 * conf
-        if intent.chapters and chapter_title(art.chapter) in intent.chapters:
-            w = min(1.35, w * 1.12)
+        dom_boost = float(getattr(self.cfg.retrieval, "domain_prior_boost", 1.15) or 1.0)
+        chap_boost = float(getattr(self.cfg.retrieval, "chapter_prior_boost", 1.3) or 1.0)
+        cap = float(getattr(self.cfg.retrieval, "prior_cap", 1.6) or 1.6)
+        if intent.domains and art.part == intent.top_domain:
+            w = 1.0 + (dom_boost - 1.0) * intent.confidence
+        title = chapter_title(art.chapter)
+        if intent.chapters and title in intent.chapters:
+            # 章命中按**强弱**给不同倍数，不能让所有命中章都拿满额：
+            # 词表扩张后一道题常同时命中 2–3 章（T07=保证合同+借款合同，
+            # T03=租赁合同+离婚+遗嘱），若都乘 1.3，先验就退化成常数，
+            # 覆盖率提上去了、召回却纹丝不动，原因正是这里。
+            # 主章拿满额，陪衬章按 strength 比例衰减，且最低保留 1.0（不加也不罚）。
+            strength = intent.chapter_strength(title) if hasattr(intent, "chapter_strength") else 1.0
+            boost = 1.0 + (chap_boost - 1.0) * max(0.0, min(1.0, strength))
+            w = min(cap, w * boost)
         return w
 
     def diagnose(self, query: str, intent: QueryIntent | None = None) -> dict:
