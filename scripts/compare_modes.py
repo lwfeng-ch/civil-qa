@@ -4,8 +4,16 @@
 「为什么自研受控循环，而不是固定流水线 RAG」的唯一数据来源。
 
     python scripts/compare_modes.py                          # 默认 100 题集
-    python scripts/compare_modes.py --limit 20 --mode fake   # 快速自检
+    python scripts/compare_modes.py --stratified 24          # 分层抽样 24 题（每类都覆盖到）
+    python scripts/compare_modes.py --limit 20 --mode fake   # 快速自检（按原顺序截断）
     python scripts/compare_modes.py --set data/eval/case_testset_v1.jsonl
+
+`--limit` 与 `--stratified` 的区别（都踩过坑）
+--------------------------------------------
+题集是按 category 顺序排列的（前 48 题全是 single），`--limit 24` 只会跑 single，
+对照实验里 cross / multi 一层都没覆盖——而「Loop 的收益集中在多步题」正是
+这个实验要验证的结论。分层抽样实现复用 `scripts/run_eval.py` 的同一份代码，
+避免两个脚本用两套配额规则、跑出两批不可比的题。
 
 对照的公平性约束（写在代码里，避免日后被"优化"掉）
 --------------------------------------------------
@@ -85,12 +93,57 @@ def to_markdown(result: dict, n_items: int, date: str) -> str:
         warn,
         f"题集规模：{n_items} 题。两种模式共用同一 Retriever、同一 Verifier、同一提示词版本。",
         "",
+    ]
+
+    # 抽样口径写进报告：对照实验的题必须两种模式完全相同，
+    # 而「24 题到底覆盖了哪几类」直接决定分题型结论能不能引用
+    sampling = result.get("sampling") or {}
+    if sampling:
+        lines += [
+            f"> 抽样口径：{sampling.get('how')}（n={sampling.get('n')}，seed={sampling.get('seed')}），"
+            "两种模式跑的是同一批题。",
+            f"> 覆盖情况：{sampling.get('coverage')}",
+            "",
+        ]
+
+    # 检索口径与逐题健康：对照结论必须能自证「两种模式跑在同一套检索条件下」。
+    # 若某个模式降级而另一个没有，差异就不是编排差异而是环境差异。
+    top_k = loop.get("retrieval_top_k")
+    if top_k:
+        lines += [f"> 检索口径：候选池 `top_k={top_k}`（两种模式相同）。", ""]
+    health_lines: list[str] = []
+    for label, md_name in (("pipeline", "固定流水线"), ("loop", "Agent Loop")):
+        cls = result.get(label, {}).get("summary", {}).get("retrieval_degrade") or {}
+        if not cls:
+            continue
+        n, n_deg = cls.get("n_items", 0), cls.get("n_degraded_items", 0)
+        ratio = cls.get("degraded_ratio", 0.0)
+        health_lines.append(
+            f"> 检索健康（{md_name}）：n_degraded_items = {n_deg} / {n}（ratio = {ratio * 100:.1f}%）"
+            f"→ {cls.get('verdict')}"
+        )
+    if health_lines:
+        lines += health_lines + [""]
+
+    # 任一模式降级就整体不可用于论文结论：对照实验最怕「一边降级一边正常」
+    deg_l = (result.get("loop", {}).get("summary", {}).get("retrieval_degrade") or {})
+    deg_p = (result.get("pipeline", {}).get("summary", {}).get("retrieval_degrade") or {})
+    if deg_l.get("degraded_ids") or deg_p.get("degraded_ids"):
+        lines += [
+            "> ⚠️ **本轮含检索降级题，对照结论不可用于论文结论**",
+            f"> 降级题数：流水线 {len(deg_p.get('degraded_ids') or [])}、Loop {len(deg_l.get('degraded_ids') or [])}。",
+            "> 两种模式必须在同一套检索条件下比较，否则差异会混入环境噪声。",
+            "",
+        ]
+
+    lines += [
         "## 主表",
         "",
         "| 指标 | 固定流水线 | Agent Loop | 相对变化 |",
         "|---|---|---|---|",
         row("完成率 completion_rate", "completion_rate", pct=True),
-        row("综合正确率 overall_ok_rate", "overall_ok_rate", pct=True),
+        row("　└ 且≥1条gold gold_hit_rate", "gold_hit_rate", pct=True),
+        row("　└ 且gold全覆盖 gold_cover_rate", "gold_cover_rate", pct=True),
         row("引用精确率 citation_precision", "citation_precision"),
         row("引用召回率 citation_recall", "citation_recall"),
         row("要点覆盖率 key_point_rate", "key_point_rate"),
@@ -156,22 +209,62 @@ def to_markdown(result: dict, n_items: int, date: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="双模式对照实验")
     ap.add_argument("--set", default="data/eval/case_testset_v1.jsonl")
-    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--limit", type=int, default=0, help="按原顺序截断（会丢掉后面的题型，仅用于快速自检）")
+    ap.add_argument(
+        "--stratified",
+        type=int,
+        default=0,
+        help="分层抽样 N 题（每类按比例配额、至少 2 题，与 run_eval.py 共用同一份实现）",
+    )
+    ap.add_argument("--seed", type=int, default=42, help="分层抽样随机种子")
     ap.add_argument("--ids", default="")
     ap.add_argument("--mode", default="normal", help="normal=真实模型；fake=离线自检（等价于脚本模型）")
     ap.add_argument("--out", default="")
     ap.add_argument("--date", default="")
+    ap.add_argument(
+        "--report",
+        choices=["", "md"],
+        default="md",
+        help="与 run_eval.py 对齐：md=同时产出可贴进论文的表格；空=只写 json",
+    )
     args = ap.parse_args(argv)
 
     from app.config import load_config
     from app.eval import load_questions, run_eval
+    # 分层抽样必须与 run_eval.py 共用同一份实现：两套配额规则会让两次实验的题不可比
+    from scripts.run_eval import (
+        DEGRADED_RATIO_LIMIT,
+        _add_quality_tiers,
+        _classify_degrade,
+        _retrieval_probe,
+        _safe_health,
+        format_coverage,
+        make_health_capturing_factory,
+        print_token_budget,
+        stratify_indices,
+    )
 
     items = load_questions(args.set)
     if args.ids:
         want = {x.strip() for x in args.ids.split(",") if x.strip()}
         items = [it for it in items if it.get("id") in want]
+    if args.limit and args.stratified:
+        print("[x] --limit 与 --stratified 语义不同，不能同时使用：请只保留 --stratified")
+        return 2
+    sampling: dict = {}
     if args.limit:
         items = items[: args.limit]
+    elif args.stratified:
+        picked = stratify_indices(items, args.stratified, seed=args.seed)
+        sampling = {
+            "how": "stratified",
+            "n": len(picked),
+            "seed": args.seed,
+            "coverage": format_coverage(items, picked),
+            "ids": [items[i].get("id", "") for i in picked],
+        }
+        print(f"[i] 分层抽样 n={args.stratified} seed={args.seed}：{sampling['coverage']}", flush=True)
+        items = [items[i] for i in picked]
     if not items:
         print(f"[x] 评测集为空：{args.set}")
         return 2
@@ -193,22 +286,71 @@ def main(argv: list[str] | None = None) -> int:
         )
     # 关键：两种模式各跑一遍同一份 items，且都从同一个 cfg 出发
     result: dict = {}
+    # 抽样口径随结果落盘：报告必须能自证「这 24 题是怎么来的」
+    if sampling:
+        result["sampling"] = sampling
     # 自检产物要在报告里自带警告，避免被误当作实验结论
     if args.mode == "fake":
         result["_selftest"] = True
+    # 跑批前打印 token 预算：两种模式各跑一遍，成本要按「两遍」合计
+    print_token_budget(cfg, len(items) * len(MODES), mode=args.mode)
+
+    # 降级探测：对照实验对降级尤其敏感——两种模式必须跑在同一套检索条件下，
+    # 否则测出来的差异会混入「一个模式恰好遇上网络抖动」这种无关变量。
+    # 用逐题统计（不用起止快照）：health 的 vector_reason 有粘滞 bug，
+    # 起止两次探测既可能漏检中途抖动、也可能被历史残留永久阻塞。
+    print(
+        "[i] 对照实验起始健康：degraded=%s vector_active=%s rerank_active=%s"
+        % (
+            _retrieval_probe(cfg).get("degraded"),
+            _retrieval_probe(cfg).get("vector_active"),
+            _retrieval_probe(cfg).get("rerank_active"),
+        )
+    )
+
     for label in MODES:
         print(f"\n=== 运行模式：{label}（{len(items)} 题）===", flush=True)
         t0 = time.time()
+        # 逐题采集 health：Engine 每题新建，所以快照不会带上历史残留
+        factory, engines = make_health_capturing_factory(cfg)
+        per_item_health: list[dict] = []
+
+        def _capture(row: dict, _engines=engines, _acc=per_item_health) -> None:
+            _acc.append({"id": row.get("id"), "retrieval_health": _safe_health(_engines[-1])})
+
         res = run_eval(
             cfg,
             mode=label,
             items=items,
             trace_dir="logs/compare",
             stop_on_error=False,
+            on_row=_capture,
+            engine_factory=factory,
         )
+        degrade = _classify_degrade(per_item_health)
+        res["summary"]["retrieval_degrade"] = degrade
+        res["summary"]["retrieval_top_k"] = int(getattr(getattr(cfg, "retrieval", None), "top_k", 0) or 0)
+        # 三层质量判据：对照实验同样必须区分「流程完成」与「答靠依据」，
+        # 否则会出现「Loop 完成率更高但 gold 覆盖更低」被误读成 Loop 更优。
+        _add_quality_tiers(res["summary"], res["rows"])
         res["summary"]["wall_clock_s"] = round(time.time() - t0, 1)
         result[label] = res
         s = res["summary"]
+        print(
+            f"  n_degraded_items={degrade['n_degraded_items']}/{degrade['n_items']}"
+            f"（{degrade['degraded_ratio'] * 100:.1f}%）→ {degrade['verdict']}"
+        )
+        if degrade["verdict"] == "blocked" and not args.allow_degraded:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            result["_aborted"] = "retrieval_degrade_blocked"
+            out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(
+                f"\n[x] {label} 模式降级题占比 {degrade['degraded_ratio'] * 100:.1f}% > "
+                f"{DEGRADED_RATIO_LIMIT * 100:.0f}%，对照结果不可用。\n"
+                f"    两种模式的差异会被降级污染，已终止（结果留证于 {out}）。\n"
+                f"    排查网络/端点后重跑，或加 --allow-degraded 强行继续。"
+            )
+            return 4
         print(
             f"  completion={_fmt(s.get('completion_rate'))} "
             f"ok={_fmt(s.get('overall_ok_rate'))} "
@@ -220,10 +362,12 @@ def main(argv: list[str] | None = None) -> int:
 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    md = out.with_suffix(".md")
-    md.write_text(to_markdown(result, len(items), date), encoding="utf-8")
     print(f"\n[i] 明细：{out}")
-    print(f"[i] 报告：{md}")
+    if args.report == "md":
+        # 报告路径由 out 推导（与 run_eval.py 一致），避免多一处需要手工同步的参数
+        md = out.with_suffix(".md")
+        md.write_text(to_markdown(result, len(items), date), encoding="utf-8")
+        print(f"[i] 报告：{md}")
     return 0
 
 

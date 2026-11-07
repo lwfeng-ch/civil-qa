@@ -1,0 +1,54 @@
+{
+  "approved_by": "刘伟峰",
+  "approved_at": "2026-11-07",
+  "kind": "quality",
+  "set": "case_testset_v1.jsonl",
+  "n": 100,
+  "prompt_version": "v5",
+  "gen_model": "nvidia/nemotron-3.5-bolt-e4b",
+  "source": "reports/eval-v5-full-2026-11-07.json",
+  "completion_rate": 0.84,
+  "gold_cover_rate": 0.2,
+  "overall_ok_rate": 0.8571,
+  "refusal_accuracy": 1.0,
+  "over_cite_excess_rate": 0.22,
+  "avg_tokens": 10524,
+  "n_refusal_needs_review": 9,
+  "gold_hit_rate": 0.67,
+  "citation_precision": 0.3701,
+  "citation_recall": 0.5606,
+  "key_point_rate": 0.25,
+  "key_point_rate_in_passed": 0.2976,
+  "thresholds": {
+    "completion_rate": {
+      "min": 0.75,
+      "note": "不要求 0.99；完成率衡量流程完成，不等于答对"
+    },
+    "gold_cover_rate": {
+      "min": 0.18,
+      "note": "当前实测 0.20；门禁守「不许变差」，改进目标 0.21+ 见论文而非门禁"
+    },
+    "overall_ok_rate": {
+      "min": 0.7,
+      "note": "三态口径（待人工核题不计入分母）"
+    },
+    "refusal_accuracy": {
+      "min": 0.9,
+      "note": "分母排除待人工核题"
+    },
+    "over_cite_excess_rate": {
+      "max": 0.3,
+      "note": "citations > gold条数+1 且未引全；不用 over_cite_rate(>3)"
+    },
+    "avg_tokens": {
+      "max": 11500,
+      "note": "全量实测 10524，留 9% 余量；10000 太紧会误报"
+    }
+  },
+  "record_only": {
+    "n_refusal_needs_review": "只记录不设门禁：它随模型「该拒答时倾向作答」的行为波动，设门禁会误报",
+    "key_point_rate": "只记录不设门禁：bigram 共现对述评式要点有已知低估",
+    "citation_precision": "只记录不设门禁：与 gold 条数强相关，单看会误判"
+  },
+  "note": "质量基线：真实模型全量 100 题（CIVIL_QA_PROMPT=v5）。本基线绑定 PROMPT v5 与 nemotron-3.5-bolt-e4b，换提示词或模型需重新基线化。门禁阈值：completion≥0.75, gold_cover≥0.18, overall_ok≥0.70, refusal_acc≥0.90, over_cite_excess≤0.30, avg_tokens≤11500。n_refusal_needs_review 只记录不设门禁。refuse 12 题中 9 题待人工核（该拒却作答），refusal_accuracy=1.0 的分母仅 3 题，不可误读为「拒答全对」。gold_cover 0.20 为全量真实值，24 题样本的 0.250 偏乐观、不可引用。"
+}
