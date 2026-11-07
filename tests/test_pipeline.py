@@ -21,6 +21,15 @@ from app.retrieval.hybrid import Retriever
 @pytest.fixture(scope="module")
 def cfg():
     c = load_config()
+    # 索引是 gitignore 的：干净克隆里没有 data/index/articles.jsonl，
+    # `Retriever(cfg)` 会直接抛 FileNotFoundError，让本模块 6 个用例全部 ERROR。
+    #
+    # 这不是「测试失败」，是「环境缺前置」——同一个仓库里 test_engine.py /
+    # test_degrade.py / test_retrieval.py / test_multiturn_eval.py 都在各自的
+    # cfg fixture 里做了同样的事（pytest.skip 而不是让 Retriever 崩）。
+    # 本文件此前漏了这道守卫，于是 `git clone → pytest` 这条验收线在干净克隆里是红的。
+    if not c.index_path.exists() or not c.bm25_path.exists():
+        pytest.skip("索引未构建，请先执行 python -m app.cli ingest")
     c.retrieval.vector_enabled = False
     c.retrieval.rerank_enabled = False
     c.loop.max_turns = 4

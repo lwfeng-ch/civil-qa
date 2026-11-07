@@ -50,5 +50,7 @@
     "key_point_rate": "只记录不设门禁：bigram 共现对述评式要点有已知低估",
     "citation_precision": "只记录不设门禁：与 gold 条数强相关，单看会误判"
   },
-  "note": "质量基线：真实模型全量 100 题（CIVIL_QA_PROMPT=v5）。本基线绑定 PROMPT v5 与 nemotron-3.5-bolt-e4b，换提示词或模型需重新基线化。门禁阈值：completion≥0.75, gold_cover≥0.18, overall_ok≥0.70, refusal_acc≥0.90, over_cite_excess≤0.30, avg_tokens≤11500。n_refusal_needs_review 只记录不设门禁。refuse 12 题中 9 题待人工核（该拒却作答），refusal_accuracy=1.0 的分母仅 3 题，不可误读为「拒答全对」。gold_cover 0.20 为全量真实值，24 题样本的 0.250 偏乐观、不可引用。"
+  "note": "质量基线：真实模型全量 100 题（CIVIL_QA_PROMPT=v5）。本基线绑定 PROMPT v5（指纹 6337726c / 3947 字符） 与 nemotron-3.5-bolt-e4b，换提示词或模型需重新基线化。门禁阈值：completion≥0.75, gold_cover≥0.18, overall_ok≥0.70, refusal_acc≥0.90, over_cite_excess≤0.30, avg_tokens≤11500。n_refusal_needs_review 只记录不设门禁。refuse 12 题中 9 题待人工核（该拒却作答），refusal_accuracy=1.0 的分母仅 3 题，不可误读为「拒答全对」。gold_cover 0.20 为全量真实值，24 题样本的 0.250 偏乐观、不可引用。",
+  "prompt_fingerprint": "6337726c",
+  "prompt_chars": 3947
 }
