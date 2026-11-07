@@ -73,3 +73,10 @@ def test_review_rejected_status(anon_client, admin_client):
     anon_client.post("/api/chat/feedback", json={"session_id": sid, "message_id": mid, "rating": -1})
     fid = admin_client.get("/api/feedback?status=open").json()["items"][0]["id"]
     assert admin_client.patch(f"/api/feedback/{fid}", json={"status": "bogus"}).status_code == 400
+
+# 本模块整体依赖真实语料索引：干净克隆里 `data/index/*` 被 gitignore，
+# 缺索引会让 Retriever 抛 FileNotFoundError，那不是「契约被破坏」而是「环境缺前置」。
+# 故整模块声明 index_ready：无索引时 skip，有索引时照常全跑。
+# 注意：这条不能用于掩盖契约违规——契约违规必须红。
+import pytest
+pytestmark = pytest.mark.usefixtures("index_ready")

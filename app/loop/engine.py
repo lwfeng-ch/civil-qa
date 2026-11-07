@@ -307,15 +307,53 @@ class Engine:
                 valid=decision.valid,
                 error=decision.error,
                 args={k: v for k, v in decision.args.items() if not k.startswith("_")},
+                # 非法决策必须留下**原始输出开头**：只记 error 时，
+                # 「连续 3 次报同一 column 值」这类确定性行为无法定位，只能猜。
+                # 限 300 字符，避免把长答案灌进轨迹。
+                raw_head=((decision.raw or "")[:300] if not decision.valid else ""),
             )
 
-            # 协议层纠偏：非法输出不炸链路，反馈后继续
+            # 协议层纠偏：非法输出不炸链路，反馈后继续。
+            #
+            # 但连续非法必须收口（2026-11-07 全量实测 178 次解析失败）：
+            # 同一 session 连续 3 次报**完全相同的 column 值**，说明模型对协议纠偏
+            # 无响应（与「零引用重试」同源，byte-identical output）。继续喂反馈只是烧 token，
+            # 而且会让归因落在 `idle_loop`（编排层）而不是 `protocol_failure`（协议层）。
+            #
+            # 阈值取 2：给一次改口机会（正常模型一次纠偏就能写出合法 JSON，
+            # `test_protocol_error_recovers` 钉住的正是这条路），第二次仍非法即判定无望。
             if not decision.valid:
                 state.actions += 1
+                state.invalid_decisions += 1
+                tracer.event(
+                    "decision_invalid",
+                    turn=state.turn,
+                    n=state.invalid_decisions,
+                    error=(decision.error or "")[:160],
+                    raw_head=(decision.raw or "")[:300],
+                )
+                if state.invalid_decisions >= 2:
+                    tracer.event(
+                        "gate_triggered",
+                        gate="protocol_failure",
+                        reason=f"连续 {state.invalid_decisions} 次输出非法 JSON",
+                        turn=state.turn,
+                    )
+                    return self._degrade(
+                        "protocol_failure",
+                        f"连续 {state.invalid_decisions} 次输出非法 JSON，协议层无法继续",
+                        pool,
+                        state,
+                        tracer,
+                        t0,
+                    )
                 messages.append(assistant_message(decision) if decision.raw else {"role": "assistant", "content": "(空)"})
                 messages.append({"role": "user", "content": protocol_error_message(decision.error)})
                 _idle()
                 continue
+
+            # 合法决策即清零：这个计数器只表达「连续」非法，不是累计配额
+            state.invalid_decisions = 0
 
             # 首轮强制交检索计划（寒暄类除外）
             if state.turn == 1 and not smalltalk and decision.tool != "submit_plan":

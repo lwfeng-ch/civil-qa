@@ -59,6 +59,16 @@ class LoopState:
     # 若在第 2 次就能识别，可直接省下约 3 万 token（全量同类形态约 19 万 token）。
     repeated_answers: int = 0
     last_answer: str = ""
+    # 连续「非法 JSON 决策」次数。
+    #
+    # 为什么单独计：2026-11-07 全量实测 178 次决策解析失败（Expecting ',' delimiter 143 次、
+    # Extra data 35 次），且同一 session 连续 3 次报**完全相同的 column 值**——
+    # 说明这是确定性行为而非随机抖动：模型对特定输入上下文稳定输出畸形 JSON。
+    #
+    # 这些题的 `search=0` 曾被误读成「模型不检索」，实际是「模型没产出任何有效决策」，
+    # 于是被 `idle_loop` 判死——归因错层（编排层背了协议层的锅）。
+    # 本字段让归因落回协议层：连续 2 次非法即 `protocol_failure` 降级。
+    invalid_decisions: int = 0
 
     def elapsed(self, now: float) -> float:
         return now - self.start_ts
