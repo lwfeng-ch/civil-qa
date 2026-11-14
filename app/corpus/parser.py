@@ -27,6 +27,10 @@ class Article:
     subpart: str = ""
     chapter: str = ""
     section: str = ""
+    # 按法检索的稳定 key（法名简称，不含书名号）。与 law_abbr 同值但语义独立：
+    # law_abbr 是展示/引用用的简称，statute 是落库后 SQL 过滤与建索引的 key，
+    # 改展示写法时不必动索引。法名是**软维度**，不得升级为检索层硬过滤。
+    statute: str = ""
     effective_date: str = ""
     status: str = "现行有效"
     source_file: str = ""
@@ -97,6 +101,7 @@ def parse_file(path: str | Path, law: str, law_abbr: str, effective_date: str = 
                 subpart=cur_ctx.get("subpart", ""),
                 chapter=cur_ctx.get("chapter", ""),
                 section=cur_ctx.get("section", ""),
+                statute=law_abbr,
                 effective_date=effective_date,
                 source_file=p.name,
             )
@@ -221,3 +226,96 @@ def load_jsonl(path: str | Path) -> list[Article]:
             if line:
                 out.append(Article.from_dict(json.loads(line)))
     return out
+
+
+# ---------------- 多法语料（扩语料 2026-11-14） ----------------
+#
+# 民法典之外的单行法登记表。放在代码而不是 config.yaml 的理由：
+# `app/config.py::_apply` 对未知键直接抛 ConfigError（这是有意的，见
+# tests/test_config_validation.py），新增 `corpus.laws:` 必须同时改 config.py；
+# 本线写域不含 config.py，故先用模块级登记表，ingest 侧只需改一行调用。
+
+
+@dataclass
+class LawSource:
+    """一部单行法的语料来源（仓库内 Markdown，不依赖运行时联网）。"""
+
+    dir: str
+    law: str
+    law_abbr: str
+    effective_date: str = ""
+    expected_total: int = 0
+    note: str = ""
+
+
+# 每部法都以官方发布文本为准，逐部做过条号连续性自检；来源与核对过程见
+# reports/扩语料-2026-11-14.md。**不得用编造条文充数**——这是本线唯一的致命错误。
+STATUTE_SOURCES: tuple[LawSource, ...] = (
+    LawSource("data/raw/单行法/劳动合同法", "中华人民共和国劳动合同法", "劳动合同法",
+              "2008-01-01", 98, "T77 类劳动争议的规范依据"),
+    LawSource("data/raw/单行法/消费者权益保护法", "中华人民共和国消费者权益保护法", "消费者权益保护法",
+              "2014-03-15", 63, "惩罚性赔偿、格式条款（与民法典 1207/496 分工）"),
+    LawSource("data/raw/单行法/道路交通安全法", "中华人民共和国道路交通安全法", "道路交通安全法",
+              "2021-04-29", 124, "交通事故责任与民法典 1208 的衔接"),
+    LawSource("data/raw/单行法/民事诉讼法", "中华人民共和国民事诉讼法", "民事诉讼法",
+              "2024-01-01", 306, "执行程序（T83 类）"),
+    LawSource("data/raw/单行法/公司法", "中华人民共和国公司法", "公司法",
+              "2024-07-01", 266, "公司治理与股权（T79 类）"),
+    LawSource("data/raw/单行法/个人信息保护法", "中华人民共和国个人信息保护法", "个人信息保护法",
+              "2021-11-01", 74, "行政罚款与过错推定（T88 类）"),
+)
+
+
+def parse_sources(sources: Iterable[LawSource], root: str | Path = ".") -> list[Article]:
+    """按登记表解析多部法（不排序：调用方按法分组后再排序）。"""
+    out: list[Article] = []
+    for src in sources:
+        out.extend(parse_dir(Path(root) / src.dir, src.law, src.law_abbr, src.effective_date))
+    return out
+
+
+def parse_corpus(
+    corpus_cfg,
+    root: str | Path = ".",
+    extra: Iterable[LawSource] | None = None,
+) -> tuple[list[Article], dict[str, ParseStats]]:
+    """解析「民法典 + 单行法」，并逐部做条号连续性自检。
+
+    硬约束：**任何一部法条号不连续/重复就直接抛错**，不入库。扩语料的唯一致命错误
+    是编造条文，而缺条与重号是它最直接的形态；在入库前拦下，比事后人工核对
+    1400 条可靠得多。
+
+    `corpus_cfg` 只用到 raw_dir / law_name / law_abbr / effective_date / expected_total
+    五个属性（鸭子类型），因此不必 import app.config，也不会形成循环依赖。
+    """
+    root = Path(root)
+    expected = getattr(corpus_cfg, "expected_total", 0) or None
+    base = parse_dir(
+        root / corpus_cfg.raw_dir,
+        corpus_cfg.law_name,
+        corpus_cfg.law_abbr,
+        corpus_cfg.effective_date,
+    )
+    stats: dict[str, ParseStats] = {corpus_cfg.law_abbr: validate(base, expected)}
+    articles = list(base)
+    for src in (STATUTE_SOURCES if extra is None else extra):
+        got = parse_dir(root / src.dir, src.law, src.law_abbr, src.effective_date)
+        st = validate(got, src.expected_total or None)
+        stats[src.law_abbr] = st
+        if not st.ok():
+            raise ValueError(
+                f"{src.law_abbr} 条号不连续，拒绝入库："
+                f"缺号 {st.missing[:5]} 重复 {sorted(set(st.duplicated))[:5]}"
+            )
+        articles.extend(got)
+    return articles, stats
+
+
+def group_by_law(articles: Iterable[Article]) -> dict[str, list[Article]]:
+    """按法分组（key 用 statute，缺失时回落到 law_abbr）。"""
+    groups: dict[str, list[Article]] = {}
+    for art in articles:
+        groups.setdefault(art.statute or art.law_abbr, []).append(art)
+    for items in groups.values():
+        items.sort(key=lambda a: a.article_no)
+    return groups

@@ -5,6 +5,21 @@ corpus:
   law_abbr: 民法典
   effective_date: '2021-01-01'
   expected_total: 1260
+  # 扩语料（2026-11-14）：民法典之外的单行法语料在 data/raw/单行法/<简称>/<简称>.md，
+  # 登记表见 app/corpus/parser.py::STATUTE_SOURCES（6 部必做 + 4 部加做，共 1428 条，
+  # 逐部做过「条号连续无缺号」自检）。
+  #
+  # 为什么不在这里加 `corpus.laws:`：config.py 的 _apply 对未知键直接抛 ConfigError
+  # （有意为之，见 tests/test_config_validation.py），新增键必须同时改 app/config.py，
+  # 而该文件不在本线写域内，留给 Lead 与 ingest 接线一并处理。
+  #
+  # 硬约束：验证一律用临时 index_dir（tests/test_multilaw.py 用 tmp_path，
+  # 手工验证用临时目录），**绝不在共享 data/index 上跑 ingest**——
+  # 其他队友正拿这份索引跑对照实验。
+  #
+  # 接线方式（Lead 只需改 cli.cmd_ingest 一处）：
+  #   from .corpus.parser import parse_corpus
+  #   articles, per_law = parse_corpus(cfg.corpus, ROOT)
 retrieval:
   top_k: 10
   rrf_k: 60

@@ -7,13 +7,22 @@ def test_health(anon_client):
 def test_stats(admin_client):
     r = admin_client.get("/api/stats")
     assert r.status_code == 200
-    assert r.json()["total"] == 1260
+    total = r.json()["total"]
+    # 不写死 1260：语料已扩为「民法典 + 6 部单行法」（2191 条），写死具体数字会在
+    # 每次扩语料时变红，且掩盖断言真正想守的东西。这里只守两件：
+    #   1) 民法典 1260 条仍在（下限，防 ingest 漏掉主法）；
+    #   2) 与 /api/articles 的分页 total 同源——见 test_articles_pagination。
+    assert total >= 1260
 
 
 def test_articles_pagination(admin_client):
+    stats_total = admin_client.get("/api/stats").json()["total"]
     r = admin_client.get("/api/articles?page=1&size=5")
     body = r.json()
-    assert body["total"] == 1260
+    # 同源核对：分页的 total 与 /api/stats 必须指向同一份语料。
+    # 这比断言某个具体条数更强——扩语料、换索引重建都不会误红，但「两个端点
+    # 读的不是同一份库」一定红。
+    assert body["total"] == stats_total
     assert len(body["items"]) == 5
 
 

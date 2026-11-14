@@ -16,7 +16,7 @@ from pathlib import Path
 from .config import ConfigError, load_config
 from .corpus.db import build_db
 from .corpus.db import stats as db_stats
-from .corpus.parser import parse_dir, save_jsonl, validate
+from .corpus.parser import parse_corpus, save_jsonl, validate
 from .eval import run_eval
 from .loop.driver import FakeDriver
 from .loop.engine import Engine, RunResult
@@ -39,13 +39,15 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     steps = 4 if cfg.retrieval.vector_enabled else 3
     print(f"[1/{steps}] 解析语料目录 {cfg.corpus.raw_dir}")
-    articles = parse_dir(
-        ROOT / cfg.corpus.raw_dir,
-        law=cfg.corpus.law_name,
-        law_abbr=cfg.corpus.law_abbr,
-        effective_date=cfg.corpus.effective_date,
-    )
-    stats = validate(articles, cfg.corpus.expected_total)
+    # 多法入库：民法典 + `parser.STATUTE_SOURCES` 登记的单行法。
+    # 单行法的条号连续性由 `parse_corpus` 自己校验（缺号/重号直接抛错拒绝入库），
+    # 民法典这一份仍走原来的 stats 路径，保证下文打印与中止逻辑不变。
+    articles, per_law = parse_corpus(cfg.corpus, ROOT)
+    for _law_abbr, _st in per_law.items():
+        if _law_abbr != cfg.corpus.law_abbr:
+            print(f"      - {_law_abbr}: {_st.total} 条（首条 {_st.first_no} / 末条 {_st.last_no}）")
+    print(f"      = 合计 {len(articles)} 条 / {len(per_law)} 部法")
+    stats = per_law.get(cfg.corpus.law_abbr) or validate(articles, cfg.corpus.expected_total)
     print(f"      条数 {stats.total} / 唯一 {stats.unique} / 首条 {stats.first_no} / 末条 {stats.last_no}")
     for name, n in stats.by_file.items():
         print(f"      - {name}: {n} 条")

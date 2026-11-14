@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS articles (
     id             TEXT PRIMARY KEY,
     law            TEXT NOT NULL,
     law_abbr       TEXT NOT NULL,
+    statute        TEXT NOT NULL DEFAULT '',
     article_no     INTEGER NOT NULL,
     article_no_cn  TEXT NOT NULL,
     part           TEXT,
@@ -34,6 +35,11 @@ CREATE TABLE IF NOT EXISTS articles (
     source_file    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_articles_no ON articles(article_no);
+-- 按法检索（扩语料 2026-11-14）：多法语料里 article_no 会跨法重复，
+-- 单靠 idx_articles_no 无法回答「《劳动合同法》第30条」这类查询。
+-- 注意法名只是**软维度**：这里提供的是查询能力，检索层不得把它当硬过滤。
+CREATE INDEX IF NOT EXISTS idx_articles_law ON articles(law_abbr, article_no);
+CREATE INDEX IF NOT EXISTS idx_articles_statute ON articles(statute, article_no);
 CREATE INDEX IF NOT EXISTS idx_articles_part ON articles(part, chapter);
 CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status);
 
@@ -68,7 +74,7 @@ def build_db(articles: Iterable[Article], path: str | Path, meta: dict | None = 
         conn.executescript(SCHEMA)
         rows = [
             (
-                a.id, a.law, a.law_abbr, a.article_no, a.article_no_cn,
+                a.id, a.law, a.law_abbr, a.statute or a.law_abbr, a.article_no, a.article_no_cn,
                 a.part, a.subpart, a.chapter, a.section, a.text, len(a.text),
                 a.effective_date, a.status, a.source_file,
             )
@@ -76,9 +82,9 @@ def build_db(articles: Iterable[Article], path: str | Path, meta: dict | None = 
         ]
         conn.executemany(
             """INSERT INTO articles
-               (id, law, law_abbr, article_no, article_no_cn, part, subpart, chapter,
+               (id, law, law_abbr, statute, article_no, article_no_cn, part, subpart, chapter,
                 section, text, char_len, effective_date, status, source_file)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             rows,
         )
         conn.execute("INSERT INTO articles_fts(articles_fts) VALUES('rebuild')")
@@ -160,5 +166,55 @@ def descendants(path: str | Path, part: str) -> list[str]:
             r["id"]
             for r in conn.execute("SELECT id FROM articles WHERE part = ? ORDER BY article_no", (part,))
         ]
+    finally:
+        conn.close()
+
+
+def law_stats(path: str | Path) -> dict[str, dict]:
+    """按法统计：条数、首末条号、缺号。多法语料入库后的第一道自检。
+
+    为什么单独给一个函数：`stats()` 的 by_part 是民法典语料的概念，
+    多法之后「编」不再唯一标识一部法（单行法多数没有「编」），
+    要么按 law_abbr 分组看条数，要么根本看不出哪部法缺条。
+    """
+    conn = connect(path)
+    try:
+        rows = conn.execute(
+            """SELECT law_abbr, COUNT(*) AS c, MIN(article_no) AS lo, MAX(article_no) AS hi
+               FROM articles GROUP BY law_abbr ORDER BY MIN(rowid)"""
+        ).fetchall()
+        out: dict[str, dict] = {}
+        for r in rows:
+            nos = {
+                x["article_no"]
+                for x in conn.execute(
+                    "SELECT article_no FROM articles WHERE law_abbr = ?", (r["law_abbr"],)
+                )
+            }
+            out[r["law_abbr"]] = {
+                "total": r["c"],
+                "first_no": r["lo"],
+                "last_no": r["hi"],
+                "missing": [i for i in range(1, (r["hi"] or 0) + 1) if i not in nos],
+            }
+        return out
+    finally:
+        conn.close()
+
+
+def by_law(path: str | Path, law_abbr: str) -> list[dict]:
+    """按法检索：某部法律的条文（按条号排序）。
+
+    法名是**软维度**：给人按法浏览、给评测按法取样用，不参与检索层硬过滤——
+    跨法问题一旦把法名当硬过滤，召回归零（与 hybrid 的硬过滤/软先验分级一致）。
+    """
+    conn = connect(path)
+    try:
+        rows = conn.execute(
+            """SELECT id, law, law_abbr, statute, article_no, article_no_cn, chapter, section, text
+               FROM articles WHERE law_abbr = ? OR statute = ? ORDER BY article_no""",
+            (law_abbr, law_abbr),
+        ).fetchall()
+        return [dict(r) for r in rows]
     finally:
         conn.close()
