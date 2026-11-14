@@ -27,6 +27,7 @@ from ..config import Config
 from ..corpus.parser import Article, load_jsonl
 from ..observe import span as obs_span
 from .bm25 import BM25Index, article_numbers_in_query
+from .expand import RelationIndex, expand_once, settings_from_cfg
 from .understanding import QueryIntent
 
 log = logging.getLogger(__name__)
@@ -63,7 +64,28 @@ class Retriever:
         self._degrade_history: dict[str, str] = {}
         self.articles = list(articles) if articles else load_jsonl(cfg.index_path)
         self.by_id = {a.id: a for a in self.articles}
-        self.by_no = {a.article_no: a for a in self.articles}
+        # **条号不能单独作主键。** 扩语料后是「民法典 + 单行法」多法并存，577 这类条号跨法重号；
+        # `{a.article_no: a}` 在 parse 顺序（民法典在前、单行法在后）下留下的是**单行法**那条，后果三级：
+        #   1. 显式条号通道（用户问「第577条」）取到别法同号条文；
+        #   2. 检索扩展按条号回查串法；
+        #   3. 最重的一级在校验层：`verify/anchor.py::check_ref` 先按条号取条文、再比 law_abbr，
+        #      真实存在的条文会被判成 not_in_law / law_mismatch —— **误杀正确引用**。
+        # 故主键是 `(法简称, 条号)`；`by_no` 保留为**主法（民法典）兼容视图**，
+        # 既有调用点不必全改，纯民法典场景行为逐位不变。
+        self.law_abbr = (
+            str(getattr(getattr(cfg, "corpus", cfg), "law_abbr", "民法典") or "民法典")
+            .strip()
+            .strip("《》")
+        )
+        self.by_law_no: dict[tuple[str, int], Article] = {}
+        self.by_no: dict[int, Article] = {}
+        self._by_no_any: dict[int, list[Article]] = {}
+        for a in self.articles:
+            abbr = (a.law_abbr or "").strip().strip("《》")
+            self.by_law_no[(abbr, a.article_no)] = a
+            self._by_no_any.setdefault(a.article_no, []).append(a)
+            if abbr == self.law_abbr:
+                self.by_no[a.article_no] = a
         self.bm25 = BM25Index(cfg.retrieval.bm25_k1, cfg.retrieval.bm25_b)
         if cfg.bm25_path.exists():
             self.bm25 = BM25Index.load(cfg.bm25_path)
@@ -86,6 +108,11 @@ class Retriever:
         self._rerank_down_until = 0.0
         self._vector_down_until = 0.0
         self.cooldown_s = float(getattr(cfg.retrieval, "degrade_cooldown_s", 60.0) or 60.0)
+        # 二跳关联扩展：开关默认关（RetrievalConfig 无该字段时安全回退为 off）。
+        # 关闭时**连关系索引都不构建**，`_search` 与改动前逐位等价——可逆性由
+        # tests/test_retrieval_expand.py::test_switch_off_never_builds_relations 钉住。
+        self._expand = settings_from_cfg(cfg)
+        self._relations = RelationIndex(self.articles) if self._expand.enabled else None
         # 构造期没有兜底原因时视为可降级层「已就绪」：具体降级由 _init_vector 写入，
         # 熔断由冷却窗写入，这里不预设，避免把「正常」写成「降级」。
 
@@ -230,7 +257,7 @@ class Retriever:
         # 显式条号通道：用户/模型点名「第X条」，该条必须进候选并置顶
         explicit: list[SearchHit] = []
         for no in sorted(set(article_numbers_in_query(query)) | set(intent.explicit_articles if intent else [])):
-            art = self.by_no.get(no)
+            art = self.article_by_no(no)
             if art is not None:
                 explicit.append(
                     SearchHit(art, self.cfg.retrieval.article_boost, "article_no", {"explicit": no})
@@ -270,6 +297,9 @@ class Retriever:
             if len(hits) >= pool:
                 break
 
+        # ---- 二跳关联扩展：只往池尾追加，绝不动一跳的排序（开关关时 extra 恒为 0） ----
+        extra = self._inject_expansion(hits, pool) if self._relations is not None else 0
+
         # 是否进入精排**不能由 top_k 决定**：`len(hits) > top_k` 会让同一个 query
         # 在 top_k=10 时走精排、在 top_k=30 时跳过，前缀因此分裂（实测 30/30 题不一致）。
         # 进入条件只用承载候选通道的 pool：候选池本身够不够多是唯一真实的边界。
@@ -278,7 +308,7 @@ class Retriever:
             # 送精排的候选数恒为 pool（不随 top_k 变化），保证归一化基准稳定。
             # 返回条数也恒为 len(cand)：精排必须交回**整个候选集**的全序，
             # 若按 top_k 截断，top_k=10 与 30 拿到的尾段不同，前缀又会被截断差异带偏。
-            cand = hits[: max(pool, top_k + len(explicit))]
+            cand = hits[: max(pool, top_k + len(explicit)) + extra]
             want = len(cand)
             try:
                 reranked = self.reranker.rerank(query, cand, want)
@@ -291,7 +321,9 @@ class Retriever:
                     # 精排未返回的候选（低 spread 跳过 / 服务端只回部分）按原 RRF 序补齐。
                     # 补齐上限用 pool 而不是 top_k，保证候选集大小与 top_k 无关。
                     seen = {h.article.id for h in merged}
-                    merged += [h for h in cand if h.article.id not in seen][: max(0, pool - len(merged))]
+                    merged += [h for h in cand if h.article.id not in seen][
+                        : max(0, pool + extra - len(merged))
+                    ]
                     hits = merged
                 else:
                     # 精排跳过时 rerank() 原样返回候选（顺序仍是 RRF），候选集不会因此缩小
@@ -317,6 +349,51 @@ class Retriever:
             elif len(hits) <= top_k:
                 self._degrade_reason["rerank"] = "too_few_candidates"
         return hits[:top_k]
+
+    # ---------------- 二跳关联扩展 ----------------
+
+    def _inject_expansion(self, hits: list[SearchHit], pool: int) -> int:
+        """把二跳关联条追加到候选池尾部，返回追加条数。
+
+        三条不可动摇的顺序要求：
+          1. **只在 `hits[:pool]` 截断之后追加**，否则扩展条会把真一跳结果挤出候选池，
+             那是纯负收益（用推测覆盖证据）；
+          2. **只追加、不删除、不降权**任何一跳结果，扩展的目标是「补齐没进池的关联条」；
+          3. 追加条数受 `expand.max_extra` 硬上限，`exclude` 掉已在池内的条，避免重复投喂。
+
+        返回的 `extra` 会一并进入精排候选集上限（`pool + extra`），因此**与 top_k 无关**，
+        前缀一致性守卫 `search(q,10) == search(q,30)[:10]` 不受影响。
+        """
+        if not hits or self._expand.max_extra <= 0:
+            return 0
+        exp = expand_once(
+            hits,
+            self._relations,
+            self._expand_lexical,
+            self.by_id,
+            self._expand,
+            exclude={(h.article.law_abbr.strip().strip("《》"), h.article.article_no) for h in hits},
+        )
+        added = 0
+        for e in exp:
+            hits.append(
+                SearchHit(
+                    e.article,
+                    e.score,
+                    "expand",
+                    {
+                        "expand_reasons": list(e.reasons),
+                        "expand_seeds": list(e.from_seeds),
+                    },
+                )
+            )
+            added += 1
+        return added
+
+    def _expand_lexical(self, text: str, k: int) -> list[tuple[str, float]]:
+        """以种子条文全文再走一次 BM25 —— 这才是「二跳」：按**条文**检索，
+        而不是按提问检索，因此能捞回提问字面里根本没出现的同域条文。"""
+        return self.bm25.search(text, top_k=k)
 
     @property
     def health(self) -> dict:
@@ -387,9 +464,41 @@ class Retriever:
     def get(self, article_id: str) -> Article | None:
         return self.by_id.get(article_id)
 
+    def article_by_no(self, no: int, law_abbr: str | None = None) -> Article | None:
+        """按条号取条文：先按 (法, 条号) 精确取，命中不了才在条号唯一时回退。
+
+        多法同号时**不回退**：宁可返回 None（该条号在本语料无法唯一确定）也不串法。
+        显式条号通道与 `exists()` 都走这里，避免「先按条号取、再比法名」那种必然误判的写法。
+        """
+        if law_abbr is not None:
+            return self.by_law_no.get((law_abbr.strip().strip("《》"), no))
+        art = self.by_law_no.get((self.law_abbr, no))
+        if art is not None:
+            return art
+        cands = self._by_no_any.get(no) or []
+        return cands[0] if len(cands) == 1 else None
+
     def exists(self, law_abbr: str, no: int) -> bool:
-        art = self.by_no.get(no)
-        return art is not None and art.law_abbr.strip("《》") == law_abbr.strip("《》")
+        """该法该条号是否存在。改按二元主键判定：旧写法「按条号取到 + 比法名」在多法同号语料上必然误判。"""
+        return (law_abbr.strip().strip("《》"), no) in self.by_law_no
+
+    def laws_of_no(self, no: int) -> list[str]:
+        """该条号在现行语料里出现于哪几部法（法简称，去重保序）。
+
+        给校验层用：`by_no` 只是主法兼容视图，多法语料里它只含民法典，
+        拿它反查「这条号实际属于哪部法」必然得出错误答案。
+        """
+        seen: list[str] = []
+        for art in self._by_no_any.get(no) or []:
+            abbr = (art.law_abbr or "").strip().strip("《》")
+            if abbr and abbr not in seen:
+                seen.append(abbr)
+        return seen
+
+    def law_of_no(self, no: int) -> str | None:
+        """该条号唯一归属的法简称；多法同号一律返回 None（不猜、不串法）。"""
+        laws = self.laws_of_no(no)
+        return laws[0] if len(laws) == 1 else None
 
     # ---------------- 内部 ----------------
 

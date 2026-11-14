@@ -61,6 +61,52 @@ def _to_int(token: str) -> int | None:
         return None
 
 
+def _owner_law(retriever, no: int) -> str | None:
+    """该条号唯一归属的法简称；不存在、多法同号、检索器无此能力一律返回 None。
+
+    校验层只依赖只读接口，因此必须容忍鸭子类型检索器（测试桩可能只实现
+    `exists` / `get` / `by_no`）：缺 `law_of_no` 时退回**主法兼容视图**，
+    行为与改造前等价。硬依赖新方法会让所有既有桩对象直接崩掉，
+    那是把「校验可复现」换成「校验只在新对象上可跑」。
+    """
+    fn = getattr(retriever, "law_of_no", None)
+    if callable(fn):
+        try:
+            return fn(no)
+        except Exception:  # noqa: BLE001 反查失败不得让校验层崩掉
+            return None
+    by_no = getattr(retriever, "by_no", None) or {}
+    art = by_no.get(no)
+    if art is None:
+        return None
+    abbr = (getattr(art, "law_abbr", "") or "").strip().strip("《》")
+    return abbr or None
+
+
+def _owners_of_no(retriever, no: int) -> list[str]:
+    """该条号在语料中出现的全部法简称；能力缺失时退回单归属判断。"""
+    fn = getattr(retriever, "laws_of_no", None)
+    if callable(fn):
+        try:
+            return [str(x) for x in fn(no)]
+        except Exception:  # noqa: BLE001
+            return []
+    owner = _owner_law(retriever, no)
+    return [owner] if owner else []
+
+
+def _article_by_no(retriever, no: int):
+    """按条号取条文（主法优先、多法同号不猜）；能力缺失时退回 `by_no` 视图。"""
+    fn = getattr(retriever, "article_by_no", None)
+    if callable(fn):
+        try:
+            return fn(no)
+        except Exception:  # noqa: BLE001
+            return None
+    by_no = getattr(retriever, "by_no", None) or {}
+    return by_no.get(no)
+
+
 def extract_refs(text: str) -> list[Ref]:
     refs: list[Ref] = []
     strict_spans: list[tuple[int, int]] = []
@@ -96,12 +142,15 @@ def check_ref(ref: Ref, retriever, evidence_ids: set[str]) -> RefCheck:
             return RefCheck(ref, "repealed", hit.message())
 
     if ref.kind == "strict" and law and not retriever.exists(law, ref.no):
-        known = retriever.by_no.get(ref.no)
-        if known is not None and known.law_abbr.strip("《》") != law:
+        # 「该条号实际属于哪部法」必须跨法反查。`by_no` 只是**主法兼容视图**：
+        # 多法语料下它只含民法典，用它判「张冠李戴」会把单行法条文误判成别法条文，
+        # 也就是误杀真实存在的引用。`law_of_no` 在多法同号时返回 None，此时不下断言。
+        owner = _owner_law(retriever, ref.no)
+        if owner is not None and owner != law:
             return RefCheck(
                 ref,
                 "law_mismatch",
-                f"《{law}》第{ref.no}条不存在；该条号实际属于《{known.law}》，属张冠李戴。",
+                f"《{law}》第{ref.no}条不存在；该条号实际属于《{owner}》，属张冠李戴。",
             )
         return RefCheck(
             ref, "not_in_law", f"《{law}》第{ref.no}条在现行有效文本中不存在，疑似编造条文号。"
@@ -110,8 +159,17 @@ def check_ref(ref: Ref, retriever, evidence_ids: set[str]) -> RefCheck:
     target = ref.id
     if ref.kind == "bare" and not law:
         # 未写明法律名时，按现行语料中的条号反查，避免一律假定为民法典
-        art = retriever.by_no.get(ref.no)
+        # 先按主法（民法典）取；取不到时仅当该条号在全语料唯一才回退，
+        # 多法同号返回 None——宁可不判，也不把「猜是民法典」写成判定。
+        art = _article_by_no(retriever, ref.no)
         if art is None:
+            owners = _owners_of_no(retriever, ref.no)
+            if len(owners) > 1:
+                return RefCheck(
+                    ref,
+                    "not_in_law",
+                    f"第{ref.no}条在《{'》《'.join(owners)}》中同号存在，未点名法律时无法唯一确定。",
+                )
             return RefCheck(ref, "not_in_law", f"第{ref.no}条在现行语料中不存在，疑似编造条文号。")
         ref.law = art.law_abbr
         target = art.id
