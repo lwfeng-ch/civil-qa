@@ -329,19 +329,25 @@ class FakeDriver:
 
 
 def build_driver(cfg) -> Driver:
+    # FC 通道按 CIVIL_QA_FC 开关套在外层：未启用时原样返回，行为与改动前逐位一致。
+    # 延迟 import 避免 fc <-> driver 的循环依赖。
+    from .fc import maybe_wrap
+
     if cfg.llm.provider == "fake":
-        return FakeDriver(mode=getattr(cfg.llm, "fake_mode", "normal"))
-    return OpenAIDriver(
-        base_url=cfg.llm.base_url,
-        model=cfg.llm.model,
-        api_key=cfg.llm.api_key,
-        temperature=cfg.llm.temperature,
-        top_p=getattr(cfg.llm, "top_p", 0.95),
-        timeout_s=cfg.llm.timeout_s,
-        reasoning=getattr(cfg.llm, "reasoning", False),
-        referer=getattr(cfg.llm, "referer", ""),
-        app_name=getattr(cfg.llm, "app_name", ""),
-        max_retries=getattr(cfg.llm, "max_retries", 3),
-        max_tokens=getattr(cfg.llm, "max_tokens", 16384),
-        max_tokens_cap=getattr(cfg.llm, "max_tokens_cap", 65536),
+        return maybe_wrap(FakeDriver(mode=getattr(cfg.llm, "fake_mode", "normal")))
+    return maybe_wrap(
+        OpenAIDriver(
+            base_url=cfg.llm.base_url,
+            model=cfg.llm.model,
+            api_key=cfg.llm.api_key,
+            temperature=cfg.llm.temperature,
+            top_p=getattr(cfg.llm, "top_p", 0.95),
+            timeout_s=cfg.llm.timeout_s,
+            reasoning=getattr(cfg.llm, "reasoning", False),
+            referer=getattr(cfg.llm, "referer", ""),
+            app_name=getattr(cfg.llm, "app_name", ""),
+            max_retries=getattr(cfg.llm, "max_retries", 3),
+            max_tokens=getattr(cfg.llm, "max_tokens", 16384),
+            max_tokens_cap=getattr(cfg.llm, "max_tokens_cap", 65536),
+        )
     )

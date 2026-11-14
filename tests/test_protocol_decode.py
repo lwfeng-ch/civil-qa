@@ -148,3 +148,43 @@ def test_brace_fix_does_not_alter_valid_input():
 
 def test_empty_response_invalid():
     assert parse_decision("").valid is False
+
+
+# ---------------- 未知工具名 / 多余参数 / 缺失参数（2026-11-14，FC 驱动线扩充） ----------------
+#
+# Function Calling 通道把「工具名 + 参数」交给端点做结构约束，但模型仍可能给出
+# 白名单外的名字、Schema 外的多余参数、或者干脆不给参数。三种形态都不得抛异常：
+# 前两种要能被判定为非法 / 被无害丢弃，缺失参数要能被上层看到并处理。
+
+
+def test_unknown_tool_name_invalid_but_raw_kept():
+    """未知工具名：不崩、判非法、原始输出完整留在 raw（engine 取前 300 字符）。"""
+    text = '{"tool": "delete_all_data", "args": {"x": 1}}'
+    d = parse_decision(text)
+    assert d.valid is False
+    assert d.tool == 'delete_all_data'
+    assert d.error
+    assert d.raw == text
+
+
+def test_extra_arguments_do_not_break_known_tool():
+    """Schema 之外的多余参数：解析不失败，取值只看白名单里定义的键。"""
+    d = parse_decision('{"tool": "search_knowledge", "args": {"query": "押金 返还", "top_k": 5}}')
+    assert d.valid is True
+    assert d.query == '押金 返还'
+
+
+def test_missing_arguments_do_not_raise():
+    """只给工具名、不给 args：不得 KeyError，交上层按空参数处理。"""
+    d = parse_decision('{"tool": "submit_answer"}')
+    assert d.valid is True
+    assert d.answer == ''
+
+
+def test_long_invalid_output_keeps_full_raw_for_engine_truncation():
+    """raw 完整保留；截断是 engine 的事，protocol 不提前砍。"""
+    text = '我认为应先查合同法。' * 60
+    d = parse_decision(text)
+    assert d.valid is False
+    assert d.raw == text
+    assert len(d.raw) > 300

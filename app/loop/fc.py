@@ -1,0 +1,163 @@
+"""Function Calling（原生工具调用）通道。
+
+为什么单独一层
+--------------
+JSON 协议的问题是「模型自由生成 JSON」：2026-11-14 的跑批里 307 次决策有 32 次
+（10.4%）输出非法 JSON，全部烧在解码上。Function calling 把「工具名 + 参数」交给
+端点做结构化约束，理论上能从源头消除这一类失败。
+
+但「理论上」不等于「已实测」：本轮**没有**调真实 API、**没有**跑真实跑批。本模块
+只保证离线可验证的三件事：
+
+  1. tools 的 JSON Schema 由 `protocol.TOOLS` 同源生成，不存在第二份手写清单；
+  2. `CIVIL_QA_FC=1` 时 FC 为主通道；
+  3. FC 任何一步失败都降级回 JSON 路径，且降级结果与纯 JSON 路径**逐位一致**。
+
+降级为什么能逐位一致
+--------------------
+`FCDriver.decide` 只在 FC 通道成功时提前返回；失败时**只调用一次** `inner.decide`，
+而 FC 尝试不触碰 inner 的任何状态（turn / 剧本计数）。所以同一初始状态下的两个
+driver，最终返回的 `Decision` 全字段相等。
+"""
+from __future__ import annotations
+
+import json
+import os
+from typing import Any, Callable
+
+from .protocol import TOOLS, Decision, tools_schema
+
+FC_ENV = "CIVIL_QA_FC"
+FC_PROMPT_VERSION = "v6"
+RAW_HEAD_LIMIT = 300
+
+#: 注入式传输：`(messages, tools) -> chat.completions 响应 dict`。
+#: 测试用它注入离线假响应；生产用 `FCDriver._http_send`。
+Transport = Callable[[list[dict], list[dict]], Any]
+
+
+def fc_enabled() -> bool:
+    return os.getenv(FC_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def raw_head(text: str | None, limit: int = RAW_HEAD_LIMIT) -> str:
+    """非法 / 不可解析输出的留痕片段：前 300 字符，绝不再长。"""
+    return (text or "")[:limit]
+
+
+class FCFallback(Exception):
+    """FC 通道不可用：调用方应降级到 JSON 路径。"""
+
+
+def activate_prompt() -> str:
+    """FC 模式默认用 v6 提示词；用户显式设置的版本优先，不覆盖。"""
+    if not os.getenv("CIVIL_QA_PROMPT", "").strip():
+        os.environ["CIVIL_QA_PROMPT"] = FC_PROMPT_VERSION
+    return os.getenv("CIVIL_QA_PROMPT", "").strip().lower()
+
+
+def _coerce_args(raw_args: Any) -> dict[str, Any]:
+    """工具参数归一为 dict；非法即抛 FCFallback（交给 JSON 路径）。"""
+    if isinstance(raw_args, dict):
+        return raw_args
+    if isinstance(raw_args, str) and raw_args.strip():
+        try:
+            parsed = json.loads(raw_args)
+        except json.JSONDecodeError as e:
+            raise FCFallback(f"工具参数不是合法 JSON: {e}") from e
+        if isinstance(parsed, dict):
+            return parsed
+        raise FCFallback("工具参数不是对象")
+    raise FCFallback("工具参数缺失或为空")
+
+
+def decision_from_response(data: Any) -> Decision:
+    """把一次 chat.completions 响应解析成 `Decision`；不可用时抛 `FCFallback`。
+
+    以下情况都视为「FC 通道不可用」，一律抛 FCFallback 让调用方降级：
+    响应不是对象 / 端点 error / 没有 choices / 没有 tool_calls /
+    工具名不在白名单 / 参数不可解析。
+    """
+    if not isinstance(data, dict):
+        raise FCFallback("FC 响应不是 JSON 对象")
+    if data.get("error"):
+        raise FCFallback(f"端点报错: {str(data['error'])[:200]}")
+    choices = data.get("choices") or []
+    if not choices:
+        raise FCFallback("FC 响应缺少 choices")
+    message = choices[0].get("message") or {}
+    calls = message.get("tool_calls") or []
+    if not calls:
+        raise FCFallback("响应没有 tool_calls（端点可能不支持 function calling）")
+    call = calls[0] or {}
+    fn = call.get("function") or {}
+    name = str(fn.get("name") or "").strip()
+    raw_args = fn.get("arguments")
+    raw = raw_args if isinstance(raw_args, str) else json.dumps(raw_args, ensure_ascii=False)
+    if name not in TOOLS:
+        raise FCFallback(f"未知工具: {name!r} raw_head={raw_head(raw)!r}")
+    args = _coerce_args(raw_args)
+    # 容忍多余参数：Schema 之外的字段不参与执行，丢弃但不报错
+    known = set(TOOLS[name]["args"])
+    args = {k: v for k, v in args.items() if k in known}
+    return Decision(name, args, str(raw))
+
+
+class FCDriver:
+    """FC 为主、JSON 为兜底的包装驱动。
+
+    `inner` 是普通 `Driver`（`OpenAIDriver` 或 `FakeDriver`），只在 FC 失败时被调用。
+    """
+
+    def __init__(self, inner: Any, transport: Transport | None = None) -> None:
+        self.inner = inner
+        self.transport = transport
+        self.last_fallback_reason = ""
+
+    def decide(self, messages: list[dict], runtime: Any) -> Decision:
+        self.last_fallback_reason = ""
+        try:
+            return decision_from_response(self._send(messages))
+        except FCFallback as e:
+            self.last_fallback_reason = str(e)
+        except Exception as e:  # noqa: BLE001 - 传输层任何异常都只能降级，不能让主流程崩
+            self.last_fallback_reason = f"{type(e).__name__}: {e}"
+        return self.inner.decide(messages, runtime)
+
+    def _send(self, messages: list[dict]) -> Any:
+        if self.transport is not None:
+            return self.transport(messages, tools_schema())
+        return self._http_send(messages)
+
+    def _http_send(self, messages: list[dict]) -> Any:
+        """真实 FC 请求。本轮范围不触网，测试一律注入 transport。"""
+        from ..net import new_client
+
+        inner = self.inner
+        base_url = getattr(inner, "base_url", "")
+        if not base_url:
+            raise FCFallback("底层 driver 无 base_url，无法发起 FC 请求")
+        payload = {
+            "model": getattr(inner, "model", ""),
+            "messages": messages,
+            "tools": tools_schema(),
+            "tool_choice": "auto",
+            "temperature": getattr(inner, "temperature", 0.0),
+            "top_p": getattr(inner, "top_p", 0.95),
+            "max_tokens": getattr(inner, "max_tokens", 16384),
+        }
+        url = f"{base_url.rstrip('/')}/chat/completions"
+        headers = inner._headers() if hasattr(inner, "_headers") else {}
+        with new_client(getattr(inner, "timeout_s", 120.0)) as client:
+            r = client.post(url, headers=headers, json=payload)
+        if r.status_code >= 400:
+            raise FCFallback(f"HTTP {r.status_code}: {(r.text or '')[:200]}")
+        return r.json()
+
+
+def maybe_wrap(driver: Any) -> Any:
+    """按 `CIVIL_QA_FC` 决定是否套一层 FC；未启用时原样返回同一个对象。"""
+    if not fc_enabled():
+        return driver
+    activate_prompt()
+    return FCDriver(driver)

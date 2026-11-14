@@ -285,7 +285,38 @@ PROMPT_V5 = PROMPT_V4.replace(
     "\n\n## 六、拒答与范围", _POINT_COVERAGE_CLAUSE + "\n\n## 六、拒答与范围"
 )
 
-PROMPTS = {"v1": PROMPT_V1, "v2": PROMPT_V2, "v3": PROMPT_V3, "v4": PROMPT_V4, "v5": PROMPT_V5}
+# ---------------- v6：Function Calling 通道说明 ----------------
+#
+# v6 只做一件事：告诉模型「端点支持原生工具调用时优先用它，不可用时系统会自动
+# 回退到 JSON 协议」。两条通道在语义上完全等价，因此 v6 不重复 v4/v5 的任何纪律，
+# 只新增一节通道说明。V6 由 V5 用 `.replace(..., 1)` 派生（只命中第一处），
+# v1–v5 的字面一个字符都没动。
+#
+# 注意：正文里的 JSON 花括号示例是**单**花括号，必须靠 `{{TOOLS}}` 占位符替换渲染，
+# 绝不能用 `str.format` —— 否则模型会照抄双花括号。
+_FC_CHANNEL_CLAUSE = """
+
+## 一之二、通道说明（v6 新增）
+
+1. 端点提供原生工具调用（function calling）时，**优先用工具调用提交决策**：一次只调用一个工具，参数按该工具的 JSON Schema 填写。
+2. 工具调用不可用、被端点拒绝或返回内容无法解析时，系统会自动回退到 JSON 协议；此时按「## 一、输出协议」输出单个 JSON 对象即可。
+3. 两条通道**语义完全等价**：同一问题无论走哪条通道，执行的都是同一个工具与同一组参数，答案标准也是同一套。
+4. 用工具调用提交时，不要再额外输出 JSON 文本，也不要在参数里重复工具名。
+5. 不要传 Schema 未定义的参数；多余参数会被忽略，但会浪费一次纠偏机会。
+"""
+
+PROMPT_V6 = PROMPT_V5.replace(
+    "\n\n## 二、检索策略", _FC_CHANNEL_CLAUSE + "\n\n## 二、检索策略", 1
+)
+
+PROMPTS = {
+    "v1": PROMPT_V1,
+    "v2": PROMPT_V2,
+    "v3": PROMPT_V3,
+    "v4": PROMPT_V4,
+    "v5": PROMPT_V5,
+    "v6": PROMPT_V6,
+}
 
 
 @dataclass
@@ -329,6 +360,43 @@ class Decision:
             if v:
                 return list(v) if isinstance(v, (list, tuple)) else [v]
         return []
+
+
+_ARG_TYPES = {"queries": "array", "query": "string", "answer": "string"}
+
+
+def tools_schema() -> list[dict[str, Any]]:
+    """把 `TOOLS` 同源生成为 function calling 的 tools 数组。
+
+    唯一事实源是 `TOOLS`：工具名、参数名、描述全部从它取。文本说明
+    （`tools_block`）与 function calling 的 JSON Schema（本函数）是同一份
+    白名单的两个视图，**禁止在别处手写第二份工具清单**——两套清单并存必然漂移。
+    """
+    schema: list[dict[str, Any]] = []
+    for name, spec in TOOLS.items():
+        params: dict[str, Any] = {}
+        for arg, desc in spec["args"].items():
+            ptype = _ARG_TYPES.get(arg, "string")
+            prop: dict[str, Any] = {"type": ptype, "description": desc}
+            if ptype == "array":
+                prop["items"] = {"type": "string"}
+            params[arg] = prop
+        schema.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": spec["desc"],
+                    "parameters": {
+                        "type": "object",
+                        "properties": params,
+                        "required": list(params.keys()),
+                        "additionalProperties": False,
+                    },
+                },
+            }
+        )
+    return schema
 
 
 def tools_block() -> str:

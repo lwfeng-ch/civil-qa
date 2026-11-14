@@ -276,6 +276,20 @@ def _key_point_hit(point: str, answer: str) -> bool:
     return len(pt & _bigrams(answer)) / len(pt) >= KEY_POINT_THRESHOLD
 
 
+def text_overlap(part: str, whole: str) -> float:
+    """`part` 的字二元组有多大比例出现在 `whole` 里（0.0–1.0）。
+
+    与 `_key_point_hit` 同一口径，只把阈值判断留给调用方。
+    引用选择判据（`app/loop/citation.py`）必须复用这一个度量：
+    两处各写一份「近似匹配」，迟早会分叉成两套互不兼容的「覆盖」定义，
+    而本项目的判定口径已经因为「两套实现」吃过一次亏（见模块 docstring）。
+    """
+    p = _bigrams(part or "")
+    if not p:
+        return 0.0
+    return len(p & _bigrams(whole or "")) / len(p)
+
+
 def judge(
     item: dict,
     *,
