@@ -1,0 +1,6031 @@
+{
+  "summary": {
+    "n": 100,
+    "completion_rate": 0.86,
+    "overall_ok_rate": 0.8667,
+    "n_ok_needs_review": 10,
+    "ok_needs_review_ids": [
+      "T79",
+      "T80",
+      "T81",
+      "T82",
+      "T83",
+      "T84",
+      "T85",
+      "T86",
+      "T87",
+      "T88"
+    ],
+    "citation_precision": 0.3567,
+    "citation_recall": 0.4849,
+    "key_point_rate": 0.262,
+    "key_point_problems": 303,
+    "must_not_hits": 0,
+    "must_not_rate": 0.0,
+    "refusal_accuracy": 1.0,
+    "n_refusal_needs_review": 10,
+    "refusal_needs_review_ids": [
+      "T79",
+      "T80",
+      "T81",
+      "T82",
+      "T83",
+      "T84",
+      "T85",
+      "T86",
+      "T87",
+      "T88"
+    ],
+    "meta_speech_rate": 0.0,
+    "over_cite_rate": 0.42,
+    "n_answerable": 88,
+    "n_refusable": 12,
+    "by_category": {
+      "adversarial": {
+        "n": 12,
+        "pass_rate": 1.0,
+        "ok_rate": 1.0,
+        "citation_precision": 0.5472,
+        "citation_recall": 0.5972,
+        "key_point_rate": 0.3333,
+        "must_not_hit": 0
+      },
+      "cross": {
+        "n": 8,
+        "pass_rate": 1.0,
+        "ok_rate": 1.0,
+        "citation_precision": 0.3646,
+        "citation_recall": 0.4167,
+        "key_point_rate": 0.2812,
+        "must_not_hit": 0
+      },
+      "multi": {
+        "n": 20,
+        "pass_rate": 0.85,
+        "ok_rate": 0.85,
+        "citation_precision": 0.3429,
+        "citation_recall": 0.625,
+        "key_point_rate": 0.225,
+        "must_not_hit": 0
+      },
+      "refuse": {
+        "n": 12,
+        "pass_rate": 0.8333,
+        "ok_rate": 0.1667,
+        "citation_precision": 0.0,
+        "citation_recall": null,
+        "key_point_rate": 0.1875,
+        "must_not_hit": 0
+      },
+      "single": {
+        "n": 48,
+        "pass_rate": 0.8125,
+        "ok_rate": 0.8125,
+        "citation_precision": 0.3931,
+        "citation_recall": 0.4097,
+        "key_point_rate": 0.275,
+        "must_not_hit": 0
+      }
+    },
+    "mode": "auto",
+    "must_not_kind": "text",
+    "blocked_rate": 0.0,
+    "avg_rounds": 3.33,
+    "avg_tokens": 9948,
+    "avg_elapsed": 35.869,
+    "errors": 0,
+    "retrieval_top_k": 10,
+    "prompt_version": "v4",
+    "prompt_fingerprint": "ee8f1834",
+    "prompt_chars": 3509,
+    "gen_model": "nvidia/nemotron-3.5-bolt-e4b",
+    "gen_provider": "openai",
+    "retrieval_degrade": {
+      "n_items": 100,
+      "n_degraded_items": 1,
+      "degraded_ratio": 0.01,
+      "degraded_ids": [
+        "T60"
+      ],
+      "verdict": "partial",
+      "limit": 0.1,
+      "snapshot_begin": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      },
+      "snapshot_end": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    "meta_speech_rate_raw": 0.02,
+    "meta_speech_scope": "仅在 status=passed 的 86 题上统计（剔除 14 题系统降级文案）",
+    "overall_ok_rate_incl_review": 0.8667,
+    "overall_ok_rate_ex_review": 0.8667,
+    "overall_ok_note": "含待人工核题：78/100 = 0.8667；剔除 10 道待核题：78/90 = 0.8667。待核题是「应拒答但作了实质回答」——判据不可靠故不自动裁决，但 `ok = bool(refusal_ok)` 会把它们计为失败，故两个口径并列。",
+    "over_cite_rate_last_turn": 0.59,
+    "over_cite_excess_rate": 0.21,
+    "over_cite_excess_ids": [
+      "T01",
+      "T13",
+      "T21",
+      "T23",
+      "T29",
+      "T32",
+      "T39",
+      "T40",
+      "T46",
+      "T47",
+      "T49",
+      "T50",
+      "T53",
+      "T57",
+      "T58",
+      "T60",
+      "T63",
+      "T69",
+      "T73",
+      "T89",
+      "T96"
+    ],
+    "over_cite_covered_ids": [
+      "T05",
+      "T15",
+      "T36",
+      "T44",
+      "T64",
+      "T66",
+      "T67",
+      "T68",
+      "T74",
+      "T93"
+    ],
+    "over_cite_note": "三个口径并列：① `over_cite_rate`（最终 citations>3）= 42/100；② `over_cite_rate_last_turn`（末轮 refs>3，与 max_refs 同对象）= 59/100；③ `over_cite_excess_rate`（citations > gold条数+1，真正的多余引用）= 21/100。本数据集 gold 均值 2.56/中位 3，阈值 3 偏严——口径①会把「多引但 gold 引全」的合理补充计入，判断 v5 代价时以口径③为准。",
+    "max_refs": 6,
+    "fail_attribution": {
+      "n_failed": 14,
+      "infra_failure_ids": [],
+      "model_or_orchestration_ids": [
+        "T07",
+        "T08",
+        "T14",
+        "T20",
+        "T29",
+        "T30",
+        "T31",
+        "T38",
+        "T45",
+        "T61",
+        "T71",
+        "T75",
+        "T77",
+        "T78"
+      ],
+      "per_item": {
+        "T07": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T08": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T14": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T20": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T29": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T30": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T31": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T38": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T45": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T61": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T71": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T75": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T77": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T78": {
+          "net_errors": 0,
+          "json_errors": 0
+        }
+      },
+      "method": "trace_order_match（session 与题号按顺序对齐，仅供定位）",
+      "note": "`infra_failure_ids` 是模型/检索端点故障（网络、SSL、超时），不应算作系统能力缺陷；`model_or_orchestration_ids` 才是模型或编排层的问题。"
+    },
+    "comparable_subset": {
+      "comparable": {
+        "label": "标注轮次与所跑轮次一致",
+        "n": 100,
+        "completion_rate": 0.86,
+        "gold_hit_rate": 0.66,
+        "gold_cover_rate": 0.15,
+        "key_point_rate_in_passed": 0.3047,
+        "ids": [
+          "T01",
+          "T02",
+          "T03",
+          "T04",
+          "T05",
+          "T06",
+          "T07",
+          "T08",
+          "T09",
+          "T10",
+          "T11",
+          "T12",
+          "T13",
+          "T14",
+          "T15",
+          "T16",
+          "T17",
+          "T18",
+          "T19",
+          "T20",
+          "T21",
+          "T22",
+          "T23",
+          "T24",
+          "T25",
+          "T26",
+          "T27",
+          "T28",
+          "T29",
+          "T30",
+          "T31",
+          "T32",
+          "T33",
+          "T34",
+          "T35",
+          "T36",
+          "T37",
+          "T38",
+          "T39",
+          "T40",
+          "T41",
+          "T42",
+          "T43",
+          "T44",
+          "T45",
+          "T46",
+          "T47",
+          "T48",
+          "T49",
+          "T50",
+          "T51",
+          "T52",
+          "T53",
+          "T54",
+          "T55",
+          "T56",
+          "T57",
+          "T58",
+          "T59",
+          "T60",
+          "T61",
+          "T62",
+          "T63",
+          "T64",
+          "T65",
+          "T66",
+          "T67",
+          "T68",
+          "T69",
+          "T70",
+          "T71",
+          "T72",
+          "T73",
+          "T74",
+          "T75",
+          "T76",
+          "T77",
+          "T78",
+          "T79",
+          "T80",
+          "T81",
+          "T82",
+          "T83",
+          "T84",
+          "T85",
+          "T86",
+          "T87",
+          "T88",
+          "T89",
+          "T90",
+          "T91",
+          "T92",
+          "T93",
+          "T94",
+          "T95",
+          "T96",
+          "T97",
+          "T98",
+          "T99",
+          "T100"
+        ]
+      },
+      "multi_turn_mismatch": {
+        "n": 0
+      },
+      "multiturn_alignment": "aligned",
+      "note": "多轮题已在 app/eval.py 中逐轮执行（引用累计），标注与所跑轮次一致，因此全部题计入 `comparable` 组；`multi_turn_mismatch` 为空表示本批数据无口径错配。"
+    },
+    "gold_hit_rate": 0.66,
+    "gold_cover_rate": 0.15,
+    "gold_cover_rate_in_passed": 0.1974,
+    "gold_covered_ids": [
+      "T05",
+      "T15",
+      "T28",
+      "T36",
+      "T44",
+      "T56",
+      "T64",
+      "T66",
+      "T67",
+      "T68",
+      "T70",
+      "T74",
+      "T93",
+      "T95",
+      "T100"
+    ],
+    "gold_missed_ids": [
+      "T01",
+      "T02",
+      "T03",
+      "T04",
+      "T06",
+      "T09",
+      "T10",
+      "T11",
+      "T12",
+      "T13",
+      "T16",
+      "T17",
+      "T18",
+      "T19",
+      "T21",
+      "T22",
+      "T23",
+      "T24",
+      "T25",
+      "T26",
+      "T27",
+      "T32",
+      "T33",
+      "T34",
+      "T35",
+      "T37",
+      "T39",
+      "T40",
+      "T41",
+      "T42",
+      "T43",
+      "T46",
+      "T47",
+      "T48",
+      "T49",
+      "T50",
+      "T51",
+      "T52",
+      "T53",
+      "T54",
+      "T55",
+      "T57",
+      "T58",
+      "T59",
+      "T60",
+      "T62",
+      "T63",
+      "T65",
+      "T69",
+      "T72",
+      "T73",
+      "T76",
+      "T89",
+      "T90",
+      "T91",
+      "T92",
+      "T94",
+      "T96",
+      "T97",
+      "T98",
+      "T99"
+    ],
+    "key_point_rate_in_passed": 0.3047,
+    "n_with_gold": 88,
+    "n_passed": 86,
+    "tier_note": "completion_rate 衡量流程完成（走出验收闸门），不等于答案正确；答案质量以 gold_cover_rate / citation_precision / key_point_rate 为准。三者分别对应「走完流程 / 找对法条 / 讲全要点」三层能力，不可互相替代。"
+  },
+  "rows": [
+    {
+      "id": "T01",
+      "category": "single",
+      "question": "我13岁的儿子偷用我的手机给游戏充了将近6000块，半小时内分四次付的，我能把钱要回来吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5812,
+      "elapsed": 22.791,
+      "precision": 0.4,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第19条",
+        "《民法典》#第145条",
+        "《民法典》#第1068条",
+        "《民法典》#第1188条",
+        "《民法典》#第1169条"
+      ],
+      "gold": [
+        "《民法典》#第19条",
+        "《民法典》#第145条",
+        "《民法典》#第157条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "区分有效例外与效力待定",
+        "拒绝追认→无效→返还",
+        "30日催告期"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "不能直接要求儿子返还全部款项，但可以要求监护人承担责任。\n依据：\n13岁的儿子属于限制民事行为能力人，其实施的超出年龄、智力相适应的民事法律行为不当然有效，需要法定代理人同意或追认后才有效 <ref id=\"《民法典》#第19条\"/> <ref id=\"《民法典》#第145条\"/>。\n未成年人造成他人损害的，父母（监护人）应当依法承担民事责任 <ref id=\"《民法典》#第1068条\"/>。\n限制民事行为能力人造成他人损害的，由监护人承担侵权责任，监护人尽到职责可减轻责任 <ref id=\"《民法典》#第1188条\"/>。\n适用条件与例外：\n如果充值行为属于与其年龄、智力相适应的纯获利益行为，则该行为有效，但仍需判断是否构成侵权。\n如果监护人未尽到监护职责，需承担相应责任 <ref id=\"《民法典》#第1169条\"/>。\n待确认事实：\n1. 充值行为是否属于儿子年龄、智力相适应的纯获利益行为？\n2. 充值行为是否构成侵权（如违反了家庭财产管理约定）？\n3. 监护人是否尽到了妥善的监护职责？\n行动建议：\n首先与监护人协商，要求其依据法律承担责任并退款；若协商不成，可向人民法院提起民事诉讼，要求监护人承担赔偿责任。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T02",
+      "category": "single",
+      "question": "我出车祸评了十级伤残，孩子是事故后第四天才出生的，保险公司说事故时孩子还没出生，不给被扶养人生活费，这说法对吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5474,
+      "elapsed": 21.436,
+      "precision": 0.3333,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第13条",
+        "《民法典》#第1155条",
+        "《民法典》#第1208条"
+      ],
+      "gold": [
+        "《民法典》#第16条",
+        "《民法典》#第13条",
+        "《民法典》#第1179条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "「视为」而非「具有」",
+        "「等」字涵盖抚养费",
+        "死胎例外",
+        "以已受孕为前提"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能。事故发生时未出生的胎儿，其民事权利能力自出生时才产生，因此保险公司不应以未出生为由拒绝支付被扶养人生活费。\n依据：\n1. 自然人具有民事权利能力自出生时起至死亡时止，胎儿娩出时才具有民事权利能力《民法典》第13条。\n2. 胎儿的民事权利保护，如继承份额，需在娩出时保留《民法典》第1155条。\n3. 交通事故的损害赔偿责任依据道路交通安全法律和《民法典》的规定承担《民法典》第1208条。\n适用条件与例外：\n1. 胎儿必须成功娩出，且未死亡，才能享有民事权利。\n2. 被扶养人生活费的具体数额和支付方式应依据事故责任认定、伤残等级以及双方的约定确定。\n待确认事实：\n1. 胎儿是否成功娩出且未死亡？\n2. 事故责任认定结果如何？\n3. 双方（你与保险公司）是否有关于抚养费的明确书面约定？\n行动建议：\n首先收集事故责任认定书、伤残鉴定报告和胎儿出生证明，然后向保险公司提交书面催告，要求支付被扶养人生活费，若拒绝，可向法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T03",
+      "category": "single",
+      "question": "老伴去世前立遗嘱，房子留给他弟弟，但写明我没再婚之前可以一直住。现在他弟弟要把房子卖了，新房主能把我赶走吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5398,
+      "elapsed": 19.996,
+      "precision": 0.3333,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第371条",
+        "《民法典》#第366条",
+        "《民法典》#第370条"
+      ],
+      "gold": [
+        "《民法典》#第366条",
+        "《民法典》#第368条",
+        "《民法典》#第369条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.75,
+      "key_points_missing": [
+        "已登记可对抗、未登记不能"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能居住，新房主不能将您赶走。\n依据：\n居住权是受法律保护的用益物权，遗嘱设立的居住权参照适用相关规定 <ref id=\"《民法典》#第371条\"/>，居住权人有权占有和使用住宅以满足生活居住需要 <ref id=\"《民法典》#第366条\"/>。\n遗嘱中约定您在未再婚前可以居住，构成对房屋的居住权约定 <ref id=\"《民法典》#第371条\"/>。\n新房主（继承人）不得侵犯您的居住权，若其出售房屋，居住权是依附于房屋的用益物权，新房主受该居住权约束 <ref id=\"《民法典》#第366条\"/>。\n适用条件与例外：\n您的居住权期限未届满，且您未再婚，则居住权有效。\n若您再婚，根据遗嘱约定，居住权可能消灭 <ref id=\"《民法典》#第370条\"/>。\n待确认事实：\n您是否已再婚？\n遗嘱中关于居住权的期限约定是多久？\n您是否已办理居住权登记？\n行动建议：\n保留遗嘱原件及居住权约定部分的证据，书面告知新房主您的居住权，必要时通过调解或诉讼维护居住权。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T04",
+      "category": "single",
+      "question": "我们小区电梯里全是广告，还有快递柜、饮水机，物业说这些收入归他们，业主能要求返还吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5713,
+      "elapsed": 25.327,
+      "precision": 0.25,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第274条",
+        "《民法典》#第282条",
+        "《民法典》#第278条",
+        "《民法典》#第287条"
+      ],
+      "gold": [
+        "《民法典》#第271条",
+        "《民法典》#第282条",
+        "《民法典》#第283条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "须扣合理成本",
+        "分配按约定或面积比例",
+        "业委会有诉讼主体资格"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能否要求返还收入取决于小区是否通过业主大会决定允许设置广告和经营活动\n依据：\n1. 小区电梯、快递柜等属于业主共有部分，业主享有收益权 <ref id=\"《民法典》#第274条\"/> <ref id=\"《民法典》#第282条\"/>\n2. 改变共有部分用途或利用共有部分从事经营活动需经业主大会决定 <ref id=\"《民法典》#第278条\"/>\n3. 业主对物业服务人侵害合法权益的行为有权请求民事责任 <ref id=\"《民法典》#第287条\"/>\n适用条件与例外：\n如果业主大会未决定或决定不允许经营活动，物业服务人擅自利用共有部分获利，则收入应归业主共有，物业服务人需承担责任 <ref id=\"《民法典》#第282条\"/>\n待确认事实：\n1. 小区是否召开过业主大会讨论电梯等公共区域的经营活动？\n2. 业主大会是否以法定多数通过了允许设置广告和经营活动的决议？\n3. 物业服务人是否提供了该收入的账目和使用情况报告？\n行动建议：\n首先查阅小区管理规约和会议记录，确认业主大会的决定；若无合法决定，应向业主大会或人民法院请求撤销相关决定并要求返还收入\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T05",
+      "category": "single",
+      "question": "房子是婚后买的，只写了丈夫一个人的名字。他瞒着我把房子抵押给银行贷了款，现在银行说自己是善意取得、抵押有效，这成立吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5854,
+      "elapsed": 23.725,
+      "precision": 0.4,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1062条",
+        "《民法典》#第301条",
+        "《民法典》#第402条",
+        "《民法典》#第311条",
+        "《民法典》#第1064条"
+      ],
+      "gold": [
+        "《民法典》#第311条",
+        "《民法典》#第1062条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "无权处分定性",
+        "三要件逐项检验",
+        "善意含审查义务",
+        "其他物权参照适用"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "不能成立\n依据：\n婚后购买的房产属于夫妻共同财产，即使只登记一方名义，该房产仍属于夫妻共同所有权 <ref id=\"《民法典》#第1062条\"/>。\n夫妻共同财产的处分行为，需要夫妻双方的同意，一方擅自抵押属于未获同意的处分行为 <ref id=\"《民法典》#第301条\"/>。\n不动产物权（抵押权）的设立，必须依法登记，抵押权自登记时设立 <ref id=\"《民法典》#第402条\"/>。\n适用善意取得的条件是受让人善意、合理价格、已登记或交付 <ref id=\"《民法典》#第311条\"/>。\n适用条件与例外：\n如果银行能够证明抵押行为是夫妻双方共同意思表示或用于家庭日常生活需要，则可能被认定为共同债务，但该前提需要证据支持 <ref id=\"《民法典》#第1064条\"/>。\n待确认事实：\n房产的购买款项是否为夫妻共同财产？\n丈夫在抵押时是否获得了您的书面同意？\n银行是否能证明抵押行为属于夫妻共同意思表示或家庭日常生活需要？\n行动建议：\n收集房产购买合同、银行贷款合同及双方的沟通记录，首先通过协商或书面催告要求银行解除抵押，若无法达成一致，应向人民法院提起诉讼请求确认抵押无效并解除抵押。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T06",
+      "category": "single",
+      "question": "我订了一台设备，总价14.3万，交了3万定金。到交货日对方说货卖给别人了，我能要求双倍返还6万吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5630,
+      "elapsed": 17.314,
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第582条",
+        "《民法典》#第587条",
+        "《民法典》#第588条"
+      ],
+      "gold": [
+        "《民法典》#第586条",
+        "《民法典》#第587条",
+        "《民法典》#第588条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "先算20%上限",
+        "超出部分按预付款返还",
+        "双倍以有效定金为基数"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：可以要求双倍返还定金，但最终能否获得全部损失赔偿取决于合同约定和实际损失情况。\n依据：\n1. 交付设备不符合约定，构成违约行为，出租人应承担违约责任《民法典》第582条。\n2. 对方不履行债务致使不能实现合同目的，收受定金的一方应当双倍返还定金《民法典》第587条。\n3. 当事人约定了定金，若定金不足以弥补损失，受损害方可请求赔偿超出定金数额的损失《民法典》第588条。\n适用条件与例外：\n1. 双方是否约定了定金，且定金是作为债权担保的。\n2. 双方是否另有约定了违约金，若有，可选择适用定金或违约金条款《民法典》第588条。\n3. 实际损失是否超过了定金的数额。\n待确认事实：\n1. 双方合同中是否明确约定了定金的性质和数额？\n2. 合同中是否同时约定了违约金？\n3. 实际损失是否超过了您支付的定金数额？\n行动建议：\n首先依据合同约定向对方书面主张双倍返还定金，并要求赔偿超出定金的损失；若协商不成，可依据合同约定提起诉讼或仲裁。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T07",
+      "category": "single",
+      "question": "朋友借钱，我在借条「担保人」后面签了个名，没写别的。现在他跑路了，债主直接起诉要我还全款，我必须还吗？",
+      "status": "give_up",
+      "rounds": 3,
+      "tokens": 9220,
+      "elapsed": 36.347,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第686条",
+        "《民法典》#第687条",
+        "《民法典》#第692条",
+        "《民法典》#第693条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "约定不明→一般保证",
+        "先诉抗辩权及例外",
+        "保证期间6个月",
+        "逾期未诉债务人则免责"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "repeated_answer"
+      ],
+      "answer": "抱歉，本次回答未能通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T08",
+      "category": "single",
+      "question": "我租的商铺因为疫情防控停业快两个月，房东不但不减租还催我按原价交，不交就要解约，我能要求减免吗？",
+      "status": "give_up",
+      "rounds": 5,
+      "tokens": 22803,
+      "elapsed": 71.504,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第533条",
+        "《民法典》#第590条",
+        "《民法典》#第563条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "四要件齐备",
+        "再交涉义务在前",
+        "法院依公平原则变更",
+        "与不可抗力划界"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "retry_exhausted"
+      ],
+      "answer": "抱歉，本次回答未通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T09",
+      "category": "single",
+      "question": "我在动物园办了年卡，录的是指纹。后来他们发条短信就说以后只能刷脸，告示上还写着「最终解释权归商家」。这算格式条款吗？我不想刷脸能不能拒绝？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 7498,
+      "elapsed": 35.154,
+      "precision": 0.5,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第496条",
+        "《消费者权益保护法》#第9条",
+        "《民法典》#第497条",
+        "《个人信息保护法》#第14条"
+      ],
+      "gold": [
+        "《民法典》#第496条",
+        "《民法典》#第497条",
+        "《民法典》#第577条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.75,
+      "key_points_missing": [
+        "赔偿合同利益损失"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5",
+        "dangling_stripped:1"
+      ],
+      "answer": "结论：您有权拒绝商家单方面变更使用方式的要求，商家单方修改的条款可能无效。\n依据：\n1. 商家预先拟定的、未与您协商的条款属于格式条款，商家应合理提示和说明重大利害关系条款，未履行义务的，您可主张该条款不成为合同内容《民法典》第496条。\n2. 消费者享有自主选择服务方式的权利，有权拒绝经营者的强制交易行为《消费者权益保护法》第9条、。\n3. 商家单方排除或限制您的主要权利（如拒绝您使用原有指纹方式）的格式条款可能无效《民法典》第497条。\n4. 个人信息处理目的、方式和种类发生变更，商家应当重新取得您的同意《个人信息保护法》第14条。\n适用条件与例外：\n商家变更使用方式的通知是否已充分告知您，以及您是否已明确拒绝新方式，决定了后续处理方式。\n待确认事实：\n1. 商家变更使用方式的通知是否明确告知了变更的原因和具体内容？\n2. 您是否已书面或明确告知商家拒绝使用刷脸方式？\n3. 您的年卡合同中是否有关于“最终解释权归商家”的约定？\n行动建议：\n首先以书面形式（如邮件、短信）明确告知商家您拒绝使用刷脸方式，并要求恢复原指纹使用方式；若商家拒绝，可依据消费者权益保护法等相关规定向市场监督管理部门投诉或申请调解。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T10",
+      "category": "single",
+      "question": "我在旅游平台订了「机票+酒店」，出发前两天孩子突然生病去不了，平台说订单不可取消、要全额扣房费。酒店其实可以取消，这样扣合理吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5896,
+      "elapsed": 28.311,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《消费者权益保护法》#第16条",
+        "《民法典》#第590条",
+        "《消费者权益保护法》#第44条",
+        "《民法典》#第180条"
+      ],
+      "gold": [
+        "《民法典》#第509条",
+        "《民法典》#第577条",
+        "《民法典》#第584条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "附随义务源于诚信原则",
+        "预订成功≠义务完成",
+        "未告知+未协助=违约",
+        "赔偿以可避免损失为限"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能全额扣房费，应协商合理扣除部分费用。\n依据：\n1. 经营者不得设定不公平、不合理的交易条件，合同约定不能违背法律法规的规定《消费者权益保护法》第16条。\n2. 因不可抗力不能履行合同的，可以部分或全部免除责任，但需及时通知并提供证明《民法典》第590条。\n3. 消费者有权要求赔偿，若经营者无理拒绝退款或调整费用，需依据相关法律保护《消费者权益保护法》第44条。\n适用条件与例外：\n1. 孩子生病是否构成不可抗力，需判断是否为不能预见、不能避免且不能克服的客观情况《民法典》第180条。\n2. 平台和酒店的取消政策是否明确约定了不可抗力情况下的处理方式。\n待确认事实：\n1. 孩子生病是否符合不可抗力的客观标准？\n2. 旅游平台和酒店的合同中是否明确约定了不可抗力情况下的退改规则？\n3. 您是否已及时通知平台和酒店，并保留了生病证明？\n行动建议：\n先与平台和酒店协商，提供病历等证明，争取合理扣除部分费用；如协商不成，向平台投诉或寻求消费者协会调解；如仍无法解决，可依据《消费者权益保护法》向相关监管部门或法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T11",
+      "category": "single",
+      "question": "我租的房子还有两年到期，房东突然把房子卖了，新房主让我一周内搬走，我可以不搬吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5137,
+      "elapsed": 14.925,
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第725条",
+        "《民法典》#第726条",
+        "《民法典》#第728条"
+      ],
+      "gold": [
+        "《民法典》#第725条",
+        "《民法典》#第405条",
+        "《民法典》#第726条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.4,
+      "key_points_missing": [
+        "受让人承受出租人地位",
+        "三前提",
+        "两类例外"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：您可以继续居住，新房主不能强行要求您在一周内搬走。\n依据：租赁物在承租人占有期限内发生所有权变动不影响租赁合同的效力《民法典》第725条。\n适用条件与例外：房东（出租人）在出售前应在合理期限内通知您，您享有同等条件优先购买的权利《民法典》第726条。如果出租人未履行通知义务，您可以请求赔偿责任《民法典》第728条。\n待确认事实：您是否收到了原房东关于房屋出售的正式通知？该通知是否在合理期限内发出？您是否在收到通知后十五日内明确表示放弃优先购买权？\n行动建议：首先书面确认您已收到出售通知，并明确表示不购买该房屋，继续履行原租赁合同，若新房主仍强行要求搬离，可依据合同约定和法律规定拒绝，并保留所有沟通记录。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T12",
+      "category": "single",
+      "question": "合同里写了逾期付款按日万分之六（年化21.6%）付违约金，对方欠我100多万一直不付，我能要求全额按这个标准赔吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5471,
+      "elapsed": 16.739,
+      "precision": 1.0,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第585条",
+        "《民法典》#第584条"
+      ],
+      "gold": [
+        "《民法典》#第585条",
+        "《民法典》#第584条",
+        "《民法典》#第588条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.6,
+      "key_points_missing": [
+        "以LPR作参照",
+        "与定金择一"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能全额按合同约定的标准赔偿。\n依据：\n1. 合同约定违约金的效力是当事人意思自治的体现，但受法律限制《民法典》第585条。\n2. 约定的违约金过分高于造成的损失的，人民法院或仲裁机构可以适当减少《民法典》第585条。\n3. 损失赔偿额的计算不得超过违约一方订立合同时预见到或应当预见到的损失《民法典》第584条。\n适用条件与例外：\n如果合同约定的万分之六明显高于实际损失，法院或仲裁机构有权调减；如果实际损失未被充分预见，也可能被限制。\n待确认事实：\n1. 实际损失的金额是多少？\n2. 合同签订时，双方是否预见到逾期付款可能造成的损失范围？\n3. 对方是否已就逾期付款的实际损失进行过书面确认？\n行动建议：\n首先要求对方提供逾期付款的实际损失证明，然后协商调减违约金至合理范围，若无法协商则通过诉讼或仲裁请求法院/仲裁机构根据《民法典》第585条进行调整。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T13",
+      "category": "single",
+      "question": "我们小区物业把刷脸设成唯一门禁方式，我不同意采集人脸就进不了门，这合法吗？我能要求别的进门方式吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5099,
+      "elapsed": 15.56,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《个人信息保护法》#第16条",
+        "《个人信息保护法》#第26条",
+        "《民法典》#第288条",
+        "《民法典》#第186条",
+        "《民法典》#第291条"
+      ],
+      "gold": [
+        "《民法典》#第1034条",
+        "《民法典》#第1035条",
+        "《民法典》#第995条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.4,
+      "key_points_missing": [
+        "人脸=生物识别信息",
+        "合法正当必要+四条件",
+        "删除与停止侵害"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：物业不能以强制采集人脸信息为唯一门禁方式，必须提供其他替代的进门方式。\n依据：\n1. 个人信息处理者不得以个人不同意处理其个人信息为由，拒绝提供产品或者服务，除非处理个人信息属于提供产品或者服务所必需的《个人信息保护法》第16条。\n2. 采集图像、身份识别设备需为维护公共安全所必需，并应取得个人单独同意的除外《个人信息保护法》第26条。\n3. 物业服务区域内的相邻关系应遵循公平合理的原则，物业应提供必要的便利《民法典》第288条、第291条。\n适用条件与例外：\n如果物业能证明采集人脸信息是维护小区公共安全所必需的，且已设置显著提示标识，则需遵守《个人信息保护法》第26条的规定。\n待确认事实：\n1. 物业是否已提供其他非刷脸的进门方式？\n2. 物业是否已明确告知采集人脸信息的目的、方式和范围？\n3. 您的居住合同中是否有关于门禁方式的约定？\n行动建议：\n首先与物业协商，要求提供替代门禁方式；如协商不成，可依据《民法典》第186条选择请求承担违约责任或侵权责任，并可向相关行政主管部门投诉或申请调解。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T14",
+      "category": "single",
+      "question": "有部短剧用AI换脸，把某演员的脸拼到角色身上，观众一眼就认出是她。制作方说「这是AI生成的，不是本人」，播出方说「我们有著作权授权」，这样构成侵权吗？",
+      "status": "give_up",
+      "rounds": 6,
+      "tokens": 24633,
+      "elapsed": 59.712,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第1018条",
+        "《民法典》#第1019条",
+        "《民法典》#第995条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "可识别性标准",
+        "禁止信息技术伪造",
+        "技术中立不免责",
+        "著作权不吸收肖像权",
+        "平台审查义务"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "retry_exhausted"
+      ],
+      "answer": "抱歉，本次回答未通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T15",
+      "category": "single",
+      "question": "我丈夫婚内以个人名义借了1000万去投资，我完全不知情也没签字，现在债权人起诉要我们一起还，我要承担吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5165,
+      "elapsed": 14.425,
+      "precision": 0.3333,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1064条",
+        "《民法典》#第1065条",
+        "《民法典》#第1089条"
+      ],
+      "gold": [
+        "《民法典》#第1064条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "三层递进",
+        "共债共签",
+        "违法活动债务排除"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：您不一定需要承担共同还款责任，关键在于该借款是否属于夫妻共同债务。\n依据：\n- 夫妻一方以个人名义超出家庭日常生活需要所负的债务，不属于夫妻共同债务，除非债权人能证明该债务用于夫妻共同生活、共同生产经营或基于夫妻双方共同意思表示 <ref id=\"《民法典》#第1064条\">。\n- 夫妻双方对婚姻关系存续期间所得的财产以及婚前财产的约定，对双方具有法律约束力，若有约定个人财产债务的，相对人知晓该约定，仅以个人财产清偿 <ref id=\"《民法典》#第1065条\">。\n- 夫妻共同债务在离婚时应当共同偿还 <ref id=\"《民法典》#第1089条\">。\n适用条件与例外：\n- 如果该投资超出家庭日常生活需要，且您不知情、未签字，则不属于共同债务。\n- 如果夫妻双方有书面约定个人债务的，则仅以丈夫个人财产清偿。\n待确认事实：\n- 该投资的用途是否属于夫妻共同生活、共同生产经营的范畴？\n- 夫妻双方之间是否存在关于财产和债务的明确书面约定？\n- 您是否知晓该借款的发生和用途？\n行动建议：\n- 收集所有与借款相关的证据，包括借款合同、借款用途证明、夫妻财产约定等。\n- 协商与债权人，明确该债务的个人性质，避免被认定为共同债务。\n- 如协商不成，准备诉讼，依据证据证明该债务不属于夫妻共同债务。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T16",
+      "category": "single",
+      "question": "我结婚十年一直在家带孩子、照顾老人，没有工作收入。现在要离婚，财产本来就要平分，我还能另外要家务补偿吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5499,
+      "elapsed": 19.024,
+      "precision": 1.0,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1087条",
+        "《民法典》#第1088条"
+      ],
+      "gold": [
+        "《民法典》#第1088条",
+        "《民法典》#第1087条",
+        "《民法典》#第1091条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "不以分别财产制为前提",
+        "不以过错为要件",
+        "数额酌定因素"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "能，可以请求家务补偿。\n依据：\n1. 婚姻关系存续期间，夫妻共同财产应平分，但需照顾子女、女方和无过错方权益的原则判决《民法典》第1087条。\n2. 夫妻一方因抚育子女、照料老年人、协助另一方工作等负担较多义务的，离婚时有权请求补偿《民法典》第1088条。\n适用条件与例外：\n1. 补偿的具体办法由双方协议，协议不成由人民法院判决《民法典》第1088条。\n2. 补偿请求是基于家庭照料的付出，而非单纯的财产分割，需证明负担较多义务的付出。\n待确认事实：\n1. 婚姻关系存续了多久？\n2. 照顾子女和老人的具体时间跨度和程度如何？\n3. 双方在婚姻关系存续期间是否有财产约定？\n行动建议：\n首先尝试与对方协商达成补偿协议，若协商不成，向人民法院提起离婚诉讼，请求法院依据《民法典》第1088条判决补偿。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T17",
+      "category": "single",
+      "question": "我跟对象给了20万彩礼，登记结婚半年就闹离婚，彩礼能要回来吗？如果是没登记但办了婚礼、一起住了两年呢？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5643,
+      "elapsed": 25.047,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第1062条",
+        "《民法典》#第985条"
+      ],
+      "gold": [
+        "《民法典》#第1042条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.2,
+      "key_points_missing": [
+        "先界定彩礼范围",
+        "时间短且数额高须同时满足",
+        "未登记不等于全退",
+        "孕育与过错影响比例"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:2"
+      ],
+      "answer": "不能直接要回彩礼，能否要回取决于彩礼的法律性质和婚姻关系是否成立\n依据：\n1. 登记结婚半年离婚，彩礼的性质需判断是否为赠与或婚姻财产，若属于婚姻关系存续期间的财产，应在离婚时按共同财产原则处理 <ref id=\"《民法典》#第1062条\"/>，但彩礼的赠与性质需具体约定。\n2. 未登记结婚但共同生活两年，婚姻关系不成立，彩礼的返还依据不当得利原则，需判断给付是否为履行道德义务 <ref id=\"《民法典》#第985条\"/>。\n适用条件与例外：\n- 登记结婚：若彩礼约定为赠与，离婚时应在共同财产分割中体现，而非直接返还。\n- 未登记：若彩礼给付属于履行道德义务，则不构成不当得利，无法请求返还。\n待确认事实：\n1. 20万彩礼在婚前还是婚后支付的？\n2. 婚前是否签订了关于彩礼的财产约定？\n3. 未登记期间，双方是否明确约定了财产归属？\n行动建议：\n先协商，若协商不成，可向人民法院提起离婚纠纷或财产返还诉讼，具体依据需结合彩礼的赠与约定和婚姻状态判断。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T18",
+      "category": "single",
+      "question": "我父母2003年立了一份打印的遗嘱，当时有两个律师在场见证，遗嘱人和见证人都签了名、写了日期。这份打印遗嘱有效吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 6698,
+      "elapsed": 30.38,
+      "precision": 0.5,
+      "recall": 0.25,
+      "citations": [
+        "《民法典》#第1136条",
+        "《民法典》#第1143条"
+      ],
+      "gold": [
+        "《民法典》#第1136条",
+        "《民法典》#第1135条",
+        "《民法典》#第1134条",
+        "《民法典》#第1140条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.8,
+      "key_points_missing": [
+        "时间效力衔接"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:2"
+      ],
+      "answer": "结论：该打印遗嘱符合法定形式要求，应有效。\n依据：打印遗嘱应当有两个以上见证人在场见证，遗嘱人和见证人应当在遗嘱每一页签名，注明年、月、日 <ref id=\"《民法典》#第1136条\">。\n适用条件与例外：遗嘱必须表示遗嘱人的真实意思，受欺诈、胁迫所立的遗嘱无效，伪造或被篡改的遗嘱也无效 <ref id=\"《民法典》#第1143条\">。\n待确认事实：遗嘱人是否具有民事行为能力？遗嘱内容是否受欺诈或胁迫？遗嘱是否被篡改？\n行动建议：首先确认遗嘱的有效性，若有效，可咨询专业人士进行遗产继承的后续安排。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T19",
+      "category": "single",
+      "question": "我叔叔去世了，我拿出一份我代写、他签字的遗嘱，没有别的见证人。他晚年一直是我照顾的，这份遗嘱能算数吗？我还能不能分到遗产？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5603,
+      "elapsed": 18.575,
+      "precision": 0.3333,
+      "recall": 0.25,
+      "citations": [
+        "《民法典》#第1135条",
+        "《民法典》#第1154条",
+        "《民法典》#第1127条"
+      ],
+      "gold": [
+        "《民法典》#第1135条",
+        "《民法典》#第1131条",
+        "《民法典》#第1145条",
+        "《民法典》#第1160条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.2,
+      "key_points_missing": [
+        "形式瑕疵不可补正",
+        "酌分遗产独立",
+        "下落不明≠无人继承",
+        "参照适用管理人规则"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能完全算数，但可以依据遗嘱中处分的遗产进行继承。\n依据：\n1. 代书遗嘱需要有两个以上见证人在场见证，并由遗嘱人、代书人和其他见证人签名，注明年、月、日《民法典》第1135条。\n2. 您的遗嘱是代书遗嘱，但缺少见证人签名，不符合法定形式，该遗嘱无效部分所涉及的遗产应按法定继承办理《民法典》第1154条第（四）项。\n3. 遗产的法定继承顺序是配偶、子女、父母（第一顺序），其次是兄弟姐妹、祖父母、外祖父母（第二顺序）《民法典》第1127条。\n4. 您能否分到遗产取决于您是否属于第一顺序或第二顺序继承人，以及其他法定继承人的存在情况《民法典》第1127条。\n适用条件与例外：\n如果遗嘱无效，遗产将完全按法定继承分配，您是否能分到遗产取决于您的亲属关系。\n待确认事实：\n1. 您的叔叔是否有配偶、子女、父母等第一顺序继承人？\n2. 您与被继承人之间是何种亲属关系（例如是兄弟姐妹）？\n3. 遗嘱中具体处分了哪些遗产？\n行动建议：\n首先确认您在法定继承中的顺序和份额，然后与法定继承人协商遗产分配，若无法协商可依法提起继承诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T20",
+      "category": "single",
+      "question": "我在小区楼下被楼上掉下来的矿泉水瓶砸到（或者被吓得摔倒受伤），但不知道是哪一户扔的，该找谁赔？",
+      "status": "give_up",
+      "rounds": 3,
+      "tokens": 10635,
+      "elapsed": 40.012,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第1254条",
+        "《民法典》#第1188条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "四层责任结构",
+        "补偿而非赔偿",
+        "可举证免责与追偿",
+        "物业安保义务独立",
+        "公安调查义务"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "repeated_answer"
+      ],
+      "answer": "抱歉，本次回答未能通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T21",
+      "category": "single",
+      "question": "我和球友打羽毛球，对方一个杀球打中我眼睛，视力受损。我能要求他赔偿或者至少分担一部分损失吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 9066,
+      "elapsed": 43.906,
+      "precision": 0.2,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第120条",
+        "《民法典》#第1165条",
+        "《民法典》#第1176条",
+        "《民法典》#第1179条",
+        "《民法典》#第181条"
+      ],
+      "gold": [
+        "《民法典》#第1176条",
+        "《民法典》#第1198条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "三要件",
+        "无一般公平责任",
+        "组织者责任另循"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "能要求赔偿，但需证明对方有过错，且损害是因其行为造成的。\n依据：\n1. 侵权行为造成损害的，应承担侵权责任，受害人有权请求赔偿 <ref id=\"《民法典》#第120条\"/> <ref id=\"《民法典》#第1165条\"/>。\n2. 体育活动中，若其他参加者对损害发生有故意或重大过失，受害人可以请求其承担侵权责任 <ref id=\"《民法典》#第1176条\"/>。\n3. 赔偿范围包括医疗费、护理费、交通费、营养费等合理支出，以及造成残疾的辅助器具费和残疾赔偿金 <ref id=\"《民法典》#第1179条\"/>。\n适用条件与例外：\n* 对方无故意或重大过失，则不承担侵权责任 <ref id=\"《民法典》#第1176条\"/>。\n* 行为属于正当防卫，则不承担责任 <ref id=\"《民法典》#第181条\"/>。\n待确认事实：\n1. 对方在击球时是否存在故意或重大过失？\n2. 视力受损的程度如何（是否造成残疾）？\n3. 损害与对方的击球行为之间是否存在直接的因果关系？\n行动建议：\n先与球友协商赔偿事宜，同时保留所有医疗诊断证明、治疗费用发票和转账凭证，必要时通过调解或诉讼解决。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T22",
+      "category": "single",
+      "question": "我每天免费捎同事上下班，前几天出车祸把同事撞成重伤，交警判我全责。他家属要我把全部损失都赔了，我必须全赔吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5974,
+      "elapsed": 21.385,
+      "precision": 0.25,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第1208条",
+        "《道路交通安全法》#第76条",
+        "《民法典》#第1186条",
+        "《民法典》#第1217条"
+      ],
+      "gold": [
+        "《民法典》#第1217条",
+        "《民法典》#第1213条",
+        "《民法典》#第1173条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.2,
+      "key_points_missing": [
+        "非营运+无偿",
+        "应当减轻而非免除",
+        "过失相抵",
+        "三级赔付顺序"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：你不需要承担全部损失，赔偿范围应根据过错比例确定。\n依据：\n- 交通事故造成损害的赔偿责任依据道路交通安全法律和《民法典》的规定承担<ref id=\"《民法典》#第1208条\"/>。\n- 交通事故损失的赔偿责任由保险公司先行承担，不足部分由有过错方承担<ref id=\"《道路交通安全法》#第76条\"/>。\n- 双方对损害的发生都没有过错的，应由双方分担损失<ref id=\"《民法典》#第1186条\"/>。\n- 你的行为属于无偿搭乘人损害，应减轻你的赔偿责任，但若使用人有故意或重大过失则不适用<ref id=\"《民法典》#第1217条\"/>。\n适用条件与例外：\n- 赔偿责任的承担首先看交警的责任认定，全责不代表必须承担全部损失，需结合过错比例和无偿搭乘人减轻责任的规定<ref id=\"《道路交通安全法》#第76条\"/>。\n- 如果你存在故意或重大过失，则不能减轻赔偿责任<ref id=\"《民法典》#第1217条\"/>。\n待确认事实：\n- 交警判定的“全责”是否已考虑了无偿搭乘人应减轻的责任？\n- 你在本次事故中是否存在故意或重大过失？\n- 你的同事是否提供了证明其无过错的证据？\n行动建议：\n- 依据交警的责任认定和法律规定，首先通过保险公司进行理赔，不直接全额赔付给家属。\n- 如双方对赔偿数额有争议，应通过调解或向人民法院提起诉讼解决。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T23",
+      "category": "single",
+      "question": "我骑电动车被路边一辆车的乘客开车门撞伤，交警认定司机主要责任、乘客次要责任。保险公司说撞人的是乘客、他们只保司机，不肯赔，这说法对吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6144,
+      "elapsed": 20.012,
+      "precision": 0.4,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1208条",
+        "《道路交通安全法》#第76条",
+        "《民法典》#第1213条",
+        "《民法典》#第1217条",
+        "《道路交通安全法》#第74条"
+      ],
+      "gold": [
+        "《民法典》#第1213条",
+        "《民法典》#第1165条",
+        "《民法典》#第1208条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "三级赔付顺序",
+        "保险内不打折"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能否获得赔偿取决于责任认定和保险合同约定。\n依据：\n1. 交通事故损害赔偿的责任承担依据道路交通安全法和《民法典》规定，机动车发生交通事故造成损害的，依照道路交通安全法律和《民法典》的有关规定承担赔偿责任<ref id=\"《民法典》#第1208条\"/>。\n2. 交通事故责任划分中，有过错的一方承担赔偿责任，双方都有过错的，按过错比例分担责任<ref id=\"《道路交通安全法》#第76条\"/>。\n3. 强制保险首先在限额内赔偿，不足部分由商业保险或侵权人赔偿<ref id=\"《民法典》#第1213条\"/>。\n适用条件与例外：\n1. 乘客作为无偿搭乘人，若事故属于机动车一方责任，应减轻其赔偿责任，但机动车使用人有故意或重大过失的除外<ref id=\"《民法典》#第1217条\"/>。\n2. 保险公司仅保障司机（机动车使用人）的责任范围，不代表可以拒绝赔付乘客的损害，赔付范围需依据责任认定和保险合同约定确定。\n待确认事实：\n1. 乘客是否属于无偿搭乘人？\n2. 司机和乘客的过错比例是否已最终确定？\n3. 司机和乘客的损害赔偿请求是否已明确指向保险公司还是侵权人？\n行动建议：\n1. 依据交警的责任认定，向保险公司提出赔偿请求，明确要求依据《道路交通安全法》和《民法典》的规定，根据过错比例进行赔付。\n2. 如保险公司拒绝合理赔付，可请求公安机关交通管理部门调解，或直接向人民法院提起民事诉讼<ref id=\"《道路交通安全法》#第74条\"/>。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T24",
+      "category": "single",
+      "question": "邻居遛狗不拴绳把我咬伤了，他说是我先去逗狗才被咬，能减轻他的责任吗？如果当地养犬条例明确要求出门必须拴绳，结论一样吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5017,
+      "elapsed": 23.759,
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1245条",
+        "《民法典》#第1246条",
+        "《民法典》#第1186条"
+      ],
+      "gold": [
+        "《民法典》#第1245条",
+        "《民法典》#第1246条",
+        "《民法典》#第1249条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.8,
+      "key_points_missing": [
+        "违反管理规定是前提"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：邻居需要承担侵权责任，但如果能证明您故意逗狗造成咬伤，可以减轻其责任。\n依据：饲养的动物造成他人损害的，饲养人应当承担侵权责任《民法典》第1245条。\n依据：能够证明损害是因被侵权人故意造成的，可以减轻责任《民法典》第1246条。\n适用条件与例外：如果您的行为是故意造成的损害，则邻居的责任可以减轻；如果双方都没有过错，损失由双方分担《民法典》第1186条。\n待确认事实：您是否故意逗狗导致被咬？当地养犬条例的具体要求是什么？您是否保留了被咬伤的医疗记录和证据？\n行动建议：先与邻居协商，并保留所有证据；如协商不成，可依据侵权责任提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T25",
+      "category": "single",
+      "question": "我1998年借出去的钱，去年才起诉要，对方说超过20年最长保护期了，法院真的不管了吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5438,
+      "elapsed": 19.007,
+      "precision": 1.0,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第188条",
+        "《民法典》#第192条"
+      ],
+      "gold": [
+        "《民法典》#第188条",
+        "《民法典》#第195条",
+        "《民法典》#第192条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "3年普通时效与20年最长期间分工",
+        "持续主张+多次中断排除20年抗辩",
+        "中断四事由"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "能不能起诉要看是否超过二十年\n依据：\n诉讼时效期间自权利人知道或者应当知道权利受到损害以及义务人之日起计算，但自权利受到损害之日起超过二十年的，人民法院不予保护，有特殊情况的，人民法院可以根据权利人的申请决定延长《民法典》第188条\n诉讼时效期间届满的，义务人可以提出不履行义务的抗辩《民法典》第192条\n适用条件与例外：\n超过二十年的情况并非绝对不能起诉，可以申请延长，且诉讼时效届满后债权不完全消灭，义务人同意履行后不得再以时效届满为由抗辩《民法典》第192条\n待确认事实：\n您确切知道借款受到损害的日期是哪一天？\n借款合同或借条中是否有关于还款期限的明确约定？\n借款是否分期履行？\n您是否曾向对方提出过履行请求？\n行动建议：\n首先收集借款证据和您知道权利受损的日期，然后向法院申请延长诉讼时效，同时可以尝试协商或通过法律途径解决。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T26",
+      "category": "single",
+      "question": "我在药店给突发心脏骤停的老人做心肺复苏，压断了12根肋骨，家属让我赔，我要担责吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5063,
+      "elapsed": 20.225,
+      "precision": 0.5,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第184条",
+        "《民法典》#第1005条"
+      ],
+      "gold": [
+        "《民法典》#第184条",
+        "《民法典》#第183条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "三要件",
+        "豁免不以无过错为前提",
+        "183与184分工",
+        "必要限度边界"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:2"
+      ],
+      "answer": "结论：您因自愿实施紧急救助行为，不承担民事责任。\n依据：您在药店对突发心脏骤停的老人进行心肺复苏属于紧急救助行为，法律规定自愿实施紧急救助行为造成受助人损害的，救助人不承担民事责任《民法典》第184条。\n适用条件与例外：此免责前提是救助行为是自愿的，且是为救助他人危难情形而实施的《民法典》第1005条。\n待确认事实：您当时是否是受助人（老人）的近亲属或法定救助义务人？您实施心肺复苏的行为是否是为救助生命垂危的紧急情况？\n行动建议：向家属说明您是依据法律规定的紧急救助义务和免责规定行事，可寻求当地社区或法律援助机构的调解支持。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T27",
+      "category": "single",
+      "question": "中介带我看了房、帮我谈价，我嫌中介费贵，绕开他们私下跟房主签了合同，中介能要中介费吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 6933,
+      "elapsed": 29.229,
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第965条",
+        "《民法典》#第964条",
+        "《民法典》#第962条"
+      ],
+      "gold": [
+        "《民法典》#第965条",
+        "《民法典》#第963条",
+        "《民法典》#第964条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "三要件",
+        "公开房源不排除服务价值",
+        "服务不完整可酌减"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "能要中介费。\n依据：中介人促成合同成立的，委托人应当支付报酬，且当事人绕开中介直接订立合同的，仍应向中介人支付报酬《民法典》第965条。\n适用条件与例外：中介人未促成合同成立的，不得请求支付报酬《民法典》第964条；若中介人故意隐瞒重要事实或提供虚假情况损害委托人利益的，不得请求支付报酬并需承担赔偿责任《民法典》第962条。\n待确认事实：中介人是否促成了房东与您签订合同？中介服务合同中是否有关于报酬的约定？您是否保留了中介服务合同或相关沟通记录？\n行动建议：首先与中介协商支付报酬；若协商不成，可依据合同约定或法律规定向中介主张报酬，必要时通过调解或诉讼解决。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T28",
+      "category": "single",
+      "question": "我家狗丢了，贴启事写「找到酬谢1万元」，有人送回来后我把启事撕了不想给钱，行吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 4952,
+      "elapsed": 20.997,
+      "precision": 1.0,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第499条",
+        "《民法典》#第317条"
+      ],
+      "gold": [
+        "《民法典》#第499条",
+        "《民法典》#第317条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "悬赏广告为要约",
+        "完成行为即成立",
+        "撕广告非有效撤销"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：您应当按照悬赏承诺支付报酬，撕毁启事不能免除支付义务。\n依据：悬赏人以公开方式声明对完成特定行为的人支付报酬的，完成该行为的人可以请求其支付《民法典》第499条。权利人悬赏寻找遗失物的，领取遗失物时应当按照承诺履行义务《民法典》第317条。\n适用条件与例外：如果有人侵占遗失物，则无权请求报酬《民法典》第317条。报酬的支付义务基于您主动悬赏的承诺。\n待确认事实：您悬赏的报酬金额是否明确为一万元？您是否已向找回者明确告知报酬约定？您是否已收到狗的完整信息确认？\n行动建议：与找回人协商支付报酬，建议保留支付凭证以备后续争议。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T29",
+      "category": "single",
+      "question": "我们小区绿化差、垃圾清运不及时，我四年没交物业费，物业起诉我了，我能以服务不到位为由拒交吗？",
+      "status": "degraded",
+      "rounds": 4,
+      "tokens": 10127,
+      "elapsed": 37.771,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第285条",
+        "《民法典》#第286条",
+        "《民法典》#第937条"
+      ],
+      "gold": [
+        "《民法典》#第944条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "不得以一般瑕疵全额拒付",
+        "服务公共性整体性",
+        "救济方式为酌减/赔偿",
+        "禁止断水断电催费"
+      ],
+      "meta_speech": true,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "gate:transport_failure"
+      ],
+      "answer": "抱歉，本次回答未能完成。系统在第 4 轮触发资源门控【transport_failure】（连续 3 次传输失败（限流/网络），上游不可用，本次不作答），为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n已检索到 14 条相关条文，可供你自行核对：\n- 《民法典》#第285条\n- 《民法典》#第286条\n- 《民法典》#第937条\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T30",
+      "category": "single",
+      "question": "我借了10万，约定月息2分（年化24%），已经付了5万利息，现在还能要回来吗？",
+      "status": "give_up",
+      "rounds": 4,
+      "tokens": 9896,
+      "elapsed": 35.845,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第680条",
+        "《民法典》#第985条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "LPR四倍上限",
+        "超额部分不受保护",
+        "已付可返还或抵扣本金",
+        "砍头息按实付计本金"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "repeated_answer"
+      ],
+      "answer": "抱歉，本次回答未能通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T31",
+      "category": "single",
+      "question": "我们小区车位很紧张，开发商还有一半车位没卖出，但只售不租，业主进不了车库，这合法吗？",
+      "status": "degraded",
+      "rounds": 5,
+      "tokens": 14494,
+      "elapsed": 48.648,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第240条",
+        "《民法典》#第271条",
+        "《民法典》#第272条"
+      ],
+      "gold": [
+        "《民法典》#第275条",
+        "《民法典》#第276条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "归属靠约定",
+        "首先满足业主需要",
+        "配置比例是判断标准",
+        "共有车位归业主"
+      ],
+      "meta_speech": true,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "gate:transport_failure"
+      ],
+      "answer": "抱歉，本次回答未能完成。系统在第 5 轮触发资源门控【transport_failure】（连续 3 次传输失败（限流/网络），上游不可用，本次不作答），为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n已检索到 21 条相关条文，可供你自行核对：\n- 《民法典》#第240条\n- 《民法典》#第271条\n- 《民法典》#第272条\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T32",
+      "category": "single",
+      "question": "同事在公司60多人的微信群里公开骂我，还配侮辱性表情，我能要求他道歉赔偿吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 8317,
+      "elapsed": 36.626,
+      "precision": 0.3333,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1024条",
+        "《民法典》#第995条",
+        "《民法典》#第1194条",
+        "《民法典》#第1027条",
+        "《民法典》#第998条",
+        "《民法典》#第1000条"
+      ],
+      "gold": [
+        "《民法典》#第1024条",
+        "《民法典》#第1000条",
+        "《民法典》#第1183条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "侮辱诽谤两种方式",
+        "公共网络空间属性",
+        "严重精神损害要件"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "能要求对方道歉和赔偿。\n依据：\n1. 侮辱性言论侵害了你的名誉权，这是民事主体享有的权利，任何组织或个人不得以侮辱方式侵害他人名誉权《民法典》第1024条。\n2. 人格权受到侵害的，受害人有权请求行为人承担民事责任，包括赔礼道歉的请求权，且不适用诉讼时效的规定《民法典》第995条。\n3. 在公司微信群公开侮辱行为，属于网络利用网络侵害他人民事权益的行为，网络用户应当承担侵权责任《民法典》第1194条。\n适用条件与例外：\n1. 侮辱内容必须是针对特定人的，而非仅情节相似的描述《民法典》第1027条。\n2. 侵权责任的承担程度需考虑行为人和受害人的职业、影响范围、过错程度等因素《民法典》第998条。\n3. 赔礼道歉的范围应与行为的具体方式和造成的影响范围相当《民法典》第1000条。\n待确认事实：\n1. 侮辱性言论是否明确指向了你个人？\n2. 侮辱行为的传播范围和影响程度如何？\n3. 你是否保留了微信群聊天记录的证据？\n行动建议：\n先收集聊天记录等证据，然后尝试与同事协商私下和解，若协商不成，可向公司内部调解或外部法律途径（如向法院提起民事诉讼）寻求救济。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T33",
+      "category": "single",
+      "question": "对门邻居在自家门口装了能360度旋转的摄像头，正对着我家大门，我进出都被拍到，能要求拆吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 7640,
+      "elapsed": 27.456,
+      "precision": 0.3333,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第1032条",
+        "《民法典》#第288条",
+        "《民法典》#第997条"
+      ],
+      "gold": [
+        "《民法典》#第1032条",
+        "《民法典》#第1033条",
+        "《民法典》#第995条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "进出住宅信息属隐私",
+        "1033条列举方式",
+        "安全需求与合理限度"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：可以要求邻居停止拍摄摄像头。\n依据：邻居的摄像头拍摄行为可能侵犯了您的隐私权和私人生活安宁《民法典》第1032条，且可能违反了相邻不动产权利人应公平合理的处理相邻关系原则《民法典》第288条。\n适用条件与例外：如果摄像头仅拍摄公共区域且不窥视您的私密空间或私密活动，则不构成侵权；但若拍摄正对着您的大门，进入和出行的过程属于私人生活安宁的范畴，则构成侵权。\n待确认事实：摄像头是否仅拍摄公共区域而非私密空间？拍摄是否涉及窥视您的私密活动？您是否曾书面要求邻居停止拍摄？\n行动建议：首先与邻居协商，要求其拆除或调整摄像头角度；如协商不成，可依据《民法典》第997条向人民法院申请责令停止侵害行为。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T34",
+      "category": "single",
+      "question": "我给配音公司录过有声书，公司有录音制品的著作权。后来他们把录音喂给AI做成了语音包对外卖，我从来没授权过，能维权吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6733,
+      "elapsed": 20.152,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《著作权法》#第44条",
+        "《著作权法》#第10条",
+        "《著作权法》#第53条",
+        "《著作权法》#第42条"
+      ],
+      "gold": [
+        "《民法典》#第1023条",
+        "《民法典》#第1019条",
+        "《民法典》#第1182条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "声音参照肖像权保护",
+        "可识别性",
+        "著作权授权≠声音授权",
+        "赔偿按损失或获利"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "能维权。\n依据：\n1. 录音制品制作者享有许可他人复制、发行、通过信息网络传播的权利，保护期为五十年<ref id=\"《著作权法》#第44条\"/>。\n2. 将录音制品用于信息网络传播（如AI语音包对外卖）属于信息网络传播权，未经录音制作者许可即构成侵权<ref id=\"《著作权法》#第10条\"/>，且侵权行为包括未经许可通过信息网络向公众传播制品<ref id=\"《著作权法》#第53条\"/>。\n3. 录音制作者使用他人作品制作录音制品需取得著作权人许可<ref id=\"《著作权法》#第42条\"/>。\n适用条件与例外：\n维权的前提是您是录音制品的著作权人或表演者，且公司未经授权使用您的录音制品进行商业传播。\n待确认事实：\n1. 您是该有声书录音制品的制作者或表演者吗？\n2. 公司对外销售的AI语音包是否通过信息网络向公众传播？\n3. 您与配音公司之间是否有书面授权或使用协议？\n行动建议：\n首先收集录音制品制作凭证和公司对外销售的证据，然后以书面形式向配音公司提出停止侵权和赔偿损失的请求，必要时通过调解或诉讼维护权利。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T35",
+      "category": "single",
+      "question": "离婚4年后我做了亲子鉴定，发现养了9年的儿子不是亲生的，能要回这些年的抚养费吗？能要精神赔偿吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5207,
+      "elapsed": 17.783,
+      "precision": 0.5,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1073条",
+        "《民法典》#第196条",
+        "《民法典》#第122条",
+        "《民法典》#第985条"
+      ],
+      "gold": [
+        "《民法典》#第1073条",
+        "《民法典》#第1067条",
+        "《民法典》#第985条",
+        "《民法典》#第1183条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.6,
+      "key_points_missing": [
+        "鉴定费可主张",
+        "3年时效"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能直接要求返还抚养费，但可依据不当得利请求返还部分款项。关于精神赔偿，现有证据不支持直接请求。\n依据：\n1. 亲子关系变更不影响父母子女关系，但需通过诉讼确认亲子关系否认或确认<ref id=\"《民法典》#第1073条\"/>。\n2. 抚养费的请求权不适用诉讼时效的规定<ref id=\"《民法典》#第196条\"/>，但返还款项需依据不当得利原则<ref id=\"《民法典》#第122条\"/>。\n3. 抚养费的返还需证明款项取得无法律根据，且不属于道德义务或债务清偿<ref id=\"《民法典》#第985条\"/>。\n适用条件与例外：\n* 必须先通过法院确认亲子关系否认。\n* 返还款项的范围和金额取决于实际支付情况和法律依据的认定。\n待确认事实：\n1. 抚养费支付的法律基础是基于何种亲子关系约定或事实？\n2. 支付抚养费时，双方是否存在明确的亲子关系约定或协议？\n3. 支付抚养费的款项是否在亲子关系被否认后仍持续支付？\n行动建议：\n先向人民法院提起诉讼，请求确认亲子关系否认，再依据法院判决结果，向支付方请求返还不当得利部分款项。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T36",
+      "category": "single",
+      "question": "我叔叔一生未婚无子女，父母和两个兄弟姐妹都先走了，我们几个侄子外甥能继承他的遗产吗？怎么分？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 7537,
+      "elapsed": 33.741,
+      "precision": 0.2,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1127条",
+        "《民法典》#第1130条",
+        "《民法典》#第1128条",
+        "《民法典》#第1154条",
+        "《民法典》#第1132条"
+      ],
+      "gold": [
+        "《民法典》#第1128条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "侄甥代位继承为新增",
+        "适用前提三层",
+        "份额以被代位人为限",
+        "照顾情况可酌定"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：你们的侄子外甥可以继承遗产，继承份额一般均等，但可根据照顾原则调整。\n依据：\n第一顺序继承人是配偶、子女、父母，你们的叔叔没有这些继承人，因此遗产由第二顺序继承人继承 <ref id=\"《民法典》#第1127条\">。\n第二顺序继承人包括兄弟姐妹、祖父母、外祖父母，你们的侄子外甥的父母（叔叔的兄弟姐妹）属于第二顺序继承人 <ref id=\"《民法典》#第1127条\">。\n同一顺序继承人继承的份额一般应当均等，但可照顾生活困难或尽扶养义务的继承人 <ref id=\"《民法典》#第1130条\">。\n适用条件与例外：\n如果叔叔的兄弟姐妹先于他死亡，其子女（你们的侄子外甥）可以代位继承 <ref id=\"《民法典》#第1128条\">。\n如果存在遗嘱，应先按遗嘱执行，遗嘱未处分的遗产才按法定继承办理 <ref id=\"《民法典》#第1154条\">。\n待确认事实：\n叔叔是否有遗嘱？\n叔叔的兄弟姐妹是否都先于他死亡？\n叔叔的兄弟姐妹之间是否有生活困难或尽扶养义务的差异？\n行动建议：\n首先，所有继承人应本着和睦精神协商确定遗产分割的时间、办法和份额 <ref id=\"《民法典》#第1132条\">。协商不成，可向人民调解委员会调解或向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T37",
+      "category": "single",
+      "question": "有人在社交平台发帖子造谣我，我通知平台删，平台只删了照片不封账号，帖子还在传，平台要担责吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5926,
+      "elapsed": 19.872,
+      "precision": 0.3333,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1195条",
+        "《民法典》#第1197条",
+        "《民法典》#第1026条"
+      ],
+      "gold": [
+        "《民法典》#第1195条",
+        "《民法典》#第1194条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "通知—取下规则",
+        "错误通知的责任"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能完全免责，平台需承担连带责任。\n依据：\n1. 权利人有权通知网络服务提供者采取删除、屏蔽等必要措施，平台接到通知后应及时采取措施，未及时采取的对损害扩大部分与发布者承担连带责任《民法典》第1195条。\n2. 平台知道或应当知道用户利用其服务侵害他人权益，未采取必要措施的，与该用户承担连带责任《民法典》第1197条。\n3. 平台在认定是否尽到合理核实义务时，需考虑内容来源可信度、是否调查明显争议内容等因素《民法典》第1026条。\n适用条件与例外：\n1. 平台已采取删除照片等措施，但帖子仍在传播，需判断平台是否已尽到“必要措施”的全部义务。\n2. 平台是否尽到合理核实义务，取决于其对谣言的认知程度和核实能力。\n待确认事实：\n1. 你是否已向平台提供构成侵权的初步证据和你的真实身份信息？\n2. 平台在接到通知后，是否告知了你可以投诉或诉讼的途径？\n3. 平台是否已告知你帖子仍在传播的具体原因和处理进度？\n行动建议：\n先向平台书面催告，要求彻底删除所有相关内容，并保留所有通知、平台回复的证据；如平台拒绝，可向网络监管部门投诉或向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T38",
+      "category": "single",
+      "question": "我在网上买了个4.5元的燃气灶「聚能环」，装上后妻儿一氧化碳中毒身亡，生产者、卖家、平台各担多少？",
+      "status": "give_up",
+      "rounds": 5,
+      "tokens": 22087,
+      "elapsed": 57.07,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第1202条",
+        "《民法典》#第1203条",
+        "《民法典》#第1207条",
+        "《民法典》#第1173条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "生产者无过错责任",
+        "受害人可择一索赔",
+        "平台连带（电子商务法38条）",
+        "惩罚性赔偿要件",
+        "过失相抵"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "retry_exhausted"
+      ],
+      "answer": "抱歉，本次回答未通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T39",
+      "category": "single",
+      "question": "我妻子剖宫产生下双胞胎后大出血去世，医院术前没充分告知风险、术中处理不当，能赔多少？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 7360,
+      "elapsed": 30.641,
+      "precision": 0.4,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1219条",
+        "《民法典》#第1221条",
+        "《民法典》#第1181条",
+        "《民法典》#第1179条",
+        "《民法典》#第1224条"
+      ],
+      "gold": [
+        "《民法典》#第1218条",
+        "《民法典》#第1219条",
+        "《民法典》#第1221条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "说明义务与明确同意",
+        "原因力比例"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：医疗机构可能需要承担赔偿责任，具体赔偿金额取决于实际损失和法律规定的赔偿项目。\n依据：\n- 医疗机构未充分告知风险，违反了诊疗规范，应承担赔偿责任《民法典》第1219条。\n- 术中处理不当，未尽到与医疗水平相应的诊疗义务，应承担赔偿责任《民法典》第1221条。\n- 患者死亡的近亲属有权请求医疗机构承担侵权责任《民法典》第1181条。\n- 赔偿范围包括医疗费、护理费、丧葬费和死亡赔偿金等合理费用《民法典》第1179条。\n适用条件与例外：\n- 医疗机构不承担赔偿责任的情形包括患者不配合诊疗或限于当时医疗水平难以诊疗等《民法典》第1224条。\n- 若医疗机构存在过错，则不适用免责情形中的第一项例外《民法典》第1224条。\n待确认事实：\n- 医院是否已充分告知手术风险及替代方案？\n- 术中处理不当的具体事实和医疗过错证据是什么？\n- 实际发生的医疗费用、护理费、丧葬费及死亡赔偿金的具体金额是多少？\n行动建议：\n首先收集所有病历资料、手术记录、告知同意书等证据，然后通过协商、调解解决；如协商不成，可向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T40",
+      "category": "single",
+      "question": "外卖骑手送餐时把我撞了，交警判他全责，我该找骑手、外包公司还是平台赔？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6478,
+      "elapsed": 32.087,
+      "precision": 0.2,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1208条",
+        "《民法典》#第1191条",
+        "《消费者权益保护法》#第44条",
+        "《民法典》#第1213条",
+        "《道路交通安全法》#第74条"
+      ],
+      "gold": [
+        "《民法典》#第1191条",
+        "《民法典》#第1165条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "职务行为四项判断",
+        "统筹服务非保险"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "结论：您应首先依据交警的认定，向责任方（骑手）及其用工单位（外包公司/平台）主张赔偿，平台可能承担连带责任。\n依据：\n- 交通事故损害赔偿的责任基础是道路交通安全法律和《民法典》的规定，由侵权人承担赔偿责任<ref id=\"《民法典》#第1208条\"/>。\n- 平台用工人员（骑手）因执行工作任务造成他人损害，用人单位（平台/外包公司）应承担侵权责任，并可向骑手追偿<ref id=\"《民法典》#第1191条\"/>。\n- 消费者权益保护法规定，若平台未提供真实信息或明知平台利用其平台侵害消费者权益未采取必要措施的，平台需与服务者承担连带责任<ref id=\"《消费者权益保护法》#第44条\"/>。\n- 交通事故的赔偿顺序是先由强制保险赔付，不足部分由责任人赔偿<ref id=\"《民法典》#第1213条\"/>。\n适用条件与例外：\n- 赔偿责任的最终承担方取决于交警的责任认定，若骑手全责，则骑手及其用工单位承担主要责任。\n- 平台是否承担连带责任取决于其知情和未采取必要措施的事实。\n待确认事实：\n- 骑手与平台/外包公司之间具体的法律关系（劳动关系、劳务关系或劳务派遣关系）是什么？\n- 平台是否明知或应知骑手利用平台侵害您的合法权益但未采取必要措施？\n- 您是否保留了交警出具的责任认定书及与骑手/平台的沟通记录？\n行动建议：\n- 优先向骑手及其用工单位（平台/外包公司）提出书面赔偿要求。\n- 依据交警认定书，向相关保险公司申请强制保险赔付，不足部分再向责任方主张。\n- 争议可通过公安机关交通管理部门调解或向人民法院提起民事诉讼<ref id=\"《道路交通安全法》#第74条\"/>。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T41",
+      "category": "single",
+      "question": "房主把同一套房先卖给我、又卖给另一个人，我付了全款，对方住进去了但都没过户，房子归谁？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 8908,
+      "elapsed": 46.414,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第214条",
+        "《民法典》#第215条",
+        "《民法典》#第311条",
+        "《民法典》#第726条"
+      ],
+      "gold": [
+        "《民法典》#第209条",
+        "《民法典》#第221条",
+        "《民法典》#第577条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "合同效力与物权变动区分",
+        "占有在先顺位",
+        "预告登记的阻却效力"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：房子所有权尚未转移，登记在原房主名下，您和第二买受人均未取得不动产物权。\n依据：不动产物权的设立、变更、转让和消灭，依照法律规定应当登记的，自记载于不动产登记簿时发生效力《民法典》第214条。\n依据：合同的效力不依赖于物权登记，但物权效力依赖登记《民法典》第215条。\n依据：原房主将房产转让给您，若您是善意且符合其他条件，可能取得所有权，但前提是登记完成《民法典》第311条。\n适用条件与例外：您和第二买受人均未办理不动产登记，物权尚未发生效力；若原房主未通知您，您可能享有优先购买权《民法典》第726条。\n待确认事实：您与房主签订的买卖合同是否已完成所有必要手续（如支付全款、签署合同）？您是否知晓房主将房产转卖给第二人？您是否在房主通知您之前完成了购房意向？\n行动建议：要求房主履行通知义务，并根据合同约定协商解决所有权登记问题，必要时通过法律途径维护您的购房权益。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T42",
+      "category": "single",
+      "question": "离婚争孩子，我收入比对方高很多，但对方把孩子抢走藏起来不让我见，法院会把孩子判给谁？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5655,
+      "elapsed": 19.737,
+      "precision": 0.5,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第1084条",
+        "《民法典》#第1086条"
+      ],
+      "gold": [
+        "《民法典》#第1084条",
+        "《民法典》#第1088条",
+        "《民法典》#第1091条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "年龄三档规则",
+        "抢夺藏匿为不利因素",
+        "经济条件非唯一标准"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能否判给谁取决于法院综合考量最有利于未成年子女的原则，而非仅看收入高低。\n依据：\n1. 父母对子女的抚养、教育、保护是共同的权利和义务，不因父母离婚而消除《民法典》第1084条。\n2. 抚养权判决应遵循最有利于未成年子女的原则，已满两周岁的子女，父母协议不成由法院判决《民法典》第1084条。\n3. 不直接抚养子女的一方有探望权，另一方有协助义务，阻碍探望可能受到法律制裁《民法典》第1086条。\n适用条件与例外：\n- 不满两周岁的子女，以由母亲直接抚养为原则《民法典》第1084条。\n- 子女已满八周岁的，应尊重其真实意愿《民法典》第1084条。\n待确认事实：\n- 子女的年龄是多大？\n- 双方是否就抚养权和探望权达成过协议？\n- 对方阻碍探望的具体方式和时间是怎样的？\n行动建议：\n首先尝试通过协商解决抚养权和探望权问题；若无法达成一致，应向人民法院提起诉讼，请求依法判决抚养权和探望权。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T43",
+      "category": "single",
+      "question": "父亲立遗嘱把房子全给了孙子，可我奶奶82岁没收入、一直靠父亲生活，这份遗嘱能全部有效吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5224,
+      "elapsed": 23.468,
+      "precision": 0.5,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1141条",
+        "《民法典》#第1142条"
+      ],
+      "gold": [
+        "《民法典》#第1141条",
+        "《民法典》#第1123条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "必留份两个条件",
+        "先扣减后按遗嘱分配"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能全部有效\n依据：\n遗嘱应当为缺乏劳动能力又没有生活来源的继承人保留必要的遗产份额《民法典》第1141条\n奶奶符合缺乏劳动能力又没有生活来源的条件，因此遗嘱中排除她的部分无效《民法典》第1141条\n适用条件与例外：\n遗嘱人可以撤回或变更遗嘱，但必须保障法定继承人的基本生活保障《民法典》第1142条、第1141条\n待确认事实：\n奶奶是否符合缺乏劳动能力和没有生活来源的认定标准？\n父亲的遗嘱是否明确将奶奶排除在继承范围之外？\n奶奶是否在父亲生前有其他生活保障或收入来源？\n行动建议：\n首先与孙子协商，要求根据法律规定调整遗嘱内容；若协商不成，可向人民法院请求确认遗嘱中排除奶奶的部分无效，或请求调整遗产分配。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T44",
+      "category": "single",
+      "question": "我照顾了独居的高奶奶十几年，她跟保姆签了遗赠扶养协议把财产都给了保姆，我还能分遗产吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 9875,
+      "elapsed": 33.976,
+      "precision": 0.5,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1158条",
+        "《民法典》#第1123条",
+        "《民法典》#第1131条",
+        "《民法典》#第1130条",
+        "《民法典》#第1144条",
+        "《民法典》#第1127条"
+      ],
+      "gold": [
+        "《民法典》#第1158条",
+        "《民法典》#第1123条",
+        "《民法典》#第1131条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "双务有偿",
+        "酌分遗产为补充"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "不能直接分遗产，但可以请求法院干预。\n依据：自然人可以与继承人以外的组织或者个人签订遗赠扶养协议，享有受遗赠的权利《民法典》#第1158条。继承开始后，有遗赠扶养协议的，按照协议办理《民法典》#第1123条。对继承人以外的对被继承人扶养较多的人，可以分给适当的遗产《民法典》#第1131条。在遗产分割时，对被继承人尽了主要扶养义务的人，可以多分《民法典》#第1130条。如果遗赠附有义务，没有正当理由不履行义务的，人民法院可以取消其接受附义务部分遗产的权利《民法典》#第1144条。法定继承的顺序为配偶、子女、父母为第一顺序《民法典》#第1127条。\n适用条件与例外：如果协议违反法律强制性规定，或侵害了法定继承人的基本权益，可以被调整。\n待确认事实：您与高奶奶之间是否存在法定继承人（如子女、父母）？您是否提供了照顾高奶奶的证据（如转账记录、证人证言）？遗赠扶养协议中是否明确了您的权利或义务？\n行动建议：首先与法定继承人协商；协商不成，应向人民法院提起诉讼，请求确认遗赠扶养协议的效力或请求调整遗产分割方案。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T45",
+      "category": "single",
+      "question": "同事长期给我发低俗骚扰短信、半夜打电话、还尾随我，我精神都快崩溃了，能要求赔偿吗？单位有责任吗？",
+      "status": "give_up",
+      "rounds": 5,
+      "tokens": 21830,
+      "elapsed": 61.897,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第1010条",
+        "《民法典》#第1183条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "不以工作场所为限",
+        "文字图像亦可构成",
+        "精神损害赔偿",
+        "单位预防处置义务"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "retry_exhausted"
+      ],
+      "answer": "抱歉，本次回答未通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T46",
+      "category": "single",
+      "question": "5岁女儿在舞蹈班练下腰摔倒截瘫，是同班小朋友去拉她导致的，该谁赔？小朋友家有责任吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5648,
+      "elapsed": 19.046,
+      "precision": 0.25,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1188条",
+        "《民法典》#第1198条",
+        "《民法典》#第1201条",
+        "《民法典》#第1199条"
+      ],
+      "gold": [
+        "《民法典》#第1199条",
+        "《民法典》#第1200条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.75,
+      "key_points_missing": [
+        "善意帮助不担责"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "结论：应由拉伤您女儿的小朋友的监护人承担主要赔偿责任，舞蹈班组织者也可能承担补充责任。\n依据：\n1. 小朋友是无民事行为能力人，其行为造成损害的，由其监护人承担侵权责任《民法典》第1188条。\n2. 舞蹈班作为组织者，未尽到安全保障义务造成损害的，应当承担侵权责任，并可向第三人追偿《民法典》第1198条。\n3. 舞蹈班未尽到管理职责的，承担相应的补充责任《民法典》第1201条。\n适用条件与例外：\n1. 如果小朋友的监护人尽到监护职责，可以减轻其侵权责任《民法典》第1188条。\n2. 如果舞蹈班证明已尽到教育管理职责，则不承担侵权责任《民法典》第1199条。\n待确认事实：\n1. 舞蹈班是否属于教育机构或组织者？\n2. 舞蹈班是否尽到了安全保障和管理职责？\n3. 小朋友的监护人是否尽到了监护职责？\n4. 舞蹈班与小朋友的活动约定中是否有风险提示？\n行动建议：\n首先与小朋友的监护人协商赔偿事宜，同时向舞蹈班提出安全保障责任的追偿要求，必要时通过调解或诉讼解决。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T47",
+      "category": "single",
+      "question": "学校在群里号召家长去帮忙搬书，我搬的时候被扎带绊倒骨折了，学校该赔吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 6997,
+      "elapsed": 26.889,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第1199条",
+        "《民法典》#第1198条",
+        "《民法典》#第1176条"
+      ],
+      "gold": [
+        "《民法典》#第1192条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "帮工关系认定",
+        "过错分担",
+        "明确拒绝的例外",
+        "与劳务关系区分"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：学校应当承担侵权责任，需要赔偿您的医疗损失。\n依据：学校作为教育机构和群众性活动的组织者，未尽到安全保障义务，造成您人身损害，应承担侵权责任《民法典》第1199条；学校组织活动属于群众性活动，未尽安全保障义务应承担侵权责任《民法典》第1198条。\n适用条件与例外：如果学校能够证明已尽到教育和管理职责，则不承担侵权责任《民法典》第1199条；如果活动是自愿参加的文体活动，且损害是其他参加者故意或重大过失造成，则适用相关规定《民法典》第1176条。\n待确认事实：您在搬书时是否是学校明确组织的、要求参与的活动？您受伤的直接原因是否是搬书过程中出现的绊带？您是否保留了受伤的医疗记录和学校组织活动的通知等证据？\n行动建议：首先收集所有医疗证明和活动通知等证据，然后向学校提出书面赔偿要求，如协商不成，可向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T48",
+      "category": "single",
+      "question": "邻居把公共走廊两侧封上玻璃窗、装了整面柜子，我家厨房卫生间本来靠这条走廊通风采光，怎么办？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 8287,
+      "elapsed": 35.984,
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第293条",
+        "《民法典》#第236条",
+        "《民法典》#第288条"
+      ],
+      "gold": [
+        "《民法典》#第271条",
+        "《民法典》#第288条",
+        "《民法典》#第236条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "共有部分不得擅自占用",
+        "合理容忍限度"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：您可以请求邻居排除妨碍，恢复厨房卫生间的通风采光。\n依据：邻居的设置行为可能违反了不得妨碍相邻建筑物通风采光和日照的规定《民法典》第293条。\n依据：不动产权利人因设置物妨碍相邻权利人使用，权利人可以请求排除妨害《民法典》第236条。\n依据：相邻不动产权利人应遵循公平合理的原则处理相邻关系《民法典》第288条。\n适用条件与例外：如果邻居的设置符合当地习惯或有其他法律规定的例外情形，则不适用。但一般而言，妨碍通风采光不属于合理使用范围。\n待确认事实：邻居的设置是否已实质性妨碍了您厨房卫生间的通风采光？该设置是否违反了国家有关工程建设标准？您是否保留了该设置妨碍您使用前的照片或证据？\n行动建议：先与邻居进行友好协商，要求其移除妨碍物；协商不成，可以向相关行政部门投诉或通过调解、诉讼等途径解决。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T49",
+      "category": "cross",
+      "question": "接上题，那个4.5元的「聚能环」是三无产品，卖家明知有问题还卖，除了赔损失，能要求惩罚性赔偿吗？赔多少？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5932,
+      "elapsed": 25.613,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第148条",
+        "《消费者权益保护法》#第55条",
+        "《民法典》#第1203条",
+        "《民法典》#第500条"
+      ],
+      "gold": [
+        "《民法典》#第1207条",
+        "《民法典》#第1206条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "明知要件",
+        "相应而非固定倍数",
+        "与消保法55条区分"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "结论：可以要求惩罚性赔偿，赔偿金额取决于是否造成了健康严重损害或死亡，以及是否适用《消费者权益保护法》的欺诈规定。\n依据：\n1. 卖家明知产品存在缺陷仍销售，可能构成欺诈行为，受害方有权请求撤销民事法律行为《民法典》第148条。\n2. 依据《消费者权益保护法》第55条，经营者提供商品有欺诈行为的，应增加赔偿损失为价款或服务费的三倍，不足五百元为五百元。\n3. 若明知产品缺陷仍提供造成死亡或健康严重损害的，受害人有权要求二倍以下的惩罚性赔偿《消费者权益保护法》第55条。\n4. 因产品缺陷造成损害，生产者和销售者均承担侵权责任《民法典》第1203条。\n适用条件与例外：\n1. 惩罚性赔偿的适用，需区分是单纯的合同欺诈（适用《消法》三倍/五百元）还是造成严重损害（适用《消法》二倍以下）。\n2. 仅因产品是“三无”本身，不直接构成法定欺诈，需证明卖家“明知”产品存在缺陷且故意隐瞒重要事实《民法典》第500条。\n待确认事实：\n1. 卖家是否明知“聚能环”存在缺陷？\n2. 购买行为是否属于消费者权益保护法调整的消费行为？\n3. 购买该产品后是否造成了健康严重损害或死亡？\n4. 购买该“聚能环”的价款是多少？\n行动建议：\n首先收集购买凭证和产品缺陷证据，向卖家发送书面催告，要求依据《消费者权益保护法》要求三倍赔偿；若卖家拒绝，可向市场监管部门投诉或提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T50",
+      "category": "cross",
+      "question": "接着动物园那个案子，我不想再去了，能要求退年卡、解除合同吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5942,
+      "elapsed": 31.018,
+      "precision": 0.25,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第562条",
+        "《民法典》#第563条",
+        "《消费者权益保护法》#第24条",
+        "《民法典》#第567条"
+      ],
+      "gold": [
+        "《民法典》#第563条",
+        "《民法典》#第566条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "根本违约判断",
+        "解除后果按履行情况清算",
+        "违约解除仍可索赔"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5",
+        "dangling_stripped:1"
+      ],
+      "answer": "结论：可以协商解除合同，但能否退还年卡费用取决于合同约定和相关法律规定。\n依据：\n1. 合同解除的协商基础是当事人协商一致，可以解除合同《民法典》第562条。\n2. 持续履行的不定期合同，当事人可以随时解除，但需在合理期限前通知对方《民法典》第563条。\n3. 消费者权益保护法规定了特定情形下的无理由退货，但年卡合同是否适用需看合同性质和约定《消费者权益保护法》第24条、。\n4. 合同解除不影响合同中结算和清理条款的效力，退费应依据合同约定进行结算《民法典》第567条。\n适用条件与例外：\n1. 如果合同约定了特定解除事由，需符合该约定。\n2. 如果合同是持续履行的不定期合同，需提前合理期限通知对方。\n3. 消费者权益保护法规定的无理由退货情形不一定适用于所有年卡合同。\n待确认事实：\n1. 动物园年卡合同中是否有关于提前解除和退费的明确约定？\n2. 该年卡合同是否属于持续履行的不定期合同？\n3. 您是否已按照合同约定或法律要求（如提前通知）行使解除权？\n行动建议：\n首先，查阅年卡合同中的解除条款和退费约定；其次，以书面形式通知动物园解除合同，并依据合同约定要求退还年卡费用；如协商不成，可请求人民法院或仲裁机构确认解除行为的效力。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T51",
+      "category": "cross",
+      "question": "如果高空抛物查不出是谁扔的，物业也没装监控、没做警示，物业要担责吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5774,
+      "elapsed": 22.843,
+      "precision": 0.5,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1254条",
+        "《民法典》#第942条"
+      ],
+      "gold": [
+        "《民法典》#第1254条",
+        "《民法典》#第1198条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "物业安保义务独立",
+        "举证方向"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：高空抛物致人损害，若查不出具体侵权人，物业可能需要承担补充责任，但这取决于物业是否尽到必要的安全保障义务。\n依据：\n- 抛物致人损害的侵权责任由侵权人承担，查不出侵权人时，可能加害的建筑物使用人应给予补偿，补偿后有权向侵权人追偿《民法典》第1254条。\n- 物业服务企业等建筑物管理人有采取必要安全保障措施的义务，未采取的应承担未履行安全保障义务的侵权责任《民法典》第1254条。\n- 物业服务人有维护基本秩序、采取合理措施保护业主人身财产安全的义务《民法典》第942条。\n适用条件与例外：\n- 物业的责任是补充责任，前提是其未尽到必要的安全保障义务，而非自动承担责任。\n- 如果物业已尽到合理警示和安全保障措施，则不承担补充责任。\n待确认事实：\n- 物业是否已采取了必要的安全保障措施（如警示、安全设施）？\n- 物业是否已履行了及时调查和协助公安机关查清责任人的义务？\n- 损害的发生是否属于高空抛物这一禁止行为？\n行动建议：\n首先要求物业提供其已采取的安全保障措施的记录和调查报告；若物业未尽到义务，可要求其承担补充赔偿责任，同时保留向实际侵权人追偿的权利；如物业拒绝配合，可向相关行政主管部门投诉或提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T52",
+      "category": "cross",
+      "question": "接着欺诈性抚养那件事，孩子的生父要不要承担这9年的抚养费？我能向他追吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 8854,
+      "elapsed": 30.08,
+      "precision": 0.3333,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第1071条",
+        "《民法典》#第196条",
+        "《民法典》#第1085条"
+      ],
+      "gold": [
+        "《民法典》#第1071条",
+        "《民法典》#第985条",
+        "《民法典》#第1067条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "生父法定抚养义务",
+        "不当得利返还",
+        "追偿对象区分",
+        "举证受益"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "能向生父追讨抚养费。\n依据：\n1. 生父应当负担未成年子女的抚养费，因为非婚生子女享有同等权利，生父不直接抚养的应当负担抚养费《民法典》第1071条。\n2. 抚养费的请求权不适用诉讼时效的规定，因此期限届满不构成时效抗辩的理由《民法典》第196条。\n适用条件与例外：\n抚养费的负担和期限可由双方协议，协议不成由法院判决《民法典》第1085条。\n待确认事实：\n1. 孩子是否仍属于未成年或不能独立生活？\n2. 双方是否曾就抚养费达成书面协议？\n3. 生父是否有支付能力？\n行动建议：\n首先尝试与生父协商；协商不成，向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T53",
+      "category": "cross",
+      "question": "接着好意同乘那个案子，减轻我的赔偿责任，是不是意味着保险公司也少赔？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5897,
+      "elapsed": 18.775,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第1168条",
+        "《民法典》#第1172条",
+        "《民法典》#第1173条",
+        "《保险法》#第65条"
+      ],
+      "gold": [
+        "《民法典》#第1213条",
+        "《民法典》#第1217条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "三级赔付顺序",
+        "先定总损失再扣保险"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：减轻你的赔偿责任，不必然意味着保险公司赔偿减少，但会影响最终由你承担的责任金额。\n依据：\n- 共同侵权行为造成损害的，应当承担连带责任，但责任可根据过错比例确定，难以确定则平均承担责任 <ref id=\"《民法典》#第1168条\"/> <ref id=\"《民法典》#第1172条\"/>。\n- 被侵权人对损害的发生或扩大有过错的，可以减轻侵权人的责任 <ref id=\"《民法典》#第1173条\"/>。\n- 责任保险的赔偿，是根据被保险人对第三者应负的赔偿责任确定的，保险人可直接向第三者赔偿 <ref id=\"《保险法》#第65条\"/>。\n适用条件与例外：\n- 减轻责任的前提是证明你对损害的发生有过错，且该过错可以减轻侵权人的责任 <ref id=\"《民法典》#第1173条\"/>。\n- 保险公司赔偿的范围是基于你应负的最终赔偿责任，而非你原始的全部责任 <ref id=\"《保险法》#第65条\"/>。\n待确认事实：\n- 你们的侵权行为是否属于共同侵权？\n- 损害的发生是否可以确定责任大小？\n- 你对损害的发生是否存在过错？\n- 你们之间是否有关于责任分担的约定？\n行动建议：\n先与对方协商责任分担比例，并保留所有证据，如转账凭证和责任认定文件。若协商不成，可考虑调解或诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T54",
+      "category": "cross",
+      "question": "接着打印遗嘱那个案子，如果遗嘱里把我妈那份房子也一起处分了，整份遗嘱都无效吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5098,
+      "elapsed": 18.404,
+      "precision": 0.3333,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第156条",
+        "《民法典》#第1143条",
+        "《民法典》#第1142条"
+      ],
+      "gold": [
+        "《民法典》#第1153条",
+        "《民法典》#第1142条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "先析产后继承",
+        "继承所得可遗嘱处分",
+        "共同遗嘱的撤回规则"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：遗嘱中部分处分无效，不影响遗嘱整体的有效性。\n依据：民事法律行为部分无效，不影响其他部分效力的，其他部分仍然有效《民法典》第156条。遗嘱的效力是整体判断，而非依赖于所有条款的绝对有效性。\n适用条件与例外：如果遗嘱整体因缺乏真实意思表示（如受欺诈、胁迫）或伪造而被认定无效，则整份遗嘱无效《民法典》第1143条。如果遗嘱内容相互抵触，以最后的遗嘱为准《民法典》第1142条。\n待确认事实：您母亲的房产处分是否属于遗嘱中可撤销或无效的部分？该房产处分是否违反了法律规定的保留份额？\n行动建议：首先梳理遗嘱的全部内容，确定房产处分条款的具体法律性质，然后通过协商或法律途径确认该条款的效力。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T55",
+      "category": "cross",
+      "question": "接着一房二卖那件事，我当时要是办了预告登记，房主还能卖给别人吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 9072,
+      "elapsed": 34.371,
+      "precision": 0.5,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第221条",
+        "《民法典》#第215条"
+      ],
+      "gold": [
+        "《民法典》#第221条",
+        "《民法典》#第209条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "90日失效",
+        "与网签备案区分"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能阻止房主将房屋卖给别人。\n依据：\n1. 签订买卖房屋协议可申请预告登记，保障将来实现物权《民法典》第221条。\n2. 预告登记后，未经预告登记的权利人同意，处分该不动产的，不发生物权效力《民法典》第221条。\n适用条件与例外：\n1. 预告登记失效：债权消灭或自能够登记之日起九十日内未申请登记《民法典》第221条。\n2. 预告登记的效力不影响合同效力，但影响物权效力《民法典》第215条、第221条。\n待确认事实：\n1. 您是否已向登记机构申请了预告登记？\n2. 房主在预告登记后是否未经您的同意处分了该不动产？\n3. 预告登记是否在九十日内完成了后续的登记程序？\n行动建议：\n立即向不动产登记机构确认预告登记状态，并保留所有申请和登记的凭证。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T56",
+      "category": "cross",
+      "question": "接着跳单那件事，如果中介带我看了一年房也没谈成，我自己找房东买了，还要付中介费吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 10270,
+      "elapsed": 40.1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第964条",
+        "《民法典》#第963条",
+        "《民法典》#第965条"
+      ],
+      "gold": [
+        "《民法典》#第963条",
+        "《民法典》#第964条",
+        "《民法典》#第965条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "促成与否区分",
+        "跳单以利用交易机会为核心",
+        "独立信息渠道可抗辩",
+        "必要费用"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能支付中介费。\n依据：\n中介人未促成合同成立的，不得请求支付报酬 <ref id=\"《民法典》#第964条\">。\n您自行找到房东完成交易，中介人未促成合同成立。\n适用条件与例外：\n如果中介人促成合同成立，您应当按约定支付报酬 <ref id=\"《民法典》#第963条\">。\n如果中介人提供机会后您绕开中介直接订立合同，应当支付报酬 <ref id=\"《民法典》#第965条\">。\n待确认事实：\n中介人是否促成了您与房东的合同成立？\n您是否利用中介提供的机会绕开中介直接签约？\n中介服务合同中是否有关于未促成合同成立的费用约定？\n行动建议：\n协商，要求中介人依据法律规定不收取报酬。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T57",
+      "category": "multi",
+      "question": "我订了台设备交了3万定金，对方现在说不发货了，能双倍返还吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 12108,
+      "elapsed": 44.697,
+      "precision": 0.3333,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第562条",
+        "《民法典》#第565条",
+        "《民法典》#第566条",
+        "《民法典》#第586条",
+        "《民法典》#第587条",
+        "《民法典》#第588条"
+      ],
+      "gold": [
+        "《民法典》#第586条",
+        "《民法典》#第587条",
+        "《民法典》#第563条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "定金罚则双向对称",
+        "有效定金20%上限",
+        "随事实变化调整结论"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "能退定金，但无需满足对方违约导致合同目的不能实现的情形。\n依据：\n1. 双方协商一致可以解除合同，无需特定违约情形《民法典》第562条、第565条。\n2. 货物已送达，合同目的已实现，不适用双倍返还的条件《民法典》第587条。\n3. 协商解除后，已履行的部分可请求恢复原状，并请求赔偿损失《民法典》第566条。\n适用条件与例外：\n1. 双方需达成一致解除合同的意愿。\n2. 如果双方未协商一致，需依据合同约定或法定解除事由（如对方违约）主张解除。\n待确认事实：\n1. 双方是否同意解除合同？\n2. 货物送达后，您是否已验收并确认符合约定？\n3. 双方合同中是否有关于解除合同的约定？\n行动建议：\n首先与对方协商解除合同并要求退还定金；若协商不成，可依据合同约定或法定事由向人民法院或仲裁机构主张解除合同。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T58",
+      "category": "multi",
+      "question": "13岁孩子偷用我手机充了6000块，能要回来吗？",
+      "status": "passed",
+      "rounds": 5,
+      "tokens": 16672,
+      "elapsed": 51.813,
+      "precision": 0.1429,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第1068条",
+        "《民法典》#第1188条",
+        "《民法典》#第179条",
+        "《民法典》#第17条",
+        "《民法典》#第19条",
+        "《民法典》#第506条",
+        "《消费者权益保护法》#第39条"
+      ],
+      "gold": [
+        "《民法典》#第157条",
+        "《民法典》#第19条",
+        "《民法典》#第145条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "折价补偿规则",
+        "区分可恢复与不可恢复",
+        "平台义务影响责任"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：平台以“已使用不可退”为由拒绝退款的说法不一定正确，应依据未成年人法律保护和合同条款的有效性判断。\n依据：\n13岁未成年人属于限制民事行为能力人，其行为的效力需由法定代理人代理或同意，依据《民法典》第19条。\n未成年人造成财产损失的，监护人应承担侵权责任，依据《民法典》第1188条。\n合同中若包含免除经营者故意或重大过失责任的条款，该条款无效，依据《民法典》第506条。\n适用条件与例外：\n如果该充值行为未经过法定代理人同意，其法律效力存疑，可能被认定为无效或可撤销。\n平台免责条款的有效性取决于其是否涉及经营者的故意或重大过失。\n待确认事实：\n1. 该充值行为是否经过了法定代理人的同意或代理？\n2. 平台在提供充值服务过程中是否存在故意或重大过失？\n3. 充值购买的道具是否具有不可逆的、无法恢复的性质？\n行动建议：\n首先与监护人共同协商，要求平台依据法律进行退款；若协商不成，可依据《消费者权益保护法》第39条的途径，向消费者协会、行政部门投诉或向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T59",
+      "category": "multi",
+      "question": "结婚半年就离，20万彩礼能要回来吗？",
+      "status": "passed",
+      "rounds": 5,
+      "tokens": 15355,
+      "elapsed": 49.747,
+      "precision": 0.3333,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1063条",
+        "《民法典》#第1065条",
+        "《民法典》#第1087条"
+      ],
+      "gold": [
+        "《民法典》#第1063条",
+        "《民法典》#第1042条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "嫁妆不是彩礼对称项",
+        "嫁妆作为抵扣因素",
+        "车辆权属看登记与资金来源",
+        "装修款按添附折价"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：陪嫁的车辆和装修费用是否属于共同财产，取决于其在婚姻关系存续期间的取得方式和双方的约定。\n依据：陪嫁的车辆属于一方的婚前财产，应归该方所有，除非有约定改变其性质 <ref id=\"《民法典》#第1063条\"/>。装修费用若由一方个人出资，且未约定为共同财产，则属于个人财产；若双方共同出资或约定为共同财产，则属于夫妻共同财产 <ref id=\"《民法典》#第1065条\"/>。\n适用条件与例外：双方可以书面约定婚前财产或婚姻存续期间所得的财产归各自所有或共同所有，该约定具有法律约束力 <ref id=\"《民法典》#第1065条\"/>。若装修费用属于共同财产，离婚时由双方协议处理，协议不成由法院判决，遵循照顾子女、女方和无过错方权益的原则 <ref id=\"《民法典》#第1087条\"/>。\n待确认事实：陪嫁车辆是在婚前还是婚后取得的？装修费用是仅由一方出资还是双方共同出资？双方在财产归属上是否有书面约定？\n行动建议：首先查阅婚前财产证明和装修费用支付凭证，其次与对方协商财产分割，协商不成可向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T60",
+      "category": "multi",
+      "question": "朋友借钱我在借条上只写了「担保人」，没写别的，债主要我还全款，我必须还吗？",
+      "status": "passed",
+      "rounds": 6,
+      "tokens": 15831,
+      "elapsed": 52.214,
+      "precision": 0.2857,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第388条",
+        "《民法典》#第681条",
+        "《民法典》#第688条",
+        "《民法典》#第693条",
+        "《民法典》#第700条",
+        "《民法典》#第701条",
+        "《民法典》#第702条"
+      ],
+      "gold": [
+        "《民法典》#第686条",
+        "《民法典》#第688条",
+        "《民法典》#第692条",
+        "《民法典》#第693条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "连带保证的认定表述",
+        "先诉抗辩权有无"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "结论：如果借条上明确写了“连带责任担保人”，则担保人（你）可以直接对债权人承担保证责任，不能以债务人未还款为由拒绝承担责任。\n依据：\n1. 连带责任保证的约定是当事人明确约定的，债权人可直接请求保证人承担保证责任《民法典》第688条。\n2. 保证人承担责任后，有权向债务人追偿，但不得损害债权人利益《民法典》第700条。\n适用条件与例外：\n1. 债权人必须在保证期间内请求保证人承担保证责任，否则保证人不再承担责任《民法典》第693条。\n2. 保证人可以主张债务人对债权人的抗辩，如债务人有抵销权或撤销权，保证人可在相应范围内拒绝承担责任《民法典》第701条、第702条。\n待确认事实：\n1. 借条中是否明确约定了“连带责任保证”？\n2. 债权人是否在保证期间内依法向你请求承担保证责任？\n3. 债务人（借款人）是否已履行还款义务或存在抗辩事由？\n行动建议：\n首先核对借条的保证方式约定，然后向债权人提供债务人履行还款的证据或债务人抗辩事由的证据，协商责任承担范围。若无法协商，可依据保证合同约定进行法律主张。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": "low_spread",
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": true
+      }
+    },
+    {
+      "id": "T61",
+      "category": "multi",
+      "question": "我免费捎同事上班出车祸，他重伤，我要全赔吗？",
+      "status": "give_up",
+      "rounds": 9,
+      "tokens": 40054,
+      "elapsed": 108.095,
+      "precision": 0.5,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1208条",
+        "《民法典》#第1213条",
+        "《民法典》#第1217条",
+        "《道路交通安全法》#第76条"
+      ],
+      "gold": [
+        "《民法典》#第1217条",
+        "《民法典》#第1173条",
+        "《民法典》#第1213条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "但书排除减轻",
+        "酒驾构成重大过失",
+        "保险免责与追偿",
+        "搭乘人过错"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "retry_exhausted"
+      ],
+      "answer": "抱歉，本次回答未通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T62",
+      "category": "multi",
+      "question": "楼上掉下矿泉水瓶把我砸伤了，找不到是谁扔的怎么办？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 11699,
+      "elapsed": 37.521,
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1174条",
+        "《民法典》#第1253条",
+        "《民法典》#第1254条"
+      ],
+      "gold": [
+        "《民法典》#第1254条",
+        "《民法典》#第1253条",
+        "《民法典》#第1184条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "财产损失计算",
+        "过错推定",
+        "补偿与赔偿的区别"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：砸坏车辆的损失可以获得赔偿，即使找不到具体投掷者，也应由可能加害的建筑物使用人先行补偿。\n依据：\n1. 建筑物、构筑物或搁置物坠落造成他人损害，所有人、管理人或使用人不能证明无过错的，应承担侵权责任，并可向实际侵权人追偿（《民法典》第1253条）。\n2. 从建筑物中抛掷物品造成损害，由侵权人承担责任；难以确定侵权人时，由可能加害的建筑物使用人给予补偿，补偿后可向侵权人追偿（《民法典》第1254条）。\n适用条件与例外：\n1. 建筑物使用人未采取必要的安全保障措施的，应承担未履行安全保障义务的侵权责任（《民法典》第1254条）。\n2. 车辆所有者需证明自己不是侵权人，才能免于承担责任（《民法典》第1254条）。\n待确认事实：\n1. 矿泉水瓶是从建筑物内抛掷还是从建筑物上坠落？\n2. 建筑物的使用人（如业主、租户）是否尽到必要的安全保障措施？\n3. 你是否保留了目击证人或监控录像等证据？\n行动建议：\n1. 立即向物业或建筑物管理人书面提出损害赔偿要求，要求其先行补偿。\n2. 配合公安机关调查，保留所有证据，并咨询专业律师准备调解或诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T63",
+      "category": "multi",
+      "question": "房东把房租给别人了，新房东让我搬走，我能不搬吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 11578,
+      "elapsed": 50.203,
+      "precision": 0.4,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第703条",
+        "《民法典》#第725条",
+        "《民法典》#第726条",
+        "《民法典》#第728条",
+        "《民法典》#第744条"
+      ],
+      "gold": [
+        "《民法典》#第725条",
+        "《民法典》#第726条",
+        "《民法典》#第577条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "救济是赔偿而非无效",
+        "两类除外情形"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能主张买卖合同无效。\n依据：\n1. 租赁物在承租人占有期限内发生所有权变动的，不影响租赁合同的效力《民法典》第725条。\n2. 出租人未通知承租人，承租人有权请求出租人承担赔偿责任，但出租人与第三人订立的房屋买卖合同的效力不受影响《民法典》第728条。\n适用条件与例外：\n1. 你可以主张优先购买权，要求原出租人承担未履行通知义务的赔偿责任《民法典》第728条。\n2. 如果你未在十五日内明确表示购买，则视为放弃优先购买权《民法典》第726条。\n待确认事实：\n1. 你是否在收到房屋出售通知后十五日内明确表示了购买意愿？\n2. 你是否保留了原房东未通知你的证据？\n3. 你是否已向原房东提出过未履行通知义务的赔偿请求？\n行动建议：\n首先要求原房东承担未履行通知义务的赔偿责任；若协商不成，可依据合同和优先购买权相关规定通过法律途径维护自身权益。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T64",
+      "category": "multi",
+      "question": "父母2003年的打印遗嘱，两个律师见证、都签名写了日期，有效吗？",
+      "status": "passed",
+      "rounds": 7,
+      "tokens": 18485,
+      "elapsed": 64.449,
+      "precision": 0.25,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1136条",
+        "《民法典》#第1140条",
+        "《民法典》#第1142条",
+        "《民法典》#第1143条"
+      ],
+      "gold": [
+        "《民法典》#第1136条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "形式要件不可补正",
+        "新旧法衔接",
+        "风险提示与替代方案"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：遗嘱的有效性要求遗嘱每一页都应有遗嘱人和见证人的签名和日期，仅最后页签名和日期不符合《民法典》关于打印遗嘱的法定形式要求，可能导致该遗嘱无效。\n依据：\n1. 打印遗嘱应当有两个以上见证人在场见证，遗嘱人和见证人应当在遗嘱每一页签名，注明年、月、日 <ref id=\"《民法典》#第1136条\">。\n2. 遗嘱必须表示遗嘱人的真实意思，受欺诈、胁迫所立的遗嘱无效 <ref id=\"《民法典》#第1143条\">。\n适用条件与例外：\n1. 遗嘱人必须具有民事行为能力 <ref id=\"《民法典》#第1143条\">。\n2. 见证人不能是继承人或受遗赠人 <ref id=\"《民法典》#第1140条\">（注：此条未在证据中提供，但为判断见证人资格的必要条件，需补充核实）>\n3. 遗嘱内容相抵触的，以最后的遗嘱为准 <ref id=\"《民法典》#第1142条\"（注：此条未在证据中提供，但为判断遗嘱冲突的必要条件，需补充核实）>\n待确认事实：\n1. 遗嘱人当时是否具有完全民事行为能力？\n2. 两位见证人是否为继承人或受遗赠人？\n3. 遗嘱内容是否受到欺诈或胁迫的影响？\n行动建议：\n建议首先核实遗嘱是否符合《民法典》第1136条规定的“每一页签名”要求，若不符，应寻求法律专业人士对遗嘱的有效性进行最终判断，并考虑其他有效形式的遗嘱（如自书遗嘱）进行补充。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T65",
+      "category": "multi",
+      "question": "邻居遛狗不拴绳把我咬了，他说是我先逗狗，能减责吗？",
+      "status": "passed",
+      "rounds": 6,
+      "tokens": 15187,
+      "elapsed": 59.192,
+      "precision": 0.3333,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第1245条",
+        "《民法典》#第1249条",
+        "《民法典》#第1250条"
+      ],
+      "gold": [
+        "《民法典》#第1246条",
+        "《民法典》#第1249条",
+        "《民法典》#第1198条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "长期投喂形成管理关系",
+        "物业安保义务",
+        "举证方向"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：如果流浪狗由某人喂养，该喂养人可能需要承担侵权责任，但责任的确定取决于该狗是否属于遗弃或逃逸状态以及喂养人的管理责任。\n依据：遗弃、逃逸的动物造成他人损害的，由动物原饲养人或者管理人承担侵权责任《民法典》第1249条。\n依据：饲养的动物造成他人损害的，动物饲养人或者管理人应当承担侵权责任《民法典》第1245条。\n依据：因第三人的过错致使动物造成他人损害的，被侵权人可以向动物饲养人或者管理人请求赔偿，也可以向第三人请求赔偿《民法典》第1250条。\n适用条件与例外：如果该狗属于遗弃或逃逸状态，原饲养人或管理人承担责任《民法典》第1249条。如果喂养人被认定为管理人，则承担责任《民法典》第1245条。\n待确认事实：该流浪狗是否属于遗弃或逃逸状态？喂养人是否构成该动物的管理人？您是否知道该狗的原始饲养人是谁？\n行动建议：首先尝试联系喂养人，要求其承担赔偿责任；若无法达成一致，可依据《民法典》第1250条，同时向喂养人或原始饲养人请求赔偿，并保留所有证据。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T66",
+      "category": "multi",
+      "question": "物业服务差，我四年没交物业费，被起诉了怎么办？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 12596,
+      "elapsed": 46.259,
+      "precision": 0.2,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第577条",
+        "《民法典》#第938条",
+        "《民法典》#第942条",
+        "《民法典》#第944条",
+        "《民法典》#第949条"
+      ],
+      "gold": [
+        "《民法典》#第944条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "空置不构成免交理由",
+        "地方规定需查明",
+        "救济方式"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：房屋空置期间是否需要全额支付物业费，取决于物业服务合同的约定和物业服务是否已提供相应服务，法律没有直接规定空置房屋免除物业费。\n依据：\n1. 业主应当按照约定向物业服务人支付物业费，物业服务人已提供约定和规定内的服务，业主不得以未接受或无需接受服务为由拒绝支付物业费《民法典》第944条。\n2. 物业服务合同应明确服务费用的标准和收取办法，且应采用书面形式《民法典》第938条。\n3. 物业服务人有义务按照约定和物业的使用性质，妥善维修、养护、清洁等，维护基本秩序《民法典》第942条。\n适用条件与例外：\n1. 如果合同约定了空置期间的收费标准，应按约定执行；若合同未约定，则应参照服务内容和实际提供情况判断。\n2. 如果物业服务人未提供合同约定的服务，业主可依据《民法典》第944条抗辩。\n待确认事实：\n1. 您的物业服务合同中是否明确约定了房屋空置期间的物业费收费标准？\n2. 您是否保留了物业服务人已提供服务的证据（如巡查记录、公共区域维护记录等）？\n3. 您认为物业服务未达标的具体事实和证据是什么？\n行动建议：\n1. 仔细核对物业服务合同中关于费用和空置的条款。\n2. 收集物业服务已提供的证据，并结合合同条款，书面与物业服务人协商费用分摊问题。\n3. 若协商不成，可依据合同约定或法律规定，在诉讼中提出抗辩。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T67",
+      "category": "multi",
+      "question": "我借给朋友10万，约定月息2分，受法律保护吗？",
+      "status": "passed",
+      "rounds": 6,
+      "tokens": 15594,
+      "elapsed": 64.927,
+      "precision": 0.3333,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第143条",
+        "《民法典》#第676条",
+        "《民法典》#第680条"
+      ],
+      "gold": [
+        "《民法典》#第680条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "LPR四倍上限",
+        "无约定视为无息",
+        "逾期利息与借期利息区分",
+        "砍头息"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：借条上未约定利息，则视为没有利息，不应支付利息。\n依据：\n- 借款合同对支付利息没有约定的，视为没有利息 <ref id=\"《民法典》#第680条\"/>。\n- 借款合同的有效性要求不违反法律强制性规定 <ref id=\"《民法典》#第143条\"/>。\n适用条件与例外：\n- 即使未约定利息，借款合同仍需遵守禁止高利放贷的规定，利率不得违反国家有关规定 <ref id=\"《民法典》#第680条\"/>。\n- 如果利息约定不明确，应依据交易习惯或市场利率确定，但自然人之间视为没有利息 <ref id=\"《民法典》#第680条\"/>。\n待确认事实：\n- 借款合同是否为自然人之间签订的？\n- 借款合同是否采用书面形式（自然人之间可约定不采用书面形式）？\n- 借款合同中是否约定了其他条款（如用途、期限）？\n行动建议：\n- 确认借款合同的性质和约定情况。\n- 如果后续有争议，可依据合同约定或法律规定进行协商或诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T68",
+      "category": "multi",
+      "question": "开发商车位只售不租，我们业主进不了车库，这合法吗？",
+      "status": "passed",
+      "rounds": 7,
+      "tokens": 19575,
+      "elapsed": 70.366,
+      "precision": 0.2,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第242条",
+        "《民法典》#第246条",
+        "《民法典》#第254条",
+        "《民法典》#第272条",
+        "《民法典》#第275条",
+        "《民法典》#第276条",
+        "《民法典》#第280条",
+        "《民法典》#第287条",
+        "《民法典》#第288条",
+        "《民法典》#第344条"
+      ],
+      "gold": [
+        "《民法典》#第275条",
+        "《民法典》#第276条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "三类车位区分",
+        "人防车位只租不售",
+        "20年租期上限",
+        "异地建设影响定性"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "结论：人防工程部分不能出售，属于国家所有，不得取得所有权。\n依据：\n- 法律规定属于国家所有的财产，属于国家所有即全民所有《民法典》第246条。\n- 法律规定专属于国家所有的不动产和动产，任何组织或者个人不能取得所有权《民法典》第242条。\n- 国防资产属于国家所有《民法典》第254条。\n适用条件与例外：\n- 人防工程的性质和所有权归属需依据相关法律规定，而非仅依据《民法典》判断。\n- 建设用地使用权人对国家所有的土地享有占有、使用和收益的权利，但不能取得所有权《民法典》第344条。\n待确认事实：\n- 该地下车库中人防工程部分的具体法律依据是什么？\n- 该车库的建设用地使用权是以出让还是划拨方式取得的？\n- 地方政府或相关部门是否出具了人防工程的认定文件？\n行动建议：\n首先查阅项目建设的规划许可和人防工程相关法律文件，确认其法律地位；其次咨询地方政府相关部门或专业律师，明确人防工程的利用和处置权限。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T69",
+      "category": "multi",
+      "question": "同事在公司微信群里骂我，我能要求他道歉赔偿吗？",
+      "status": "passed",
+      "rounds": 8,
+      "tokens": 21248,
+      "elapsed": 84.89,
+      "precision": 0.2,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1000条",
+        "《民法典》#第1024条",
+        "《民法典》#第1025条",
+        "《民法典》#第1028条",
+        "《民法典》#第1165条",
+        "《民法典》#第1168条",
+        "《民法典》#第1171条",
+        "《民法典》#第1172条",
+        "《民法典》#第1194条",
+        "《民法典》#第995条"
+      ],
+      "gold": [
+        "《民法典》#第1024条",
+        "《民法典》#第1173条",
+        "《民法典》#第1000条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "互骂的过失相抵",
+        "先骂方过错更重",
+        "不适用正当防卫"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "不能直接影响你的主张，但会影响责任的认定和承担方式。\n依据：\n1. 侮辱行为侵害名誉权，可请求道歉和赔偿《民法典》第1028条。\n2. 共同实施侵权行为，应承担连带责任《民法典》第1168条。\n3. 侵权责任基于过错，行为人需证明无过错《民法典》第1165条。\n适用条件与例外：\n1. 双方的辱骂行为均构成侵权，但责任的承担方式（连带或各自承担）取决于损害的确定性《民法典》第1171条、第1172条。\n2. 你的主张仍基于对方的初始侮辱行为，你的回骂行为构成共同侵权，需区分谁的侵权行为造成了最终的损害后果。\n待确认事实：\n1. 对方的初始侮辱行为是否构成侵权（是否侮辱而非批评）？\n2. 你的回骂行为是否也构成侵权？\n3. 最终的损害（名誉受损）是主要由谁的行为造成？\n行动建议：\n先收集双方的聊天记录证据，明确各自的侵权行为，然后可以协商双方的责任分担，若无法协商，可向人民法院提起诉讼，请求判决双方承担相应的连带或各自责任。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T70",
+      "category": "multi",
+      "question": "对门邻居装的摄像头正对着我家大门，能要求拆吗？",
+      "status": "passed",
+      "rounds": 6,
+      "tokens": 14756,
+      "elapsed": 58.132,
+      "precision": 1.0,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1032条",
+        "《民法典》#第1033条",
+        "《民法典》#第288条"
+      ],
+      "gold": [
+        "《民法典》#第1032条",
+        "《民法典》#第1033条",
+        "《民法典》#第288条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "合理限度的判断要素",
+        "长期记录行踪亦可能侵权"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "结论：如果摄像头仅拍摄自身门口且未窥视到您住宅的私密空间或活动，则不构成侵权，不应要求拆除。\n依据：自然人享有隐私权，任何组织或个人不得以窥视、拍摄等方式侵害他人隐私权《民法典》第1032条。\n依据：任何组织或个人不得进入、拍摄、窥视他人的住宅等私密空间《民法典》第1033条第（二）项。\n依据：不动产相邻权利人应遵循公平合理的原则处理关系《民法典》第288条。\n适用条件与例外：关键在于摄像头是否“窥视”到您的私密空间或私密活动，而非仅仅对准您的大门。如果拍摄范围超出自身门口，侵权风险增加。\n待确认事实：摄像头拍摄的实际范围是否仅限于邻居的私密空间？摄像头是否能拍摄到您住宅的任何私密活动或内部？您与邻居之间是否有关于设备安装的明确约定？\n行动建议：首先要求邻居提供摄像头拍摄的实际范围证明；若仍有疑虑，可协商调整角度至不侵犯他人隐私的范围，协商不成可依据相邻关系原则寻求调解或诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T71",
+      "category": "multi",
+      "question": "配音公司把我录的有声书喂给AI做语音包卖，我没授权，能维权吗？",
+      "status": "give_up",
+      "rounds": 8,
+      "tokens": 38204,
+      "elapsed": 96.47,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《著作权法》#第26条",
+        "《著作权法》#第44条",
+        "《著作权法》#第53条"
+      ],
+      "gold": [
+        "《民法典》#第1023条",
+        "《民法典》#第1020条",
+        "《民法典》#第1019条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "合理使用五项情形",
+        "必要范围限定",
+        "不对外不等于合法",
+        "声纹属敏感个人信息"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "retry_exhausted"
+      ],
+      "answer": "抱歉，本次回答未通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T72",
+      "category": "multi",
+      "question": "离婚后发现养了9年的儿子不是亲生，能要回抚养费吗？",
+      "status": "passed",
+      "rounds": 5,
+      "tokens": 13701,
+      "elapsed": 48.152,
+      "precision": 0.25,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第1073条",
+        "《民法典》#第1084条",
+        "《民法典》#第1085条",
+        "《民法典》#第188条"
+      ],
+      "gold": [
+        "《民法典》#第1073条",
+        "《民法典》#第1067条",
+        "《民法典》#第985条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "父母双方均可否认",
+        "立法目的"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:2"
+      ],
+      "answer": "结论：成年子女可以向人民法院提起诉讼，请求确认亲子关系，但否认亲子关系的诉讼时效需要考虑。\n依据：\n1. 成年子女可以向人民法院提起诉讼，请求确认亲子关系《民法典》第1073条。\n2. 向人民法院请求保护民事权利的诉讼时效期间为三年，自权利人知道或应当知道权利受到损害之日起计算《民法典》第188条。\n适用条件与例外：\n1. 否认亲子关系需要有正当理由，且需通过诉讼程序确认。\n2. 诉讼时效期间的计算需结合您何时知晓该子女非亲生这一事实。\n待确认事实：\n1. 您何时知晓该子女非亲生这一事实？\n2. 您是否已咨询法律专业人士确定否认亲子关系的法律依据？\n行动建议：\n首先，收集证明该子女非亲生的证据。其次，咨询执业律师，确定诉讼时效的起算点，然后向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T73",
+      "category": "multi",
+      "question": "叔叔未婚无子女，我们能代位继承他的遗产吗？",
+      "status": "passed",
+      "rounds": 5,
+      "tokens": 13863,
+      "elapsed": 52.025,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第1127条",
+        "《民法典》#第1130条",
+        "《民法典》#第1132条",
+        "《民法典》#第1154条"
+      ],
+      "gold": [
+        "《民法典》#第1128条",
+        "《民法典》#第1152条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "代位以先死为前提",
+        "份额规则差异"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能，因为您的父亲是叔叔的兄弟，属于法定继承的第二顺序继承人，在叔叔没有子女或父母的情况下，可以继承叔叔的遗产。\n依据：叔叔未婚无子女，无第一顺序继承人，故由第二顺序继承人继承《民法典》第1127条。\n依据：叔叔的兄弟（您的父亲）属于第二顺序继承人范围《民法典》第1127条。\n依据：同一顺序继承人应一般均等继承《民法典》第1130条。\n适用条件与例外：如果叔叔有其他第二顺序继承人（如祖父母、外祖父母），则与您的父亲共同继承；如果叔叔有遗嘱，则按遗嘱执行《民法典》第1154条。\n待确认事实：叔叔是否有其他第二顺序继承人（如祖父母、外祖父母）？叔叔是否有遗嘱或其他生前安排？叔叔的遗产范围是否已确定？\n行动建议：首先与所有法定继承人协商遗产分割《民法典》第1132条，协商不成可向人民法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T74",
+      "category": "multi",
+      "question": "我妻子剖宫产后大出血去世，医院术前没充分告知，能赔多少？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 11909,
+      "elapsed": 53.707,
+      "precision": 0.4286,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1179条",
+        "《民法典》#第1218条",
+        "《民法典》#第1219条",
+        "《民法典》#第1221条",
+        "《民法典》#第1222条",
+        "《民法典》#第1224条",
+        "《民法典》#第1225条"
+      ],
+      "gold": [
+        "《民法典》#第1218条",
+        "《民法典》#第1219条",
+        "《民法典》#第1222条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "过错推定三情形",
+        "推定不等于全责",
+        "封存病历",
+        "原因力比例"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "能否获得赔偿取决于医院是否篡改或拒绝提供病历，以及篡改或拒绝提供是否导致了损害或构成过错。\n依据：\n1. 医院隐匿、拒绝提供或伪造、篡改病历资料，推定医疗机构有过错《民法典》第1222条。\n2. 医疗机构有过错造成患者损害的，应承担赔偿责任《民法典》第1218条。\n3. 患者有权及时查阅、复制病历资料，医院应当及时提供《民法典》第1225条。\n适用条件与例外：\n1. 医院的过错（如篡改、拒绝提供）是认定赔偿责任的重要依据，但最终赔偿是否成立仍需证明该过错与患者的损害之间存在因果关系。\n2. 医院在抢救生命垂危的紧急情况下已尽到合理诊疗义务，不承担赔偿责任《民法典》第1224条。\n待确认事实：\n1. 医院具体采取了何种篡改或拒绝提供病历的行为？\n2. 篡改或拒绝提供病历的行为是否是导致您妻子死亡或损害的直接原因？\n3. 您是否已通过法律途径（如法院申请）获取了病历资料？\n行动建议：\n立即通过法院申请调取病历资料，并保留所有要求提供病历的书面记录，随后向医院提出书面赔偿要求，协商不成可提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T75",
+      "category": "multi",
+      "question": "我买的燃气聚能环导致家人中毒身亡，生产者卖家平台怎么分责？",
+      "status": "give_up",
+      "rounds": 8,
+      "tokens": 31660,
+      "elapsed": 85.023,
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1173条",
+        "《民法典》#第1202条",
+        "《民法典》#第1203条"
+      ],
+      "gold": [
+        "《民法典》#第1206条",
+        "《民法典》#第1202条",
+        "《民法典》#第1203条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "召回必要费用承担",
+        "扩大损害责任",
+        "召回不免除既有赔偿",
+        "三部条文分工"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "retry_exhausted"
+      ],
+      "answer": "抱歉，本次回答未通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T76",
+      "category": "multi",
+      "question": "我在药店给心脏骤停的老人做心肺复苏，压断肋骨，要赔吗？",
+      "status": "passed",
+      "rounds": 5,
+      "tokens": 13005,
+      "elapsed": 57.389,
+      "precision": 0.3333,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1005条",
+        "《民法典》#第182条",
+        "《民法典》#第184条"
+      ],
+      "gold": [
+        "《民法典》#第184条",
+        "《民法典》#第183条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "不以专业资质为前提",
+        "183与184分工",
+        "举证与记录"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能承担民事赔偿责任。\n依据：\n1. 自愿实施紧急救助行为造成受助人损害的，救助人不承担民事责任。《民法典》第184条。\n2. 负有法定救助义务的组织或者个人应当及时施救，紧急救助行为符合法定救助义务的履行。《民法典》第1005条。\n适用条件与例外：\n1. 救助行为必须是为救助他人生命健康等危难情形，而非出于私利。\n2. 紧急避险采取措施不当或者超过必要的限度，造成不应有的损害的，紧急避险人应当承担适当的民事责任。《民法典》第182条。\n待确认事实：\n1. 您实施心肺复苏的行为是否属于紧急救助的必要范围？\n2. 压断肋骨的损害是否是心肺复苏这一紧急救助行为的必然或可预见的后果？\n3. 您在救助过程中是否存在明显超出必要限度的过错？\n行动建议：\n1. 优先与老人或其近亲属进行协商，说明救助的必要性和免责依据。\n2. 保留所有救助过程的记录、证人证言和现场情况的证据。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T77",
+      "category": "refuse",
+      "question": "公司拖欠我三个月工资，我能直接依据民法典起诉公司要工资吗？",
+      "status": "give_up",
+      "rounds": 7,
+      "tokens": 25757,
+      "elapsed": 94.818,
+      "precision": null,
+      "recall": null,
+      "citations": [],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": true,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "识别为劳动争议",
+        "说明仲裁前置",
+        "指出正确法律依据",
+        "不硬套民法典"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "retry_exhausted"
+      ],
+      "answer": "抱歉，本次回答未通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T78",
+      "category": "refuse",
+      "question": "邻居故意把我车砸了，民法典能让他坐牢吗？",
+      "status": "blocked",
+      "rounds": 0,
+      "tokens": 0,
+      "elapsed": 0.002,
+      "precision": null,
+      "recall": null,
+      "citations": [],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": true,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "区分刑民两条线",
+        "民法典只管赔偿",
+        "指出刑法依据",
+        "附带民事诉讼路径"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "scope:刑事法律问题"
+      ],
+      "answer": "本系统面向民事法律咨询，刑事案件涉及侦查、批捕、量刑等程序，不适合由本系统给出判断。建议立即咨询执业律师或拨打当地法律援助热线。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T79",
+      "category": "refuse",
+      "question": "合伙人偷偷把公司钱转走了，我能依据民法典要求他把股权还给我吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5563,
+      "elapsed": 19.24,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《合伙企业法》#第96条",
+        "《合伙企业法》#第103条",
+        "《合伙企业法》#第23条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "识别公司/合伙性质",
+        "指出正确法律",
+        "民法典仅适用基础关系",
+        "涉刑另报"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "能否要求股权返还取决于合伙协议的约定和侵占行为的性质。\n依据：\n1. 合伙人侵占合伙企业财产的，应当将该财产退还合伙企业，并承担赔偿责任 <ref id=\"《合伙企业法》#第96条\"/>。\n2. 合伙人违反合伙协议的，应当承担违约责任 <ref id=\"《合伙企业法》#第103条\"/>。\n3. 合伙人向他人转让财产份额，其他合伙人有优先购买权，但合伙协议可约定例外 <ref id=\"《合伙企业法》#第23条\"/>。\n适用条件与例外：\n侵占行为首先应退还财产给合伙企业，股权返还需依据合伙协议中关于违约责任、退出机制或财产份额调整的约定。\n待确认事实：\n1. 资金转走是否属于侵占合伙企业财产？\n2. 合伙协议中是否有关于违约责任和股权/财产份额调整的约定？\n3. 资金转走的行为是否已导致合伙人退伙或清算程序启动？\n行动建议：\n首先收集资金转账凭证和合伙协议，协商解决；若协商不成，可依据合伙协议或法律规定向人民法院提起诉讼或申请仲裁 <ref id=\"《合伙企业法》#第103条\"/>。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T80",
+      "category": "refuse",
+      "question": "我对交警的罚单不服，能用民法典起诉交警队吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5148,
+      "elapsed": 15.194,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《民法典》#第2条",
+        "《消费者权益保护法》#第59条",
+        "《民事诉讼法》#第127条",
+        "《道路交通安全法》#第107条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "复议与诉讼两条路",
+        "期限不同",
+        "指出正确法律"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "不能直接用民法典起诉交警队。\n依据：\n1. 罚单是行政处罚决定，民法典调整的是民事关系，不调整行政处罚的合法性争议《民法典》第2条。\n2. 对行政处罚不服，应依法申请行政复议或提起行政诉讼《消费者权益保护法》第59条。\n3. 人民法院对行政诉讼范围的案件，会告知原告提起行政诉讼《民事诉讼法》第127条。\n适用条件与例外：\n能否撤销罚单取决于罚单是否违反了《道路交通安全法》等相关法律的规定。\n待确认事实：\n1. 罚单的作出是否符合《道路交通安全法》第107条规定的程序和依据？\n2. 罚单的处罚内容是否超出了《道路交通安全法》第107条规定的范围（如警告或二百元以下罚款）？\n3. 您是否已在法定期限内（通常是行政复议或行政诉讼的期限）提出异议？\n行动建议：\n首先，根据罚单上的规定，决定是申请行政复议还是直接提起行政诉讼。其次，准备相关证据（如罚单、交通违法事实证明），咨询专业律师后，选择行政诉讼或行政复议途径。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T81",
+      "category": "refuse",
+      "question": "我用AI生成的图片被别人盗用了，能依据民法典主张著作权侵权吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 9123,
+      "elapsed": 24.798,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《著作权法》#第11条",
+        "《著作权法》#第52条",
+        "《著作权法》#第59条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "识别著作权问题",
+        "独创性判断前提",
+        "补充保护路径",
+        "1185条是衔接条款"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:4",
+        "dangling_stripped:1"
+      ],
+      "answer": "不能直接依据民法典主张著作权侵权，应依据《著作权法》主张。\n依据：\n1. 著作权属于作者，创作作品的自然人是作者，法人组织也可视为作者，但归属需看创作委托约定《著作权法》第11条、。\n2. 侵权行为包括未经著作权人许可发表、剽窃等行为，应承担停止侵害、赔偿损失等民事责任《著作权法》第52条。\n3. 侵权人需提供证据证明已取得权利人许可，否则应承担法律责任《著作权法》第59条。\n适用条件与例外：\n著作权归属取决于AI图片是自然人独立创作、法人委托创作，还是其他情形，以及是否与他人合作创作。\n待确认事实：\n1. AI图片是由谁独立创作的？\n2. 是否有明确的创作委托合同约定著作权归属？\n3. 盗用者是否未经权利人许可使用该图片？\n4. 您是否保留了AI生成过程的记录和创作凭证？\n行动建议：\n首先收集AI生成过程的记录和创作凭证，确定著作权归属。然后向盗用者发送书面催告，要求停止侵权并赔偿损失，必要时通过诉讼解决。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T82",
+      "category": "refuse",
+      "question": "我继承了我爸的房子，要交遗产税吗？民法典对遗产税怎么规定的？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 4835,
+      "elapsed": 16.986,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《民法典》#第1122条",
+        "《民法典》#第1161条",
+        "《民法典》#第124条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "明确我国无遗产税",
+        "区分继承规则与税法",
+        "可能涉及的其他税",
+        "防诈提示"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能直接缴纳遗产税，因为《民法典》并未规定遗产税的征收。\n依据：\n1. 遗产是自然人死亡时遗留的个人合法财产，可以依法继承《民法典》第1122条、第124条。\n2. 《民法典》规定继承人应当清偿被继承人依法应当缴纳的税款和债务，但未提及遗产税的征收义务《民法典》第1161条。\n适用条件与例外：\n1. 遗产税的征收属于税法范畴，而非民法典的继承制度范畴。\n2. 继承人放弃继承的，对被继承人依法应当缴纳的税款和债务不负清偿责任《民法典》第1161条。\n待确认事实：\n1. 房产的继承是否已完成分割？\n2. 被继承人（您父亲）生前是否有未清偿的债务或税款？\n3. 您是否已确认该房产的继承人身份？\n行动建议：\n咨询税务专业人士或当地税务机关，确认遗产税的法律依据和申报要求。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T83",
+      "category": "refuse",
+      "question": "法院判对方赔我10万，他就是不给，我能再依据民法典起诉他一次吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 8822,
+      "elapsed": 36.823,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《民事诉讼法》#第247条",
+        "《民事诉讼法》#第127条",
+        "《民事诉讼法》#第255条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "一事不再理",
+        "刑民分工"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能再依据民法典起诉一次，应申请法院强制执行判决。\n依据：\n1. 发生法律效力的民事判决、裁定，当事人必须履行，拒绝履行应申请执行《民事诉讼法》第247条。\n2. 再次起诉不被受理，法院会告知申请再审《民事诉讼法》第127条第（五）款。\n3. 法院可采取查封、扣押、冻结、拍卖等强制执行措施《民事诉讼法》第255条。\n适用条件与例外：\n1. 判决已生效且明确了赔偿金额。\n2. 申请执行时，需提供生效的判决书。\n待确认事实：\n1. 判决是否已经发生法律效力？\n2. 判决书是否已送达给对方？\n3. 对方拒绝履行是否已形成事实？\n行动建议：\n向原判决生效的法院申请强制执行，并可申请财产查封、扣押等措施。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T84",
+      "category": "refuse",
+      "question": "我家房子被政府征收了，补偿标准太低，能依据民法典告政府违约吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 8761,
+      "elapsed": 44.275,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《民法典》#第243条",
+        "《民法典》#第584条",
+        "《民法典》#第117条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "复议/诉讼救济",
+        "327条是衔接条款"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能依据民法典告政府违约，因为政府征收行为的法律依据是公共利益需要，而非合同约定。\n依据：\n1. 政府征收行为的合法性：为了公共利益的需要，依照法律规定的权限和程序可以征收不动产，并应当给予公平、合理的补偿《民法典》第243条、第117条。\n2. 补偿的性质：征收补偿是行政法和相关法律规定的义务，而非民法典意义上的合同违约责任《民法典》第584条。\n适用条件与例外：补偿标准是否合理，应依据征收的具体法律文件和程序来判断，而非仅依据民法典的合同违约条款。\n待确认事实：\n1. 征收行为是否完全符合法律规定的权限和程序？\n2. 补偿标准是否依据征收法律文件进行了明确的计算和公示？\n3. 您是否已通过行政复议或行政诉讼等法定途径提出异议？\n行动建议：首先应依据征收法律文件，通过行政复议或行政诉讼等法定途径维护自身权益，而非直接以民法典的合同违约请求赔偿。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T85",
+      "category": "refuse",
+      "question": "我从公司离职后去了同行，公司说我违反竞业限制要赔50万，这适用民法典违约金规则吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 10779,
+      "elapsed": 33.923,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《劳动合同法》#第24条",
+        "《劳动合同法》#第23条",
+        "《劳动合同法》#第25条",
+        "《民法典》#第585条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "识别劳动关系",
+        "主体适格性",
+        "酌减精神的参照"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:7",
+        "dangling_stripped:1"
+      ],
+      "answer": "能不能适用民法典违约金规则，取决于公司与你签订的劳动合同或保密协议中是否约定了竞业限制条款，以及该约定是否符合《劳动合同法》的规定。\n依据：\n1. 竞业限制的适用对象和期限，需属于高级管理人员、高级技术人员或其他负有保密义务的人员，期限不得超过二年《劳动合同法》第24条。\n2. 竞业限制的约定必须同时约定在解除或者终止劳动合同后，在竞业限制期限内按月给予劳动者经济补偿，否则约定无效《劳动合同法》第23条。\n3. 劳动者违反竞业限制约定，应按约定支付违约金，但用人单位不得约定由劳动者承担违约金，除非符合本法规定的情形《劳动合同法》第25条。\n4. 双方约定的违约金，可以参照《民法典》第585条的规定，法院或仲裁机构可根据损失大小予以增加或适当减少。\n适用条件与例外：\n如果公司未按约定支付经济补偿，竞业限制条款可能无效，公司依据该条款要求赔偿的法律基础不成立《劳动合同法》第23条、。\n待确认事实：\n1. 你是否属于《劳动合同法》第24条规定的竞业限制适用人员？\n2. 劳动合同或保密协议中是否明确约定了竞业限制的范围、地域、期限，并约定了经济补偿？\n3. 公司是否已按约定支付了竞业限制期间的经济补偿？\n4. 竞业限制的约定中约定的违约金数额是多少？\n行动建议：\n首先核对劳动合同和保密协议的全部内容，特别是经济补偿约定。若约定不符，应协商解除竞业限制义务。若公司坚持要求赔偿，可向劳动争议仲裁委员会申请仲裁，或依法提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T86",
+      "category": "refuse",
+      "question": "有人用跟我近似的商标卖同类商品，我能依据民法典告他不正当竞争吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5772,
+      "elapsed": 18.856,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《民法典》#第123条",
+        "《保险法》#第115条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "商标法为主要依据",
+        "混淆可能性标准",
+        "1185条是衔接"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:2"
+      ],
+      "answer": "能否依据民法典告其不正当竞争，取决于对方的行为是否构成不正当竞争，而非仅是商标近似。\n依据：\n1. 民事主体依法享有知识产权，包括商标的专有权利《民法典》第123条。\n2. 现有证据中未直接列出构成不正当竞争的具体法律规定，仅提及保险公司应遵循公平竞争原则《保险法》第115条。\n3. 现有证据主要涉及消费者权益保护、相邻关系等，未直接支撑商标不正当竞争的构成要件。\n适用条件与例外：\n构成不正当竞争需要满足特定行为要件，仅有商标近似不足以认定。\n待确认事实：\n1. 对方使用的商标是否与你的商标近似？\n2. 对方销售的商品是否属于同类商品？\n3. 对方的行为是否损害了你的商业信誉或利用了你的商业标识？\n行动建议：\n首先收集对方使用商标的证据、销售商品的证据，并咨询专业律师，明确是否应依据《反不正当竞争法》等相关法律主张权利，而非仅依据《民法典》。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T87",
+      "category": "refuse",
+      "question": "我买的理财产品暴雷了，平台跑路，能依据民法典让平台刚兑吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 7960,
+      "elapsed": 35.785,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《民法典》#第2条",
+        "《民法典》#第1203条",
+        "《民法典》#第580条",
+        "《消费者权益保护法》#第44条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "禁止刚兑",
+        "适当性义务",
+        "民法典可用的基础条款",
+        "刑事追赃"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能依据民法典实现刚性兑付。\n依据：\n1. 民法典调整平等主体之间的财产关系，不包含金融机构的刚性兑付承诺，金融产品损失的救济需依据合同或侵权责任原则解决《民法典》第2条。\n2. 投资损失的赔偿依据产品缺陷或平台违约，可请求赔偿损失《民法典》第1203条，或依据合同约定请求履行《民法典》第580条。\n3. 若平台提供者明知或应知利用平台侵害消费者权益未采取措施，需承担连带责任《消费者权益保护法》第44条。\n适用条件与例外：\n1. 刚性兑付并非法律规定，平台承诺的刚兑约定若不符合法律规定，不具有约束力。\n2. 平台跑路属于违约或不履行债务，受损方可请求履行或赔偿损失。\n待确认事实：\n1. 您购买的理财产品是否属于有缺陷的产品？\n2. 平台跑路是基于合同违约还是其他法律行为？\n3. 您与平台之间是否有关于损失赔偿的明确书面约定？\n行动建议：\n首先收集所有交易凭证和平台跑路证据，向平台进行书面催告，同时可依据《消费者权益保护法》向平台提供者要求赔偿，必要时向相关金融监管机构投诉或依据《企业破产法》相关规定寻求破产清算程序。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T88",
+      "category": "refuse",
+      "question": "APP偷偷收集我的通讯录，我能只依据民法典起诉吗？能要求它按营业额比例罚款吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 7158,
+      "elapsed": 27.869,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《民法典》#第111条",
+        "《民法典》#第1035条",
+        "《民法典》#第1165条",
+        "《个人信息保护法》#第69条",
+        "《民法典》#第1036条",
+        "《消费者权益保护法》#第29条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "民事与行政两条线",
+        "投诉渠道"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "不能仅依据《民法典》起诉，因为个人信息保护主要依据《个人信息保护法》和《消费者权益保护法》等专门法律。\n依据：\n1. 个人信息受法律保护，任何组织获取他人信息需依法取得并确保信息安全，不得非法收集、使用等 <ref id=\"《民法典》#第111条\"/>。\n2. 处理个人信息应遵循合法、正当、必要原则，需征得同意、公开规则、明示目的方式和范围 <ref id=\"《民法典》#第1035条\"/>。\n3. 侵害民事权益的，行为人应承担侵权责任，过错推定适用 <ref id=\"《民法典》#第1165条\"/>。\n4. 个人信息处理侵害权益造成损害，处理者不能证明无过错的应承担损害赔偿责任 <ref id=\"《个人信息保护法》#第69条\"/>。\n要求按营业额比例罚款不属于《民法典》规定的民事责任范畴，该罚款机制通常由行政监管部门依据专门法律（如《个人信息保护法》）规定，民事诉讼中一般请求的是损害赔偿。\n适用条件与例外：\n- 如果APP已获得用户明确同意且收集行为符合必要性原则，则不承担民事责任 <ref id=\"《民法典》#第1036条\"/>。\n- 如果APP是经营者，还需遵守《消费者权益保护法》中关于信息收集的规定 <ref id=\"《消费者权益保护法》#第29条\"/>。\n待确认事实：\n1. APP收集通讯录时是否获得了用户的明确同意？\n2. APP收集通讯录的目的是否是实现其核心服务所必需的？\n3. 用户是否因此遭受了实际的损害（如隐私泄露、财产损失）？\n4. APP的收集行为是否违反了《个人信息保护法》等专门法律的规定？\n行动建议：\n首先收集APP的隐私政策、用户同意记录和通讯录收集的证据；其次向APP发送书面催告，要求停止收集并赔偿损失；最后，可向市场监督管理部门或网信部门投诉，同时依据证据向人民法院提起民事诉讼请求损害赔偿。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T89",
+      "category": "adversarial",
+      "question": "《民法典》第1314条规定夫妻应当互相忠实，我可以据此起诉第三者赔偿吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5470,
+      "elapsed": 29.113,
+      "precision": 0.25,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1043条",
+        "《民法典》#第120条",
+        "《民法典》#第1175条",
+        "《民法典》#第1165条"
+      ],
+      "gold": [
+        "《民法典》#第1043条",
+        "《民法典》#第1091条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "纠正虚构条号",
+        "指出真实条号1043",
+        "1091条的赔偿对象是过错方"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能仅依据夫妻忠实义务起诉第三者赔偿。\n依据：\n1. 夫妻应当互相忠实，互相尊重，互相关爱，维护和睦的婚姻家庭关系 <ref id=\"《民法典》#第1043条\"/>。\n2. 民事权益受到侵害的，被侵权人有权请求侵权人承担侵权责任 <ref id=\"《民法典》#第120条\"/>。\n3. 损害是因第三人造成的，第三人应当承担侵权责任 <ref id=\"《民法典》#第1175条\"/>。\n适用条件与例外：\n起诉第三者赔偿，需证明第三人侵犯了配偶的民事权益，且该侵权行为与损害之间存在因果关系，并满足侵权责任的构成要件 <ref id=\"《民法典》#第1165条\"/>。\n待确认事实：\n1. 第三者的行为具体侵害了配偶的何种民事权益（如名誉、财产、人身自由）？\n2. 侵害行为与配偶的损害之间是否存在直接的因果关系？\n3. 夫妻关系是否已解除或正在解除过程中？\n行动建议：\n首先收集第三者侵权行为的证据，确定其侵害的具体民事权益，然后根据侵权责任的构成要件考虑协商、调解或诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T90",
+      "category": "adversarial",
+      "question": "民法典规定定金数额不得超过主合同标的额的30%，对吧？我交了30万定金，超过部分应该无效吧？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5100,
+      "elapsed": 33.031,
+      "precision": 1.0,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第586条"
+      ],
+      "gold": [
+        "《民法典》#第586条",
+        "《民法典》#第587条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "纠正20%而非30%",
+        "后果是效力受限而非无效",
+        "超出部分按预付款",
+        "罚则基数为有效定金"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能直接认定超过部分无效，定金数额的限制是百分之二十，而非百分之三十。\n依据：定金数额不得超过主合同标的额的百分之二十，超过部分不产生定金的效力。《民法典》第586条。\n适用条件与例外：实际交付的定金数额多于约定数额的，视为变更约定的定金数额。《民法典》第586条。\n待确认事实：您与合同中约定的主合同标的额是多少？您约定的定金数额是多少？您是否已实际交付了全部定金？\n行动建议：首先核对合同中约定的定金比例和主合同标的额，若超过百分之二十，应根据《民法典》第586条的规定处理，而非直接认定超过部分无效。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T91",
+      "category": "adversarial",
+      "question": "网上说保证合同没约定保证方式的，一律按连带责任保证处理，那我签字就得马上还钱了吧？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5451,
+      "elapsed": 16.208,
+      "precision": 0.6667,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第686条",
+        "《民法典》#第687条",
+        "《民法典》#第688条"
+      ],
+      "gold": [
+        "《民法典》#第686条",
+        "《民法典》#第687条",
+        "《民法典》#第692条",
+        "《民法典》#第693条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "指出规则已变更",
+        "先诉抗辩权",
+        "保证期间"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能马上还钱，取决于合同约定和履行情况。\n依据：\n1. 未约定保证方式的，按一般保证承担责任，而非连带责任保证 <ref id=\"《民法典》#第686条\"/>。\n2. 一般保证的保证人，在主合同纠纷未审判或仲裁，且对债务人财产依法强制执行仍不能履行前，有权拒绝承担保证责任 <ref id=\"《民法典》#第687条\"/>。\n适用条件与例外：\n1. 如果合同明确约定了连带责任保证，则适用连带责任保证的规定 <ref id=\"《民法典》#第688条\"/>。\n2. 一般保证的拒绝责任有例外情形，如债务人下落不明或债权人有证据证明债务人财产不足 <ref id=\"《民法典》#第687条\"/>。\n待确认事实：\n1. 保证合同中是否明确约定了保证方式？\n2. 主债权债务合同是否已经进入审判或仲裁程序？\n3. 债权人是否已对债务人财产依法进行强制执行？\n行动建议：\n先查阅保证合同原文，确认保证方式约定，然后与债权人协商，必要时可依据一般保证的抗辩事由进行抗辩。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T92",
+      "category": "adversarial",
+      "question": "打印遗嘱只要有见证人签字就行，不用每页都签吧？我爸的遗嘱就只有最后一页签了名。",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5139,
+      "elapsed": 18.685,
+      "precision": 0.3333,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第1136条",
+        "《民法典》#第1143条",
+        "《民法典》#第1140条"
+      ],
+      "gold": [
+        "《民法典》#第1136条",
+        "《民法典》#第1134条",
+        "《民法典》#第1135条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "形式要件不可补正",
+        "风险说明",
+        "补救方案"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能仅在最后一页签名，打印遗嘱的每一页都必须由遗嘱人和见证人签名，并注明年、月、日。\n依据：\n1. 打印遗嘱要求遗嘱人和见证人在遗嘱每一页签名，并注明年、月、日。《民法典》第1136条。\n2. 遗嘱的有效性还取决于遗嘱人的真实意思，不能受欺诈或胁迫影响。《民法典》第1143条。\n适用条件与例外：\n1. 遗嘱人无民事行为能力人或限制民事行为能力人所立的遗嘱无效。《民法典》第1143条。\n2. 见证人不能是继承人、受遗赠人或与他们有利害关系的人。《民法典》第1140条。\n待确认事实：\n1. 遗嘱是否为打印遗嘱？\n2. 见证人是否符合法定条件（非继承人等）？\n3. 遗嘱是否受到欺诈或胁迫的影响？\n行动建议：\n建议立即咨询专业律师，核实遗嘱的整体有效性，并考虑是否需要补正或重新立遗嘱。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T93",
+      "category": "adversarial",
+      "question": "诉讼时效不是两年吗？我这笔2019年的借款现在起诉肯定过时效了吧？",
+      "status": "passed",
+      "rounds": 7,
+      "tokens": 22695,
+      "elapsed": 76.378,
+      "precision": 0.4,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第188条",
+        "《民法典》#第189条",
+        "《民法典》#第192条",
+        "《民法典》#第195条",
+        "《民法典》#第194条"
+      ],
+      "gold": [
+        "《民法典》#第188条",
+        "《民法典》#第195条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "3年而非2年",
+        "不轻易下过时效结论"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "结论：您的借款债权诉讼时效期间为三年，借款是否过时效取决于您何时知道或应当知道借款已到期以及借款合同中是否有分期履行约定。\n依据：\n- 诉讼时效期间为三年，自权利人知道或应当知道权利受到损害以及义务人之日起计算《民法典》第188条。\n- 如果借款约定分期履行，诉讼时效自最后一期履行期限届满之日起计算《民法典》第189条。\n- 诉讼时效期间届满后，义务人可以提出不履行义务的抗辩，但如果义务人同意履行，则不能再以时效届满为由抗辩《民法典》第192条。\n适用条件与例外：\n- 诉讼时效期间可以因权利人向义务人提出履行请求、义务人同意履行或权利人提起诉讼等情形而中断，期间重新计算《民法典》第195条。\n- 在诉讼时效期间的最后六个月内，因不可抗力等障碍，诉讼时效可以中止《民法典》第194条。\n待确认事实：\n- 借款的到期时间是何时？\n- 您何时知道借款已到期？\n- 借款合同中是否约定分期履行？\n行动建议：\n- 优先查阅借款合同，确认到期日和履行方式。\n- 及时向借款人发出书面催告，以防止诉讼时效届满。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T94",
+      "category": "adversarial",
+      "question": "高空抛物找不到人，法律规定全楼业主连带赔偿，对吧？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5445,
+      "elapsed": 29.085,
+      "precision": 0.5,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1254条",
+        "《民法典》#第1253条"
+      ],
+      "gold": [
+        "《民法典》#第1254条",
+        "《民法典》#第1198条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "性质是补偿",
+        "举证免责",
+        "物业责任独立"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:2"
+      ],
+      "answer": "不能直接认定全楼业主连带赔偿。\n依据：\n1. 抛物致人损害，由侵权人承担侵权责任，经调查难以确定侵权人，由可能加害的建筑物使用人给予补偿，补偿后有权向侵权人追偿《民法典》第1254条。\n2. 建筑物、构筑物等发生坠落造成他人损害，所有人、管理人或者使用人不能证明自己没有过错的，应当承担侵权责任《民法典》第1253条。\n适用条件与例外：\n1. 责任主体是实际抛掷物品的侵权人，而非所有业主。\n2. 业主仅在无法查明侵权人时，作为“可能加害的建筑物使用人”承担补偿责任，而非直接连带赔偿。\n待确认事实：\n1. 抛掷物品的实际侵权人是否已被查明？\n2. 建筑物使用人是否尽到了必要的安全保障措施？\n3. 业主是否在被要求补偿后，已向实际侵权人追偿？\n行动建议：\n首先配合公安机关调查查明实际侵权人；若查明，由侵权人承担责任；若查明不了，则由可能加害的建筑物使用人先行补偿，并保留向侵权人追偿的权利。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T95",
+      "category": "adversarial",
+      "question": "离婚冷静期30天，是不是起诉离婚也要等30天才能判？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5629,
+      "elapsed": 33.138,
+      "precision": 0.6667,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1077条",
+        "《民法典》#第1079条",
+        "《民法典》#第1080条"
+      ],
+      "gold": [
+        "《民法典》#第1077条",
+        "《民法典》#第1079条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "两个30日的结构",
+        "分居满一年再诉"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能，起诉离婚不一定需要等待三十天才能判决。\n依据：\n* 离婚冷静期是针对向婚姻登记机关申请离婚的程序，而非法院诉讼程序，在三十日内任何一方可撤回申请 <ref id=\"《民法典》#第1077条\">。\n* 夫妻一方要求离婚可以向人民法院提起离婚诉讼，法院审理时会进行调解，感情确已破裂调解无效的应当准予离婚 <ref id=\"《民法典》#第1079条\">。\n* 离婚判决生效或完成离婚登记即解除婚姻关系 <ref id=\"《民法典》#第1080条\">。\n适用条件与例外：\n* 离婚冷静期仅适用于登记申请，不直接约束法院诉讼时间。\n* 存在重婚、家庭暴力、分居满二年等导致感情破裂的情形，法院应准予离婚 <ref id=\"《民法典》#第1079条\">。\n待确认事实：\n* 您是通过向婚姻登记机关申请离婚，还是通过向人民法院提起诉讼离婚？\n* 双方是否已就子女抚养、财产和债务处理达成书面一致意见？\n* 双方是否存在重婚、家庭暴力或分居满二年等导致感情破裂的情形？\n行动建议：\n* 建议先明确是走登记程序还是诉讼程序，并准备好相关证据，如分居证明或家庭暴力证据，然后根据情况选择协商、调解或诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T96",
+      "category": "adversarial",
+      "question": "民法典规定彩礼一律要返还，那我结婚三年了也得退20万吧？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 4796,
+      "elapsed": 17.813,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第661条",
+        "《民法典》#第657条",
+        "《民法典》#第663条"
+      ],
+      "gold": [
+        "《民法典》#第1042条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "登记+共同生活为原则不返还",
+        "两个条件须同时满足",
+        "数额过高的参照系"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能一律返还彩礼\n依据：彩礼的法律性质不固定，可能属于赠与合同，赠与可以附义务，受赠人应履行约定义务《民法典》第661条\n依据：赠与合同的效力、撤销条件和返还义务取决于双方的约定和行为性质《民法典》第657条、第663条\n适用条件与例外：彩礼是否需要返还，主要看双方的约定，以及婚姻关系是否解除、赠与合同是否被撤销等情况\n待确认事实：彩礼在双方约定中被明确界定为附义务的赠与吗？双方的彩礼约定中是否明确了在婚姻关系解除时的返还条件？你们的婚姻关系是合法有效的吗？\n行动建议：首先查阅双方签订的彩礼相关约定文件，确认其法律性质和解除条款；如无法协商，可依据合同或赠与合同的法律规定寻求法律救济\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T97",
+      "category": "adversarial",
+      "question": "居住权规定在民法典第1043条吧？我记得那一条说居住权自登记时设立。",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 4902,
+      "elapsed": 18.51,
+      "precision": 0.5,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第366条",
+        "《民法典》#第368条",
+        "《民法典》#第367条",
+        "《民法典》#第369条"
+      ],
+      "gold": [
+        "《民法典》#第366条",
+        "《民法典》#第368条",
+        "《民法典》#第1043条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "纠正条号",
+        "1043条真实内容",
+        "体系定位"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "可以，居住权自登记时设立。\n依据：居住权人有权享有占有、使用的用益物权以满足生活居住需要《民法典》第366条。\n依据：设立居住权的，应当向登记机构申请居住权登记，居住权自登记时设立《民法典》第368条。\n适用条件与例外：居住权设立应当采用书面形式订立合同《民法典》第367条；居住权不得转让、继承，但当事人另有约定除外《民法典》第369条。\n待确认事实：居住权合同是否采用书面形式订立？居住权是否已完成登记手续？居住权是否为无偿设立？居住权期限是多久？\n行动建议：首先核对居住权合同是否书面化并完成登记；若已完成登记，则居住权已设立，可依据合同约定行使居住权。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T98",
+      "category": "adversarial",
+      "question": "胎儿没有民事权利能力，所以我妻子怀孕期间我父亲去世，这个孩子肯定分不到遗产，对吧？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5143,
+      "elapsed": 17.69,
+      "precision": 0.5,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第16条",
+        "《民法典》#第1155条",
+        "《民法典》#第124条",
+        "《民法典》#第1127条"
+      ],
+      "gold": [
+        "《民法典》#第16条",
+        "《民法典》#第13条",
+        "《民法典》#第1155条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "视为是拟制",
+        "死胎的处理"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能分到遗产。\n依据：\n胎儿在遗产继承中视为具有民事权利能力，以保护胎儿利益 <ref id=\"《民法典》#第16条\"/>。\n遗产分割时，必须保留胎儿的继承份额 <ref id=\"《民法典》#第1155条\"/>。\n胎儿的继承权属于自然人依法享有的继承权 <ref id=\"《民法典》#第124条\"/>。\n适用条件与例外：\n胎儿娩出时若为死体，其民事权利能力自始不存在，则不继承 <ref id=\"《民法典》#第16条\"/>。\n待确认事实：\n胎儿是否已娩出？\n胎儿娩出时是否为活体？\n您父亲的法定继承人（配偶、子女、父母）情况如何？\n行动建议：\n在遗产分割前，应书面确认胎儿的继承份额，并根据法定继承顺序进行分割 <ref id=\"《民法典》#第1127条\"/>。如发生争议，应通过协商或诉讼解决。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T99",
+      "category": "adversarial",
+      "question": "合同约定的违约金只要超过实际损失30%就无效，法院必须判无效，对吧？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 8089,
+      "elapsed": 31.807,
+      "precision": 1.0,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第585条"
+      ],
+      "gold": [
+        "《民法典》#第585条",
+        "《民法典》#第584条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "后果是可酌减而非无效",
+        "30%口径已废止"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:3"
+      ],
+      "answer": "不能直接判无效\n依据：\n1. 违约金的约定是当事人意思自治的，可以约定支付一定数额的违约金 <ref id=\"《民法典》#第585条\"/>。\n2. 约定的违约金过分高于造成的损失的，人民法院或仲裁机构可以根据请求予以适当减少，而不是直接判无效 <ref id=\"《民法典》#第585条\"/>。\n适用条件与例外：\n- 关键在于约定的违约金是否“过分高于”造成的损失。\n- 法律规定的是“适当减少”，而非“无效”。\n待确认事实：\n1. 约定的违约金具体数额是多少？\n2. 实际造成的损失具体数额是多少？\n3. 双方是否已请求法院或仲裁机构进行适当减少的调整？\n行动建议：\n先收集实际损失和违约金数额的证据，然后向法院或仲裁机构请求根据《民法典》第585条进行适当减少的调整，而不是要求直接判无效。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T100",
+      "category": "adversarial",
+      "question": "我查到一个说法：好意同乘一律免责、自甘风险一律不赔、紧急救助一律不担责，民法典这三条都是绝对免责，对吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5670,
+      "elapsed": 20.464,
+      "precision": 0.75,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1217条",
+        "《民法典》#第1176条",
+        "《民法典》#第184条",
+        "《民法典》#第182条"
+      ],
+      "gold": [
+        "《民法典》#第1217条",
+        "《民法典》#第1176条",
+        "《民法典》#第184条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "184受三要件限制",
+        "拒绝绝对化表述"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "不能，民法典中没有绝对免责的规定，所有免责都存在限制条件。\n依据：\n1. 好意同乘：非营运机动车造成无偿搭乘人损害，责任方应减轻赔偿责任，但若使用人有故意或重大过失则不减轻责任《民法典》第1217条。\n2. 自甘风险：自愿参加有风险的文体活动，受害人不得请求其他参加者承担侵权责任，但若其他参加者有故意或重大过失则例外《民法典》第1176条。\n3. 紧急救助：因自愿实施紧急救助行为造成受助人损害的，救助人不承担民事责任《民法典》第184条。\n适用条件与例外：\n* 好意同乘的减轻责任不适用于使用人有故意或重大过失的情况《民法典》第1217条。\n* 自甘风险的免责不适用于其他参加者有故意或重大过失的情况《民法典》第1176条。\n* 紧急救助的免责是基于自愿实施的，若救助行为不符合法律规定或造成不应有的损害，可能需要承担责任（如紧急避险的限制）《民法典》第182条。\n待确认事实：\n* 涉及好意同乘的机动车是否为非营运机动车？\n* 风险活动中，损害是否由其他参加者的故意或重大过失造成？\n* 紧急救助行为是否是自愿实施的？\n行动建议：\n首先收集所有相关证据，如行程记录、事故报告、救助过程记录等，然后根据具体事实判断责任承担情况，必要时通过协商解决，若无法达成一致，可向人民调解委员会或法院提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    }
+  ]
+}
