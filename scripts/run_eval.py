@@ -1176,6 +1176,18 @@ def main(argv: list[str] | None = None) -> int:
         print("[i] 全部题目已有结果，直接出报告")
         result = {"rows": list(done.values()), "summary": {"partial": True}}
     else:
+        # 自证必须反映**实际生效**的版本：FC 开启时 activate_prompt() 会把
+        # CIVIL_QA_PROMPT 置为 FC_PROMPT_VERSION（v9），而它原本要到 run_eval()
+        # 内部 build_driver() 才执行 —— 于是自证先打印、显示「v4（来源：默认值）」，
+        # 与最终落盘的 summary 三件套（v9）矛盾。2026-11-15 实测踩到过。
+        # 这里先触发一次，语义不变（activate_prompt 幂等且不覆盖显式设置）。
+        try:
+            from app.loop.fc import activate_prompt, fc_enabled
+
+            if fc_enabled():
+                activate_prompt()
+        except Exception:  # noqa: BLE001  自证不该阻断跑批
+            pass
         print_prompt_version(cfg)
         print_token_budget(cfg, len(todo), mode=args.mode)
         print(f"[i] 待跑 {len(todo)} 题（共 {len(items)} 题），输出 {out}")
