@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from ..config import VerifyConfig
 from ..retrieval.hybrid import Retriever
 from .anchor import run_anchor
+from .chain import run_chain
+from .chain import switch_on as chain_switch_on
 
 NO_ANSWER_PATTERNS = [
     r"无法(?:回答|确定|提供|判断)",
@@ -70,6 +72,9 @@ class VerdictResult:
     stripped: list[str] = field(default_factory=list)
     checks: list[str] = field(default_factory=list)
     step: str = ""
+    #: 三层核验（P0-3）的诊断项。**默认空**：开关关时不写入任何内容，
+    #: 因此既有的判定、追踪日志与重试路径逐位等于改动前。
+    chain: list[str] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
@@ -112,6 +117,9 @@ class Verifier:
         question: str = "",
     ) -> VerdictResult:
         res = VerdictResult(status="retry", answer=answer)
+        # 三层核验需要「剥离悬空引用之前」的原文：只有原文在，才能区分
+        # 「改了结论」（正当修法）与「只删引用、结论一字未动」（掩盖错误）。
+        original_answer = answer
 
         # ① 空回答拦截
         if not (answer or "").strip():
@@ -259,8 +267,38 @@ class Verifier:
             )
             return res
 
+        # ⑥ 三层引用核验（P0-3：存在性 / 适用性 / 论证一致性）
+        # **默认关**：开关关时本段整体不执行，checks 与 answer 与改动前逐位相同
+        # （反事实守卫 `tests/test_citation_chain.py::test_hook_off_is_bitwise_unchanged`；
+        #  实测该守卫需同时中和本分支与 `chain.run_chain` 内层 `if not on` 才会变红，
+        #  单独删本分支时内层仍返回空报告，测试不会红——见该测试文件 docstring 的实测记录。）
+        #
+        # 三段式处置，刻意**没有**「整份作废」这一支：
+        #   repair  -> 保留 citations，只给定向反馈，返回 retry；
+        #   partial -> 不发打回，仅记 chain 诊断，按 pass 输出（部分回答）。
+        if chain_switch_on():
+            report = run_chain(
+                question=question,
+                answer=answer,
+                citations=citations,
+                retriever=self.retriever,
+                stripped=res.stripped,
+                answer_before_strip=original_answer,
+            )
+            res.chain = list(report.checks)
+            if report.verdict == "repair":
+                res.status = "retry"
+                res.step = "chain_repair"
+                res.feedback = report.feedback
+                res.citations = citations
+                res.answer = (res.answer or answer).strip()
+                return res
+            if report.verdict == "partial":
+                res.step = "chain_partial"
+
         res.status = "pass"
-        res.step = "pass"
+        if res.step != "chain_partial":
+            res.step = "pass"
         res.answer = (res.answer or answer).strip()
         res.citations = citations
         return res

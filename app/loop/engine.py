@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import time
@@ -17,6 +18,7 @@ from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever
 from ..retrieval.understanding import analyze
 from ..verify.verdict import DISCLAIMER, Citation, Verifier, VerdictResult, is_smalltalk, out_of_scope
+from . import discipline, refbudget, refusal, repair
 from .driver import Driver, Runtime, build_driver, estimate_tokens
 from .evidence import Evidence, EvidencePool
 from .gates import GateEvaluator, LoopState
@@ -24,6 +26,9 @@ from .protocol import assistant_message, build_system_prompt, protocol_error_mes
 from .trace import Tracer, trace_path_for
 
 _ARTICLE_MENTION = re.compile(r"第\s*(?:\d+|[一二三四五六七八九十百千零〇两]+)\s*条")
+
+#: 分级拒答的 reason code 需要落日志（不是只进 json）：带题号与等级，便于按等级聚合。
+logger = logging.getLogger(__name__)
 
 SCOPE_GUIDANCE = {    "刑事法律问题": "本系统面向民事法律咨询，刑事案件涉及侦查、批捕、量刑等程序，不适合由本系统给出判断。建议立即咨询执业律师或拨打当地法律援助热线。",
     "法律文书代写": "本系统不提供法律文书代写服务，仅能就相关民事法律条文作检索与说明。建议由执业律师根据具体案情起草。",
@@ -47,9 +52,19 @@ class RunResult:
     trace_path: str = ""
     session_id: str = ""
     trace_id: str = ""
+    # ---- 以下五项只在对应开关打开时才有值（默认空 ⇒ to_dict 逐位等于改动前） ----
+    #: 作答前拆解（answer_type / required_points / facts / unknown_facts），见 discipline。
+    answer_frame: dict = field(default_factory=dict)
+    #: Question Coverage 结果（covered / partially_covered / uncovered + 每点分数）。
+    coverage: dict = field(default_factory=dict)
+    #: 引用数量裁剪记录（before / after / deduped / dropped），见 refbudget。
+    ref_trim: dict = field(default_factory=dict)
+    #: 分级拒答：答案等级与机器可读 reason code，见 refusal。
+    answer_class: str = ""
+    reason_code: str = ""
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "status": self.status,
             "answer": self.answer,
             "citations": [c.to_dict() for c in self.citations],
@@ -65,6 +80,19 @@ class RunResult:
             "session_id": self.session_id,
             "trace_id": self.trace_id,
         }
+        # 新增字段**只在有值时出现**：开关全关时本方法与改动前逐位相同，
+        # 历史 json 的键集合不会被动改变（守卫 test_loop_refusal.py 钉住这一条）。
+        if self.answer_frame:
+            out["answer_frame"] = self.answer_frame
+        if self.coverage:
+            out["coverage"] = self.coverage
+        if self.ref_trim:
+            out["ref_trim"] = self.ref_trim
+        if self.answer_class:
+            out["answer_class"] = self.answer_class
+        if self.reason_code:
+            out["reason_code"] = self.reason_code
+        return out
 
 
 def _fingerprint(query: str, ids: list[str]) -> str:
@@ -141,6 +169,7 @@ class Engine:
             meta=trace_meta,
         ) as tr:
             res = self._run(question, session_id, trace_dir, on_event, history, source)
+            self._enrich(res, question)
             res.trace_id = tr.id
             tr.set_session(res.session_id)
             tr.finish(res)
@@ -184,6 +213,17 @@ class Engine:
         tracer.event("intent", **intent.to_dict())
         state = LoopState(start_ts=time.time())
         pool = EvidencePool()
+        # 生成纪律（默认关，三个开关彼此独立）：
+        #   - `frame`/`tracker`：作答前拆解 + 错误驱动修复（discipline / repair）
+        #   - `budget`：引用数量预算（refbudget）
+        # 全关时下面三行只做两次 env 读取，不产生任何行为差异。
+        frame = discipline.decompose(question) if discipline.switch_on() else None
+        tracker = repair.RepairTracker(repair.max_repairs_from_env()) if frame is not None else None
+        budget = refbudget.budget_from_env(getattr(self.cfg.verify, "max_refs", 0))
+        if frame is not None:
+            tracer.event("answer_frame", **frame.to_dict())
+        if budget is not None:
+            tracer.event("ref_budget", **budget.to_dict())
         messages: list[dict] = [
             {"role": "system", "content": build_system_prompt()},
         ]
@@ -560,6 +600,16 @@ class Engine:
             _progressed()
             # v7 论证维度补引（默认关：关闭时 answer_for_verify 与 decision.answer 同一字符串）
             answer_for_verify = self._dimension_augmented(decision, pool)
+            # 引用数量预算（默认关）：在 verify **之前**做确定性去重与裁剪。
+            # 为什么必须在代码层做：verdict.py:208 的 `len(report.ok) > max_refs` 是唯一的
+            # 硬执行点，只改提示词（protocol.py:207 那句硬编码「最多引 6 条」）等于没改。
+            # 只删 `<ref/>` 标签，不动正文——与 verdict「删的是引用，不是论证内容」同一立场。
+            if budget is not None:
+                trim = refbudget.trim_answer(answer_for_verify, budget)
+                answer_for_verify = trim.answer
+                state_trace = trim.to_dict()
+                if trim.changed:
+                    tracer.event("ref_trim", **state_trace)
             verdict = self.verifier.verify(
                 answer_for_verify,
                 evidence_ids=pool.ids,
@@ -641,9 +691,37 @@ class Engine:
                     )
                     return self._finish(give, state, tracer, t0, pool, attempts)
 
-            # 打回重写：反馈以消息形式回注，模型下一轮必然看到
+            # 打回重写：反馈以消息形式回注，模型下一轮必然看到。
+            #
+            # 生成纪律开启时，把「无差别重试」换成**错误驱动修复**：先按缺陷分流
+            # （缺证据 / 缺要点 / 结论含糊 / 引用不匹配 / 引用超限 / 超范围），
+            # 再给出定向指令；只有前两类允许重新检索。关闭时 feedback 原样等于 verdict.feedback。
+            feedback = verdict.feedback
+            if tracker is not None and frame is not None:
+                defects = repair.classify_from_checks(verdict.checks, len(pool))
+                cov = discipline.question_coverage(frame, decision.answer)
+                structure = discipline.detect_structure_defects(
+                    frame, decision.answer, has_evidence=bool(pool.ids), coverage=cov
+                )
+                all_defects = tuple(dict.fromkeys(defects + structure))
+                # 先回填上一轮修复的**结果**（resolved / unchanged / changed_but_unresolved），
+                # 再给这一轮的计划——两者都落轨迹，逐题可复盘。
+                outcome = tracker.note_outcome(all_defects)
+                if outcome:
+                    tracer.event(
+                        "repair_outcome", outcome=outcome, round=len(tracker.records)
+                    )
+                plan = tracker.plan(all_defects, cov, frame)
+                if plan is not None and plan.feedback:
+                    feedback = verdict.feedback + "\n\n" + plan.feedback
+                tracer.event(
+                    "repair_plan",
+                    defects=list(all_defects),
+                    coverage=cov.to_dict(),
+                    plan=(plan.to_dict() if plan is not None else None),
+                )
             messages.append(assistant_message(decision))
-            messages.append({"role": "user", "content": verdict.feedback})
+            messages.append({"role": "user", "content": feedback})
 
             # `no_citation` 的专用补救：零引用意味着答案没有任何可核验依据，
             # 而只回注「请补充引用」会把模型逼进「反复重写同一段无引用正文」的死循环
@@ -683,6 +761,33 @@ class Engine:
                 return self._finish(give, state, tracer, t0, pool, attempts)
 
     # ---------------- 内部方法 ----------------
+
+    def _enrich(self, res: RunResult, question: str) -> RunResult:
+        """单点出口：补 Question Coverage 与分级拒答字段。
+
+        为什么放在 `run()` 而不是 `_run()` 的每个 return 点：`_run` 有 8 个出口
+        （blocked / pass / give_up / 各门控降级 / repeated_answer / retry_exhausted），
+        逐处插入会把「补字段」这件事散成 8 份，任何新增出口都会漏。这里一次收口，
+        且两个开关都关时**什么都不做**——返回值与改动前逐位相同。
+        """
+        if discipline.switch_on():
+            frame = discipline.decompose(question)
+            cov = discipline.question_coverage(frame, res.answer)
+            res.answer_frame = frame.to_dict()
+            res.coverage = cov.to_dict()
+            res_struct = discipline.detect_structure_defects(
+                frame, res.answer, has_evidence=bool(res.evidence_ids), coverage=cov
+            )
+            if res_struct:
+                res.checks = list(res.checks) + [f"structure:{d}" for d in res_struct]
+        if refusal.switch_on():
+            info = refusal.classify(
+                res.status, res.checks, res.gate, coverage=res.coverage or None
+            )
+            res.answer_class = info.answer_class
+            res.reason_code = info.reason_code
+            logger.info("qa.answer_tier %s", info.log_line())
+        return res
 
     def _force_answer(
         self,
