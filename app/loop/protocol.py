@@ -364,6 +364,40 @@ PROMPT_V8 = PROMPT_V6.replace(
     1,
 )
 
+# ---------------- v9：FC 专用最终版（删掉「## 输出格式」的 JSON 示例） ----------------
+#
+# 2026-11-15 分段消融（四变体、8,642 token，见 reports/FC诊断-2026-11-15.md §8）定死了
+# 真正的压制源。v8 已经删掉那句「每次只输出一个 JSON 对象」，实测**仍然 0 个 tool_calls**；
+# 而把 v8 里「## 输出格式」那一节（标题行 + 紧随的 {"tool": "工具名", "args": {...}} 示例行）
+# 删掉、其余 4.5k 字符原样保留，tool_calls 立刻出现（n_tool_calls=1）。
+# 反证：把工具清单压成紧凑一行**不解决问题**（仍 0 个 tool_calls），所以不是「提示词太长」。
+#
+# 机理：模型看到 JSON 输出示例就会照着写 JSON 文本，这是比那句自然语言约束更强的先验；
+# `tool_choice=required` 能强行压过它，代价是 13/13 题 give_up —— 那是在对抗示例，不是设计。
+# **正确做法是把示例拿掉。**
+#
+# 实现上与消融里真正验证过的 v2 变体**逐字一致**（同一套行过滤），避免「验的是 A、上的是 B」。
+# v1–v8 一字不动；PROMPT_VERSION 默认仍是 v4，v9 只在 FC 开启且用户未显式指定时启用。
+
+
+def _drop_json_output_examples(text: str) -> str:
+    """删掉提示词里的「## 输出格式」标题行与所有以 `{"tool"` 开头的 JSON 示例行。
+
+    与消融 v2 变体的过滤条件完全相同：只删这些行，其余一字不动。
+    注意这也会删掉「{"tool": "submit_plan", ...}」这类示例——那正是实测有效的形态，
+    不是误删：FC 通道靠 tools schema 提供工具契约，不需要在正文里再给 JSON 样例。
+    """
+    keep: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped == "## 输出格式" or stripped.startswith('{"tool"'):
+            continue
+        keep.append(line)
+    return "\n".join(keep)
+
+
+PROMPT_V9 = _drop_json_output_examples(PROMPT_V8)
+
 PROMPTS = {
     "v1": PROMPT_V1,
     "v2": PROMPT_V2,
@@ -373,6 +407,7 @@ PROMPTS = {
     "v6": PROMPT_V6,
     "v7": PROMPT_V7,
     "v8": PROMPT_V8,
+    "v9": PROMPT_V9,
 }
 
 

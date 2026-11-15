@@ -67,9 +67,12 @@ def test_default_prompt_version_unchanged():
 # ---------------- 3. FC 通道的版本选择 ----------------
 
 
-def test_fc_activate_prefers_v8(monkeypatch):
+def test_fc_activate_prefers_current_fc_version(monkeypatch):
+    """FC 默认版本随 FC_PROMPT_VERSION 走；不钉死某个字符串，避免再出现
+    「语义改了、守卫没跟上」（v8 那轮就是这条断言先红）。"""
     monkeypatch.delenv("CIVIL_QA_PROMPT", raising=False)
-    assert fc.activate_prompt() == "v8"
+    assert fc.activate_prompt() == fc.FC_PROMPT_VERSION
+    assert fc.FC_PROMPT_VERSION == "v9"
 
 
 def test_explicit_prompt_version_wins(monkeypatch):

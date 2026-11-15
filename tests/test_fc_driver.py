@@ -140,8 +140,8 @@ def test_fc_enabled_wraps_inner_and_defaults_prompt_to_v8(monkeypatch):
     wrapped = fc.maybe_wrap(inner)
     assert isinstance(wrapped, fc.FCDriver)
     assert wrapped.inner is inner
-    assert os.environ['CIVIL_QA_PROMPT'] == 'v8'
-    assert fc.FC_PROMPT_VERSION == 'v8'
+    assert os.environ['CIVIL_QA_PROMPT'] == 'v9'
+    assert fc.FC_PROMPT_VERSION == 'v9'
 
 
 def test_explicit_prompt_version_is_not_overridden(monkeypatch):

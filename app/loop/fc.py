@@ -28,7 +28,7 @@ from typing import Any, Callable
 from .protocol import TOOLS, Decision, tools_schema
 
 FC_ENV = "CIVIL_QA_FC"
-FC_PROMPT_VERSION = "v8"
+FC_PROMPT_VERSION = "v9"
 RAW_HEAD_LIMIT = 300
 
 #: 注入式传输：`(messages, tools) -> chat.completions 响应 dict`。
@@ -77,7 +77,14 @@ class FCFallback(Exception):
 
 
 def activate_prompt() -> str:
-    """FC 模式默认用 v8 提示词；用户显式设置的版本优先，不覆盖。
+    """FC 模式默认用 v9 提示词；用户显式设置的版本优先，不覆盖。
+
+    为什么 v8 → v9（2026-11-15 分段消融，四变体 8,642 token）：v8 已删掉那句 JSON-only
+    自然语言约束，实测**仍然 0 个 tool_calls**；真正的压制源是「## 输出格式」后面那行
+    JSON 示例 `{"tool": "工具名", "args": {...}}` —— 模型看到它就照着写 JSON 文本。
+    其余 4.5k 字符原样保留、只删这一节，tool_calls 立刻出现（n_tool_calls=1）。
+    反证：把工具清单压成紧凑一行**无效**（仍 0），所以不是「提示词太长」。
+    详见 reports/FC诊断-2026-11-15.md §8。
 
     为什么从 v6 换成 v8：v6 只是「在 v5 上加了通道说明」，正文仍写着「每次只输出一个
     JSON 对象」，实测 38/38 次决策因此没有 tool_calls（fc_ok=0）；v8 把那一条替换成
