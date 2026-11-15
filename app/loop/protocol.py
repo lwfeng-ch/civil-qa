@@ -419,6 +419,9 @@ class Decision:
     valid: bool = True
     error: str = ""
     reasoning_details: list | None = None
+    #: 该决策是否来自**原生工具调用**（FC 通道成功）而非模型输出的 JSON 文本。
+    #: 只影响「回填历史」的形态，不参与任何判定：见 `assistant_message` 的注释。
+    native_call: bool = False
 
     @property
     def queries(self) -> list[str]:
@@ -791,7 +794,37 @@ def assistant_message(decision: Decision) -> dict:
 
     OpenRouter 上启用 reasoning 的模型会把思维链放在 reasoning_details 里，
     官方要求原样回传才能续接推理；不启用时该字段不存在，消息保持最小形态。
+
+    为什么原生工具调用要回填成 `tool_calls` 形态而不是 `content=raw`
+    --------------------------------------------------------------
+    2026-11-15 v9 冒烟实测（reports/FC诊断-2026-11-15.md §8）：提示词里一旦出现
+    JSON 输出示例，模型就优先写 JSON 文本而非调用工具。而 `decision.raw` 对 FC 成功的
+    决策**也是 JSON 串**（工具参数），若原样当 assistant content 回填，就等于在每一轮
+    历史里重新塞入一个 JSON 示例——实测同一题 turn 1 `finish_reason=tool_calls`，
+    turn 2 起 28/33 次决策退化为 `stop` + 0 tool_calls（turn≥3 全灭 17/17）。
+
+    三种历史形态的对照实验（同题同端点）：
+      - assistant content = JSON 文本            → stop,   0 tool_calls
+      - assistant content = 自然语言             → tool_calls, 1
+      - assistant = 原生 tool_calls（本分支）    → tool_calls, 1
+
+    所以只有 `native_call=True` 走工具调用形态，JSON 路径的行为**逐位不变**。
     """
+    if decision.native_call:
+        return {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_" + (decision.tool or "tool"),
+                    "type": "function",
+                    "function": {
+                        "name": decision.tool,
+                        "arguments": decision.raw or json.dumps(decision.args, ensure_ascii=False),
+                    },
+                }
+            ],
+        }
     msg: dict[str, Any] = {"role": "assistant", "content": decision.raw}
     if decision.reasoning_details:
         msg["reasoning_details"] = decision.reasoning_details

@@ -140,7 +140,9 @@ def decision_from_response(data: Any) -> Decision:
     # 容忍多余参数：Schema 之外的字段不参与执行，丢弃但不报错
     known = set(TOOLS[name]["args"])
     args = {k: v for k, v in args.items() if k in known}
-    return Decision(name, args, str(raw))
+    # native_call=True 让引擎把这一轮回填成原生 tool_calls 形态而非 JSON 文本，
+    # 否则历史里会重新出现 JSON 示例、把后续轮次推回「写 JSON 而不是调工具」。
+    return Decision(name, args, str(raw), native_call=True)
 
 
 class FCDriver:
