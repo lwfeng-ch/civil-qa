@@ -551,10 +551,39 @@ def tools_schema() -> list[dict[str, Any]]:
     return schema
 
 
-def tools_block() -> str:
+#: `dimensions` 是 v7 引入的可选参数。它必须**只在 v7 及以后**的提示词里出现，
+#: 否则会把历史版本的最终渲染偷偷改掉：`{{TOOLS}}` 由 `tools_block()` 渲染，而所有
+#: 版本共用同一个占位符，所以只加一个参数就会让 v1–v6 的渲染结果全部 +74 字符。
+#: 2026-11-15 审计实测：`PROMPT_V5` 正文逐字节未变，但 B 跑（早于 v7）指纹 6337726c /
+#: 3947 字符，C 跑（晚于 v7）ffc9eaae / 4021 字符 —— 同一份 v5 正文、两个渲染结果。
+#: 这直接打坏「历史跑批可复现」，所以按版本过滤，而不是让历史跟着当前白名单漂移。
+_DIMENSIONS_SINCE_VERSION = 7
+
+
+def _version_ordinal(version: str) -> int:
+    """把 `v7` 这类版本号转成 7；无法识别时返回一个很大的数（不过滤）。"""
+    v = (version or "").strip().lower()
+    if v.startswith("v") and v[1:].isdigit():
+        return int(v[1:])
+    return 10**6
+
+
+def tools_block(version: str | None = None) -> str:
+    """把 `TOOLS` 渲染成提示词里的工具说明段落。
+
+    `version` 决定是否包含后续版本新增的可选参数（见 `_DIMENSIONS_SINCE_VERSION`）。
+    不传则按 `current_version()` 判定——调用方（`build_system_prompt`）总会传，
+    保留默认值是为了不破坏既有 `tools_block()` 调用点（测试与自证脚本）。
+    """
+    allow_dims = _version_ordinal(version or current_version()) >= _DIMENSIONS_SINCE_VERSION
     lines = []
     for name, spec in TOOLS.items():
-        args = "; ".join(f"{k}: {v}" for k, v in spec["args"].items())
+        items = [
+            (k, v)
+            for k, v in spec["args"].items()
+            if allow_dims or k not in OPTIONAL_ARGS
+        ]
+        args = "; ".join(f"{k}: {v}" for k, v in items)
         lines.append(f"- {name}({args})：{spec['desc']}")
     return "\n".join(lines)
 
@@ -571,7 +600,8 @@ def build_system_prompt(version: str | None = None) -> str:
     它们当成字段名，每加一个示例都要转义一轮，极易出错。
     """
     v = (version or current_version()).strip().lower()
-    return PROMPTS.get(v, PROMPT_V4).replace("{{TOOLS}}", tools_block())
+    # 按版本渲染工具块：新增可选参数不得改变历史版本的最终提示词（可复现性）。
+    return PROMPTS.get(v, PROMPT_V4).replace("{{TOOLS}}", tools_block(v))
 
 
 SYSTEM_PROMPT = PROMPT_V4  # 兼容旧引用

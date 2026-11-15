@@ -1,0 +1,259 @@
+{
+  "summary": {
+    "n": 2,
+    "completion_rate": 1.0,
+    "overall_ok_rate": 1.0,
+    "n_ok_needs_review": 0,
+    "ok_needs_review_ids": [],
+    "citation_precision": 0.225,
+    "citation_recall": 0.4166,
+    "key_point_rate": 0.375,
+    "key_point_problems": 5,
+    "must_not_hits": 0,
+    "must_not_rate": 0.0,
+    "refusal_accuracy": null,
+    "n_refusal_needs_review": 0,
+    "refusal_needs_review_ids": [],
+    "meta_speech_rate": 0.0,
+    "over_cite_rate": 1.0,
+    "n_answerable": 2,
+    "n_refusable": 0,
+    "by_category": {
+      "single": {
+        "n": 2,
+        "pass_rate": 1.0,
+        "ok_rate": 1.0,
+        "citation_precision": 0.225,
+        "citation_recall": 0.4166,
+        "key_point_rate": 0.375,
+        "must_not_hit": 0
+      }
+    },
+    "mode": "auto",
+    "must_not_kind": "text",
+    "blocked_rate": 0.0,
+    "avg_rounds": 3.0,
+    "avg_tokens": 10867,
+    "avg_elapsed": 47.7,
+    "errors": 0,
+    "retrieval_top_k": 10,
+    "prompt_version": "v5",
+    "prompt_fingerprint": "ffc9eaae",
+    "prompt_chars": 4021,
+    "gen_model": "nvidia/nemotron-3.5-bolt-e4b",
+    "gen_provider": "openai",
+    "retrieval_degrade": {
+      "n_items": 2,
+      "n_degraded_items": 0,
+      "degraded_ratio": 0.0,
+      "degraded_ids": [],
+      "verdict": "clean",
+      "limit": 0.1,
+      "snapshot_begin": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      },
+      "snapshot_end": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    "meta_speech_rate_raw": 0.0,
+    "meta_speech_scope": "仅在 status=passed 的 2 题上统计（剔除 0 题系统降级文案）",
+    "overall_ok_rate_incl_review": 1.0,
+    "overall_ok_rate_ex_review": 1.0,
+    "overall_ok_note": "含待人工核题：2/2 = 1.0；剔除 0 道待核题：2/2 = 1.0。待核题是「应拒答但作了实质回答」——判据不可靠故不自动裁决，但 `ok = bool(refusal_ok)` 会把它们计为失败，故两个口径并列。",
+    "over_cite_rate_last_turn": 1.0,
+    "over_cite_excess_rate": 0.5,
+    "over_cite_excess_ids": [
+      "T45"
+    ],
+    "over_cite_covered_ids": [],
+    "over_cite_note": "三个口径并列：① `over_cite_rate`（最终 citations>3）= 2/2；② `over_cite_rate_last_turn`（末轮 refs>3，与 max_refs 同对象）= 2/2；③ `over_cite_excess_rate`（citations > gold条数+1，真正的多余引用）= 1/2。本数据集 gold 均值 2.56/中位 3，阈值 3 偏严——口径①会把「多引但 gold 引全」的合理补充计入，判断 v5 代价时以口径③为准。",
+    "max_refs": 6,
+    "fail_attribution": {
+      "n_failed": 0,
+      "infra_failure_ids": [],
+      "model_or_orchestration_ids": [],
+      "per_item": {},
+      "method": "trace_order_match（session 与题号按顺序对齐，仅供定位）",
+      "note": "`infra_failure_ids` 是模型/检索端点故障（网络、SSL、超时），不应算作系统能力缺陷；`model_or_orchestration_ids` 才是模型或编排层的问题。"
+    },
+    "comparable_subset": {
+      "comparable": {
+        "label": "标注轮次与所跑轮次一致",
+        "n": 2,
+        "completion_rate": 1.0,
+        "gold_hit_rate": 1.0,
+        "gold_cover_rate": 0.0,
+        "key_point_rate_in_passed": 0.375,
+        "ids": [
+          "T01",
+          "T45"
+        ]
+      },
+      "multi_turn_mismatch": {
+        "n": 0
+      },
+      "multiturn_alignment": "aligned",
+      "note": "多轮题已在 app/eval.py 中逐轮执行（引用累计），标注与所跑轮次一致，因此全部题计入 `comparable` 组；`multi_turn_mismatch` 为空表示本批数据无口径错配。"
+    },
+    "gold_hit_rate": 1.0,
+    "gold_cover_rate": 0.0,
+    "gold_cover_rate_in_passed": 0.0,
+    "gold_covered_ids": [],
+    "gold_missed_ids": [
+      "T01",
+      "T45"
+    ],
+    "key_point_rate_in_passed": 0.375,
+    "n_with_gold": 2,
+    "n_passed": 2,
+    "tier_note": "completion_rate 衡量流程完成（走出验收闸门），不等于答案正确；答案质量以 gold_cover_rate / citation_precision / key_point_rate 为准。三者分别对应「走完流程 / 找对法条 / 讲全要点」三层能力，不可互相替代。"
+  },
+  "rows": [
+    {
+      "id": "T01",
+      "category": "single",
+      "question": "我13岁的儿子偷用我的手机给游戏充了将近6000块，半小时内分四次付的，我能把钱要回来吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5739,
+      "elapsed": 28.579,
+      "precision": 0.25,
+      "recall": 0.3333,
+      "citations": [
+        "《民法典》#第19条",
+        "《民法典》#第155条",
+        "《民法典》#第1068条",
+        "《民法典》#第151条"
+      ],
+      "gold": [
+        "《民法典》#第19条",
+        "《民法典》#第145条",
+        "《民法典》#第157条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "区分有效例外与效力待定",
+        "拒绝追认→无效→返还",
+        "30日催告期"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "不能直接要求退还全部款项，但可以要求承担相应责任。\n依据：\n13岁属于限制民事行为能力人，其实施的合同行为需要法定代理人同意或追认，否则可能无效或可撤销 <ref id=\"《民法典》#第19条\"/>。\n该充值行为可能不属于其年龄、智力相适应的纯获利益行为，故不具备独立法律行为能力 <ref id=\"《民法典》#第19条\"/>。\n合同若无效或被撤销，自始没有法律约束力 <ref id=\"《民法典》#第155条\"/>。\n父母有教育和保护子女的权利义务，未成年子女造成他人损害的，父母应依法承担民事责任 <ref id=\"《民法典》#第1068条\"/>。\n适用条件与例外：\n如果法定代理人（父母）事后追认该充值行为，则合同有效，你需依据合同约定协商追偿。\n如果法定代理人未追认，或认定该行为显失公平，可请求撤销合同 <ref id=\"《民法典》#第151条\"/>。\n待确认事实：\n1. 你的儿子是否在充值前有父母的同意或知情？\n2. 充值行为是否属于其年龄和智力相适应的纯获利益行为？\n3. 父母是否已明确表示追认该充值行为？\n行动建议：\n首先与法定代理人（父母）协商，由父母依据法律责任承担或协助追偿。若协商不成，可依据父母的民事责任向父母主张赔偿，或依据合同效力问题寻求法律途径。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T45",
+      "category": "single",
+      "question": "同事长期给我发低俗骚扰短信、半夜打电话、还尾随我，我精神都快崩溃了，能要求赔偿吗？单位有责任吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 15996,
+      "elapsed": 66.82,
+      "precision": 0.2,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第1033条",
+        "《民法典》#第1010条",
+        "《民法典》#第1165条",
+        "《民法典》#第1191条",
+        "《民法典》#第1174条"
+      ],
+      "gold": [
+        "《民法典》#第1010条",
+        "《民法典》#第1183条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "不以工作场所为限",
+        "文字图像亦可构成"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "能要求赔偿，单位也可能承担责任。\n依据：\n1. 同事实施的骚扰短信、电话、尾随行为侵犯了你的私人生活安宁和隐私权，构成侵权行为，你有权请求承担民事责任 <ref id=\"《民法典》#第1033条\"/>。\n2. 骚扰行为属于性骚扰，受害人有权请求行为人承担民事责任 <ref id=\"《民法典》#第1010条\"/>。\n3. 行为人因过错侵害你的民事权益造成损害的，应当承担侵权责任 <ref id=\"《民法典》#第1165条\"/>。\n4. 单位有责任采取合理措施防止和制止利用职权或从属关系实施性骚扰 <ref id=\"《民法典》#第1010\"/>。\n5. 用人单位的工作人员因执行工作任务造成他人损害的，由用人单位承担侵权责任 <ref id=\"《民法典》#第1191条\"/>。\n适用条件与例外：\n* 赔偿责任的承担取决于骚扰行为是否构成侵权，以及你是否是损害的直接受害人。\n* 如果骚扰行为是因工作任务执行造成，单位承担责任后可向同事追偿 <ref id=\"《民法典》#第1191条\"/>。\n* 如果损害是因你故意造成的，行为人不承担责任 <ref id=\"《民法典》#第1174条\"/>。\n待确认事实：\n1. 骚扰行为是否与工作任务执行相关联？\n2. 你是否保留了所有骚扰短信、通话记录和尾随的证据？\n3. 单位是否知晓或未采取任何制止措施？\n行动建议：\n先收集所有证据，书面告知同事停止骚扰，并向单位投诉，要求单位履行预防和制止义务；如单位不予处理或拒绝赔偿，可考虑通过调解或诉讼维护自身权益。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    }
+  ]
+}

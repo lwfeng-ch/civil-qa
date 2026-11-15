@@ -13,8 +13,13 @@
 结论（预注册硬闸：FP 不为 0 不上线）：**线上引用选择不上线**。
 
 - 默认关闭：`CIVIL_QA_CITATION_SELECT` 未设真值时 `runtime_gap_hints` 恒返回空列表；
-- `app/loop/engine.py` **未接线**，关掉开关与不接线时行为逐位等于改动前；
-- 本模块当前只服务离线分析与论文口径，**不声称已上线**。
+- **已接线但默认关**（2026-11-15 补注）：`engine.py` 的 `_dimension_augmented()` 在
+  `verifier.verify` 之前调用 `augment_answer_with_dimensions()`，开关关时该函数首支
+  **原样返回同一字符串**，故行为逐位等于改动前（守卫
+  `tests/test_citation_dimensions.py::test_augment_off_returns_same_string`）。
+  此前本节曾写「engine 未接线」，那是 v7 落地前的状态，已过期；
+- 本模块的**结论仍是负结论**：v7 两跑实测 gold_cover −0.1538、citation_recall −0.1528，
+  故保持默认关闭，不声称已上线。
 
 判据（四门全过才判「可修复」）：
 
