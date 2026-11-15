@@ -179,3 +179,38 @@ def test_switch_on_returns_hint(monkeypatch):
         [{"dim": DIM, "refs": []}], "结论：按一般保证承担责任。", [ART]
     )
     assert hints == [ART[0]]
+
+
+# ---------------- 6. 引擎侧补引：默认关 = 逐位不变 ----------------
+
+ANS = "结论：按一般保证承担责任。"
+
+
+def test_augment_off_returns_same_string(monkeypatch):
+    monkeypatch.delenv(cit.SWITCH_ENV, raising=False)
+    assert cit.augment_answer_with_dimensions(ANS, [{"dim": DIM}], [ART]) == ANS
+
+
+def test_augment_on_appends_one_ref_without_touching_body(monkeypatch):
+    monkeypatch.setenv(cit.SWITCH_ENV, "1")
+    out = cit.augment_answer_with_dimensions(ANS, [{"dim": DIM}], [ART])
+    assert out == ANS + f'<ref id="{ART[0]}"/>'
+    assert out.startswith(ANS), "正文一个字都不许改"
+
+
+def test_augment_respects_max_refs(monkeypatch):
+    monkeypatch.setenv(cit.SWITCH_ENV, "1")
+    ans = '结论。<ref id="《民法典》#第1条"/>'
+    assert cit.augment_answer_with_dimensions(ans, [{"dim": DIM}], [ART], max_refs=1) == ans
+
+
+def test_augment_skips_already_cited(monkeypatch):
+    monkeypatch.setenv(cit.SWITCH_ENV, "1")
+    ans = f'结论。<ref id="{ART[0]}"/>'
+    assert cit.augment_answer_with_dimensions(ans, [{"dim": DIM}], [ART]) == ans
+
+
+def test_augment_without_dimensions_is_noop(monkeypatch):
+    monkeypatch.setenv(cit.SWITCH_ENV, "1")
+    assert cit.augment_answer_with_dimensions(ANS, [], [ART]) == ANS
+    assert cit.augment_answer_with_dimensions(ANS, [{"dim": DIM}], []) == ANS

@@ -516,8 +516,10 @@ class Engine:
             # T09/T15/T16 三题（v1 里它们 2 轮就 passed，v2 却在第 4 轮被 idle_loop 腰斩）。
             # 空转的定义是「既没检索也没交卷」，交卷本身就该算作进展。
             _progressed()
+            # v7 论证维度补引（默认关：关闭时 answer_for_verify 与 decision.answer 同一字符串）
+            answer_for_verify = self._dimension_augmented(decision, pool)
             verdict = self.verifier.verify(
-                decision.answer,
+                answer_for_verify,
                 evidence_ids=pool.ids,
                 ever_searched=ever_searched,
                 question=question,
@@ -802,6 +804,23 @@ class Engine:
                 seen.add(k)
                 out.append(x)
         return out
+
+    def _dimension_augmented(self, decision, pool: EvidencePool) -> str:
+        """v7 论证维度补引：默认关，关闭时返回 `decision.answer`，逐位不变。
+
+        候选严格取自**本轮证据池**（`pool.items` 里每条都带正文），不回到
+        Retriever 重取——证据池就是模型实际看到过的那批条文，这是补引的边界。
+        `max_refs` 在补引前就判掉：验收层（verdict.py:208）是「超过上限即打回」，
+        补完再截断等于人为制造一次打回。
+        """
+        from .citation import augment_answer_with_dimensions
+
+        return augment_answer_with_dimensions(
+            decision.answer,
+            decision.dimensions,
+            [(e.id, e.text) for e in pool.items.values()],
+            max_refs=int(getattr(self.cfg.verify, "max_refs", 0) or 0),
+        )
 
     def _finish(self, verdict: VerdictResult, state: LoopState, tracer: Tracer, t0: float, pool: EvidencePool, attempts: int) -> RunResult:
         answer = verdict.answer

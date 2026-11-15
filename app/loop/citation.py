@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -314,3 +315,54 @@ def runtime_dimension_hints(
         limit=cfg.max_added or DIMENSION_MAX_ADDED,
     )
     return [g.candidate_id for g in gaps]
+
+
+#: 答案里 `<ref id="…"/>` 的解析。与验收层的引用计数同一形态，不另立第二套。
+_REF_TAG_RE = re.compile(r'<ref\s+id="([^"]+)"\s*/?>')
+
+#: 与 `verify.max_refs` 的默认值同源（config.py:167）；调用方通常显式传入。
+DEFAULT_MAX_REFS = 6
+
+
+def augment_answer_with_dimensions(
+    answer: str,
+    dimensions: Sequence[object],
+    candidates: Sequence[tuple[str, str]],
+    max_refs: int = DEFAULT_MAX_REFS,
+    enabled: bool | None = None,
+) -> str:
+    """v7：按模型自述的论证维度，从**本轮证据池**补引（默认关闭时原样返回）。
+
+    三条不许越界：
+      1. 补引只来自 `candidates`（证据池）——补引一条模型从没见过的条文，
+         等于系统替它做了一次它没做的检索；
+      2. 每题最多补 1 条（§0.3），且补完不得超过 `max_refs`；
+      3. 关闭时**返回原字符串**，行为逐位等于改动前。
+
+    标签只追加在尾部，**不改动正文一个字**——正文归模型，引用归系统。
+    """
+    if not answer or not candidates:
+        return answer
+    if not (switch_on() if enabled is None else bool(enabled)):
+        return answer
+    existing = _REF_TAG_RE.findall(answer)
+    room = int(max_refs or 0)
+    if room:
+        room -= len(existing)
+        if room <= 0:
+            return answer
+    hints = runtime_dimension_hints(
+        dimensions,
+        answer,
+        candidates,
+        cited_ids=existing,
+        enabled=True,
+    )
+    if not hints:
+        return answer
+    if room:
+        hints = hints[:room]
+    tags = "".join(f'<ref id="{h}"/>' for h in hints if h not in existing)
+    if not tags:
+        return answer
+    return answer.rstrip() + tags
