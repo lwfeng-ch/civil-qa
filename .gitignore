@@ -63,3 +63,5 @@ tmp/
 
 # pytest 临时目录（含 session 级 tmp，不入库）
 .pytest-tmp/
+.env.bak.*
+.env.*.bak

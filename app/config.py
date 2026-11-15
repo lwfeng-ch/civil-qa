@@ -123,6 +123,15 @@ class LLMConfig:
     max_retries: int = 3
 
 
+#: Google 端点的 base_url 与默认对话模型。
+#:
+#: 写成模块常量而不是散落字面量，并配一条「与 `app.loop.providers` 不漂移」的守卫测试
+#: （`tests/test_api_style_env.py`）。只在 `CIVIL_QA_API_STYLE=gemini` 且用户**未显式**
+#: 指定 base_url / model 时才会被使用——显式值永远优先。
+GEMINI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen"
+
+
 @dataclass
 class NvidiaConfig:
     """NVIDIA NIM 三件套的接入参数。
@@ -436,6 +445,45 @@ def load_config(path: str | Path | None = None) -> Config:
     cfg.llm.base_url = os.getenv("CIVIL_QA_BASE_URL", cfg.llm.base_url)
     cfg.llm.model = os.getenv("CIVIL_QA_MODEL", cfg.llm.model)
     cfg.llm.provider = os.getenv("CIVIL_QA_PROVIDER", cfg.llm.provider)
+    # 协议风格入口（`api_style`，是「协议」不是「供应商名」）：openai | gemini。
+    #
+    # 为什么非有不可（2026-11-15 实测）：`build_driver` 的分派条件是
+    # `cfg.llm.api_style == "gemini"`（driver.py:391），而 `CIVIL_QA_PROVIDER` 映射的是
+    # `llm.provider`（上面那行）——**两个不同字段**。于是 `CIVIL_QA_PROVIDER=gemini`
+    # 实测仍返回 OpenAIDriver，Gemini 通道事实上无法通过环境变量选中。
+    #
+    # 默认关：未设 `CIVIL_QA_API_STYLE` 时整段不执行，装配行为逐位等于改动前。
+    style_env = (os.getenv("CIVIL_QA_API_STYLE") or "").strip().lower()
+    if style_env:
+        if style_env not in {"openai", "gemini"}:
+            raise ConfigError(
+                f"CIVIL_QA_API_STYLE 只能是 openai / gemini，收到 {style_env!r}"
+            )
+        cfg.llm.api_style = style_env
+    if str(getattr(cfg.llm, "api_style", "openai")).strip().lower() == "gemini":
+        # 密钥按风格回落：显式 `CIVIL_QA_API_KEY` 优先，其次 `GEMINI_API_KEY`。
+        # 不回落就会把上面注入的 NVIDIA key 发给 Google 端点（必然 401），
+        # 而症状看起来像「远端故障」而不是「配置错」——同一类坑本项目已归档多次。
+        cfg.llm.api_key = (
+            os.getenv("CIVIL_QA_API_KEY") or os.getenv("GEMINI_API_KEY") or cfg.llm.api_key
+        ).strip()
+        # `base_url` / `model` 也必须跟着风格走，否则请求会打到别家端点。
+        #
+        # 这里**不能**用「环境变量是否为空」来判断「用户是否显式指定」——
+        # 实测踩到：`.env` 里本来就写着 CIVIL_QA_BASE_URL / CIVIL_QA_MODEL（NVIDIA 的值），
+        # 于是 `CIVIL_QA_API_STYLE=gemini` 时两者都被判成「用户显式指定」而不覆盖，
+        # 结果请求发到 `https://integrate.api.nvidia.com/v1/interactions`（必然 404），
+        # 模型名还是 nvidia/nemotron-3.5-bolt-e4b（Google 不认识）。
+        # 症状看起来像「远端故障」，与真实原因（配置错位）隔了一层。
+        #
+        # 改用**内容判定**：选了 gemini 之后，只要端点不是 Google 的、模型不是 gemini 系列，
+        # 就说明这两个值本来属于别家 provider，一律换成 Google 的默认值。
+        # 用户若真要用自定义 Google 端点/模型，显式写成含 generativelanguage 的地址
+        # 或 gemini 开头的模型名即可，不会被这条覆盖。
+        if "generativelanguage.googleapis.com" not in (cfg.llm.base_url or ""):
+            cfg.llm.base_url = GEMINI_DEFAULT_BASE_URL
+        if not (cfg.llm.model or "").strip().lower().startswith("gemini"):
+            cfg.llm.model = GEMINI_DEFAULT_MODEL
     cfg.llm.referer = os.getenv("CIVIL_QA_REFERER", cfg.llm.referer)
     cfg.llm.app_name = os.getenv("CIVIL_QA_APP_NAME", cfg.llm.app_name)
     cfg.llm.timeout_s = _env_number("CIVIL_QA_TIMEOUT", float, cfg.llm.timeout_s)
