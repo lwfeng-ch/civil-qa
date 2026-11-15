@@ -9,6 +9,7 @@ Function Calling 版本作为后续增强位（结构相同，仅替换 decide �
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -16,6 +17,28 @@ from typing import Any, Protocol
 from ..observe.recorder import external_call
 from .evidence import EvidencePool
 from .protocol import Decision, parse_decision
+
+#: 结构化输出开关（默认关）。取值语义与其他开关一致：1/true/yes/on 为开。
+JSON_MODE_ENV = "CIVIL_QA_JSON_MODE"
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def json_mode(env: dict[str, str] | None = None) -> bool:
+    """是否在请求体加 `response_format={"type": "json_object"}`。
+
+    **默认关**，开启后请求体才会多这个字段；关闭时与改动前逐位一致。
+
+    实测依据（2026-11-15）：全量 100 题跑批非法率 15.24%（41/269 decision），
+    错误形态全是 `Expecting ',' delimiter`；同题同 temperature=0.9 各采 3 次对照，
+    无 `response_format` 时合法 0/3，加 `{"type":"json_object"}` 后 3/3 合法。
+    详见 `reports/预注册-JSON模式-2026-11-15.md`。
+
+    注意托管端点**不支持** guided decoding：向 `integrate.api.nvidia.com` 发
+    `nvext.guided_json` 会 `400 unknown field 'guided_json'`。NVIDIA 自托管 NIM 文档里
+    那套 `guided_json` / `guided_regex` / `guided_grammar` 只适用于自托管部署。
+    """
+    src = os.environ if env is None else env
+    return str(src.get(JSON_MODE_ENV, "")).strip().lower() in _TRUTHY
 
 
 @dataclass
@@ -93,6 +116,28 @@ class OpenAIDriver:
         # 原样发送会 400。按端点判断，而不是只看配置开关。
         if self.reasoning and "openrouter" in self.base_url:
             payload["reasoning"] = {"enabled": True}
+
+        # 结构化输出：要求端点把输出约束为合法 JSON。
+        #
+        # 为什么需要（2026-11-15 实测，reports/预注册-JSON模式-2026-11-15.md）：
+        # 2688 条语料的全量 100 题跑批里，`decision` 非法率 15.24%（41/269），错误形态
+        # 只有 `Expecting ',' delimiter` 两类；触发 `gate:protocol_failure` 16 次（旧基线
+        # 8 次），16 题因此降级不给答案，completion 0.84→0.75。
+        #
+        # 同题同 temperature=0.9 各采 3 次的对照（决定性的那一个）：
+        #   无 response_format（本改动前的生产配置）  合法 0/3
+        #   {"type": "json_object"}                  合法 3/3
+        #   带 strict 的 json_schema                  合法 3/3
+        # 即根因不是「模型不会写 JSON」，而是**从未向端点声明必须输出 JSON**。
+        #
+        # 为什么先用 json_object 而非 json_schema：前者只要求「是合法 JSON」，不改输出
+        # 的结构语义，与现有 parse_decision 完全兼容；后者会把 tool 枚举与 args 结构一起
+        # 约束，required 语义可能迫使模型在检索阶段也填 answer，属语义变更，需独立验证。
+        #
+        # 默认关闭：不设该字段时请求体与改动前逐位一致（守卫见
+        # tests/test_json_mode.py::test_off_payload_is_bit_identical）。
+        if json_mode():
+            payload["response_format"] = {"type": "json_object"}
 
         url = f"{self.base_url}/chat/completions"
         last_err = ""
