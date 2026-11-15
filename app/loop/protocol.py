@@ -22,7 +22,10 @@ TOOLS = {
     },
     "submit_answer": {
         "desc": "提交最终答案，唯一的文字出口，提交后进入确定性验收。答案只写面向用户的内容，不含 JSON、不含检索过程描述。",
-        "args": {"answer": "字符串，答案正文，引用须写成 <ref id=\"《民法典》#第577条\"/>"},
+        "args": {
+            "answer": "字符串，答案正文，引用须写成 <ref id=\"《民法典》#第577条\"/>",
+            "dimensions": "可选。论证维度清单，1-5 条对象：{dim: 8-20 字维度名, refs: 该维度依据的条文 id 数组，可为空}",
+        },
     },
 }
 
@@ -309,6 +312,32 @@ PROMPT_V6 = PROMPT_V5.replace(
     "\n\n## 二、检索策略", _FC_CHANNEL_CLAUSE + "\n\n## 二、检索策略", 1
 )
 
+# ---------------- v7：论证维度清单（引用选择用） ----------------
+#
+# v7 只做一件事：允许模型在 `submit_answer` 里**可选地**自述 1-5 条论证维度。
+# 为什么需要它：`app/loop/citation.py` 的离线判据 G1 门「维度存在」输入是 `key_points`，
+# 那是评测标注、线上不存在——换成线上代理信号后命中率只有 4/53 = 7.5%。
+# 少了「论证维度」这个中间信号，G2/G3/G4 全部无从计算。
+#
+# 由 V5 派生（不是在 V6 之上叠）：FC 通道（v6）与本改动正交，两条线各自独立叠加，
+# 避免版本组合爆炸。v1–v6 的字面一个字符都没动。
+#
+# 两条禁令不可机器验证，只能靠指标否证（见 reports/引用选择-维度清单-2026-11-15.md §0.8）：
+#   1. 先定维度、再据维度作答；2. 禁止把已引条文反推成维度（事后合理化）。
+_DIMENSION_CLAUSE = """
+
+## 五之三、论证维度纪律（v7 新增）
+
+1. 提交答案时，除 `answer` 外**可选**填 `dimensions`：1-5 条，每条 `dim` 8-20 字，写清本题的论证维度（例如「保证方式未约定时的推定」），`refs` 填该维度已依据的条文 id，确实无依据时留空数组。
+2. **先确定维度、再据维度作答**：不得先写完答案再倒推维度。
+3. **禁止**把已经引用的条文反推成一个维度来充数；维度是你判断本题需要论证的角度，不是引用的副本。
+4. 本节不改变引用数量约束：一条答案最多引 6 条。
+"""
+
+PROMPT_V7 = PROMPT_V5.replace(
+    "\n\n## 六、拒答与范围", _DIMENSION_CLAUSE + "\n\n## 六、拒答与范围", 1
+)
+
 PROMPTS = {
     "v1": PROMPT_V1,
     "v2": PROMPT_V2,
@@ -316,6 +345,7 @@ PROMPTS = {
     "v4": PROMPT_V4,
     "v5": PROMPT_V5,
     "v6": PROMPT_V6,
+    "v7": PROMPT_V7,
 }
 
 
@@ -361,8 +391,50 @@ class Decision:
                 return list(v) if isinstance(v, (list, tuple)) else [v]
         return []
 
+    @property
+    def dimensions(self) -> list[dict]:
+        """模型自述的论证维度（v7 可选字段），归一为 `[{"dim": str, "refs": [str]}]`。
 
-_ARG_TYPES = {"queries": "array", "query": "string", "answer": "string"}
+        容错要求与 `answer` / `citation_args` 同源：键名可能写成中文（`维度` / `引用`），
+        可能给成单个字符串而不是数组，也可能出现空串或非对象项。**任何一种都不得让
+        整条决策被判非法**——这个字段缺省时行为必须与 v6 完全一致。
+        """
+        raw = self.args.get("dimensions")
+        if not raw:
+            return []
+        if isinstance(raw, (str, dict)):
+            raw = [raw]
+        if not isinstance(raw, (list, tuple)):
+            return []
+        out: list[dict] = []
+        for item in raw:
+            if isinstance(item, str):
+                dim = item.strip()
+                if dim:
+                    out.append({"dim": dim, "refs": []})
+                continue
+            if not isinstance(item, dict):
+                continue
+            dim = str(item.get("dim") or item.get("维度") or "").strip()
+            if not dim:
+                continue
+            refs = item.get("refs") or item.get("引用") or item.get("依据") or []
+            if isinstance(refs, str):
+                refs = [refs]
+            if not isinstance(refs, (list, tuple)):
+                refs = []
+            out.append({"dim": dim, "refs": [str(r).strip() for r in refs if str(r).strip()]})
+        return out[:5]
+
+
+_ARG_TYPES = {"queries": "array", "query": "string", "answer": "string", "dimensions": "array"}
+
+#: 可选参数：进 `TOOLS[name]["args"]`，但**不进** function calling schema 的 `required`。
+#:
+#: `dimensions`（v7 论证维度）必须是可选的——若变成必填，模型每条答案都被迫交维度，
+#: 且 `tests/test_fc_driver.py` 里「required 必须等于 args 全集」的断言会先红。
+#: 单一事实源仍是 `TOOLS`：可选性只在这里声明一次，schema 由它派生，不许另写第二份清单。
+OPTIONAL_ARGS = frozenset({"dimensions"})
 
 
 def tools_schema() -> list[dict[str, Any]]:
@@ -380,6 +452,21 @@ def tools_schema() -> list[dict[str, Any]]:
             prop: dict[str, Any] = {"type": ptype, "description": desc}
             if ptype == "array":
                 prop["items"] = {"type": "string"}
+            if arg == "dimensions":
+                # 维度是对象数组，不能沿用「字符串数组」的默认生成
+                prop["items"] = {
+                    "type": "object",
+                    "properties": {
+                        "dim": {"type": "string", "description": "论证维度，8-20 字"},
+                        "refs": {
+                            "type": "array",
+                            "description": "该维度已依据的条文 id，可为空",
+                            "items": {"type": "string"},
+                        },
+                    },
+                    "required": ["dim"],
+                    "additionalProperties": False,
+                }
             params[arg] = prop
         schema.append(
             {
@@ -390,7 +477,7 @@ def tools_schema() -> list[dict[str, Any]]:
                     "parameters": {
                         "type": "object",
                         "properties": params,
-                        "required": list(params.keys()),
+                        "required": [a for a in params if a not in OPTIONAL_ARGS],
                         "additionalProperties": False,
                     },
                 },

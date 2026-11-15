@@ -204,3 +204,113 @@ def runtime_gap_hints(
         if cfg.max_added and len(out) >= cfg.max_added:
             break
     return out
+
+
+# ---------------- v7：模型自述的论证维度（线上可得，不依赖评测标注） ----------------
+
+#: §0.3 预注册：每题最多补 1 条。
+DIMENSION_MAX_ADDED = 1
+
+
+def _dim_names(dimensions: Sequence[object]) -> list[str]:
+    """维度输入归一为去重保序的字符串列表（容忍 dict / str / 中文键名 / 空项）。"""
+    out: list[str] = []
+    for d in dimensions or ():
+        if isinstance(d, dict):
+            name = str(d.get("dim") or d.get("维度") or "")
+        elif isinstance(d, str):
+            name = d
+        else:
+            continue
+        name = name.strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def dimension_gaps(
+    dimensions: Sequence[object],
+    answer: str,
+    candidates: Sequence[tuple[str, str]],
+    cited_ids: Iterable[str] = (),
+    cited_texts: Sequence[str] = (),
+    cfg: GateConfig = PRE_REGISTERED,
+    limit: int = DIMENSION_MAX_ADDED,
+) -> list[Gap]:
+    """v7 判据：用**模型自述的维度**替代 `key_points`，其余四门与离线判据逐条一致。
+
+    与 `missing_gaps` 的唯一差别就是维度来源——这正是本轮要验的那一件事：
+    维度一旦由模型自述，G1 门在线上就有了输入，不再依赖评测标注。
+
+    但模型可能把已引条文倒推成维度（事后合理化），故 **G2/G3/G4 一门都不放宽**：
+      G2 答案已覆盖该维度 -> 跳过；G3 已引条文对该维度更贴合 -> 跳过；
+      G4 同制度内已有条文支撑 -> 跳过。任一门放宽都会把「噪声补引」放进来，
+      而那正是 11-14 负结论（非 gold 占 92.5%）的成因。
+    """
+    dims = _dim_names(dimensions)
+    if not dims or not candidates:
+        return []
+    cited = set(cited_ids)
+    out: list[Gap] = []
+    for cid, text in candidates:
+        if cid in cited or not text:
+            continue
+        dim, dim_sim = _dimension_for(text, dims)
+        if dim_sim < cfg.dim_min:  # G1 维度存在
+            continue
+        dim_cov = text_overlap(dim, answer)
+        if dim_cov >= cfg.kp_threshold:  # G2 答案已覆盖该维度
+            continue
+        best_cited = _max_over(cited_texts, dim)
+        if dim_sim - best_cited < cfg.margin:  # G3 已引条文更贴合
+            continue
+        if _max_over(cited_texts, text) >= cfg.sub_max:  # G4 同制度内已有支撑
+            continue
+        out.append(
+            Gap(
+                candidate_id=cid,
+                dim=dim,
+                dim_sim=dim_sim,
+                dim_cov=dim_cov,
+                best_cited_cov=best_cited,
+                sub_text=_max_over(cited_texts, text),
+            )
+        )
+        if limit and len(out) >= limit:
+            break
+    return out
+
+
+def runtime_dimension_hints(
+    dimensions: Sequence[object],
+    answer: str,
+    candidates: Sequence[tuple[str, str]],
+    cited_ids: Iterable[str] = (),
+    cfg: RuntimeConfig = RUNTIME_PROXY,
+    enabled: bool | None = None,
+) -> list[str]:
+    """引擎侧只取 id 的轻量版。**默认关**，关闭时恒返回空列表。
+
+    开关语义与 `runtime_gap_hints` 一致：`CIVIL_QA_CITATION_SELECT` 未设真值时
+    不做任何补引判定，引擎行为逐位等于改动前（反事实自检见
+    `tests/test_citation_dimensions.py::test_switch_off_returns_empty`）。
+    """
+    on = switch_on() if enabled is None else bool(enabled)
+    if not on:
+        return []
+    cfg_gate = GateConfig(
+        dim_min=cfg.cov_min,
+        margin=0.0,
+        sub_max=cfg.sub_max,
+        kp_threshold=0.40,
+        max_added=cfg.max_added,
+    )
+    gaps = dimension_gaps(
+        dimensions,
+        answer,
+        candidates,
+        cited_ids=cited_ids,
+        cfg=cfg_gate,
+        limit=cfg.max_added or DIMENSION_MAX_ADDED,
+    )
+    return [g.candidate_id for g in gaps]

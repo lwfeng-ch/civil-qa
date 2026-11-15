@@ -86,7 +86,11 @@ def test_tools_schema_params_match_tools_args():
         assert params['type'] == 'object'
         # 参数名、顺序、必填集合都必须来自 TOOLS，不许 schema 里另写一份
         assert list(params['properties']) == list(spec['args'])
-        assert params['required'] == list(spec['args'])
+        # v7 起 `dimensions` 是可选参数：required 必须排除 OPTIONAL_ARGS，
+        # 否则模型每条答案都被迫交维度（单一事实源仍是 protocol.TOOLS）。
+        from app.loop.protocol import OPTIONAL_ARGS
+
+        assert params['required'] == [a for a in spec['args'] if a not in OPTIONAL_ARGS]
         assert params['additionalProperties'] is False
         assert fn['description'] == spec['desc']
 
