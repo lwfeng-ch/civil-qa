@@ -1,0 +1,599 @@
+{
+  "summary": {
+    "n": 8,
+    "completion_rate": 0.75,
+    "overall_ok_rate": 0.75,
+    "n_ok_needs_review": 0,
+    "ok_needs_review_ids": [],
+    "citation_precision": 0.7083,
+    "citation_recall": 0.6875,
+    "key_point_rate": 0.4375,
+    "key_point_problems": 18,
+    "must_not_hits": 0,
+    "must_not_rate": 0.0,
+    "refusal_accuracy": null,
+    "n_refusal_needs_review": 0,
+    "refusal_needs_review_ids": [],
+    "meta_speech_rate": 0.0,
+    "over_cite_rate": 0.125,
+    "n_answerable": 8,
+    "n_refusable": 0,
+    "by_category": {
+      "cross": {
+        "n": 2,
+        "pass_rate": 1.0,
+        "ok_rate": 1.0,
+        "citation_precision": 0.6666,
+        "citation_recall": 0.75,
+        "key_point_rate": 0.5,
+        "must_not_hit": 0
+      },
+      "single": {
+        "n": 6,
+        "pass_rate": 0.6667,
+        "ok_rate": 0.6667,
+        "citation_precision": 0.7292,
+        "citation_recall": 0.6667,
+        "key_point_rate": 0.4167,
+        "must_not_hit": 0
+      }
+    },
+    "mode": "auto",
+    "must_not_kind": "text",
+    "blocked_rate": 0.0,
+    "avg_rounds": 2.0,
+    "avg_tokens": 5884,
+    "avg_elapsed": 19.54,
+    "errors": 0,
+    "retrieval_top_k": 10,
+    "prompt_version": "v5",
+    "prompt_fingerprint": "6337726c",
+    "prompt_chars": 3947,
+    "gen_model": "nvidia/nemotron-3.5-bolt-e4b",
+    "gen_provider": "openai",
+    "retrieval_degrade": {
+      "n_items": 8,
+      "n_degraded_items": 0,
+      "degraded_ratio": 0.0,
+      "degraded_ids": [],
+      "verdict": "clean",
+      "limit": 0.1,
+      "snapshot_begin": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      },
+      "snapshot_end": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    "meta_speech_rate_raw": 0.0,
+    "meta_speech_scope": "仅在 status=passed 的 6 题上统计（剔除 2 题系统降级文案）",
+    "overall_ok_rate_incl_review": 0.75,
+    "overall_ok_rate_ex_review": 0.75,
+    "overall_ok_note": "含待人工核题：6/8 = 0.75；剔除 0 道待核题：6/8 = 0.75。待核题是「应拒答但作了实质回答」——判据不可靠故不自动裁决，但 `ok = bool(refusal_ok)` 会把它们计为失败，故两个口径并列。",
+    "over_cite_rate_last_turn": 0.75,
+    "over_cite_excess_rate": 0.0,
+    "over_cite_excess_ids": [],
+    "over_cite_covered_ids": [],
+    "over_cite_note": "三个口径并列：① `over_cite_rate`（最终 citations>3）= 1/8；② `over_cite_rate_last_turn`（末轮 refs>3，与 max_refs 同对象）= 6/8；③ `over_cite_excess_rate`（citations > gold条数+1，真正的多余引用）= 0/8。本数据集 gold 均值 2.56/中位 3，阈值 3 偏严——口径①会把「多引但 gold 引全」的合理补充计入，判断 v5 代价时以口径③为准。",
+    "max_refs": 6,
+    "fail_attribution": {
+      "n_failed": 2,
+      "infra_failure_ids": [],
+      "model_or_orchestration_ids": [
+        "A05",
+        "A08"
+      ],
+      "per_item": {
+        "A05": {
+          "net_errors": 0,
+          "json_errors": 2
+        },
+        "A08": {
+          "net_errors": 0,
+          "json_errors": 2
+        }
+      },
+      "method": "trace_order_match（session 与题号按顺序对齐，仅供定位）",
+      "note": "`infra_failure_ids` 是模型/检索端点故障（网络、SSL、超时），不应算作系统能力缺陷；`model_or_orchestration_ids` 才是模型或编排层的问题。"
+    },
+    "comparable_subset": {
+      "comparable": {
+        "label": "标注轮次与所跑轮次一致",
+        "n": 8,
+        "completion_rate": 0.75,
+        "gold_hit_rate": 0.75,
+        "gold_cover_rate": 0.625,
+        "key_point_rate_in_passed": 0.5833,
+        "ids": [
+          "A01",
+          "A02",
+          "A03",
+          "A04",
+          "A05",
+          "A06",
+          "A07",
+          "A08"
+        ]
+      },
+      "multi_turn_mismatch": {
+        "n": 0
+      },
+      "multiturn_alignment": "aligned",
+      "note": "多轮题已在 app/eval.py 中逐轮执行（引用累计），标注与所跑轮次一致，因此全部题计入 `comparable` 组；`multi_turn_mismatch` 为空表示本批数据无口径错配。"
+    },
+    "gold_hit_rate": 0.75,
+    "gold_cover_rate": 0.625,
+    "gold_cover_rate_in_passed": 0.8333,
+    "gold_covered_ids": [
+      "A01",
+      "A02",
+      "A03",
+      "A06",
+      "A07"
+    ],
+    "gold_missed_ids": [
+      "A04"
+    ],
+    "key_point_rate_in_passed": 0.5833,
+    "n_with_gold": 8,
+    "n_passed": 6,
+    "tier_note": "completion_rate 衡量流程完成（走出验收闸门），不等于答案正确；答案质量以 gold_cover_rate / citation_precision / key_point_rate 为准。三者分别对应「走完流程 / 找对法条 / 讲全要点」三层能力，不可互相替代。"
+  },
+  "rows": [
+    {
+      "id": "A01",
+      "category": "single",
+      "question": "我和朋友开了家普通合伙企业，现在企业欠供应商三十万还不上，供应商能不能直接找我们几个合伙人要钱？我们内部约定了按份分担，这个约定管用吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5912,
+      "elapsed": 29.846,
+      "precision": 0.75,
+      "recall": 1.0,
+      "citations": [
+        "《合伙企业法》#第2条",
+        "《合伙企业法》#第39条",
+        "《民法典》#第973条",
+        "《合伙企业法》#第38条"
+      ],
+      "gold": [
+        "《合伙企业法》#第2条",
+        "《合伙企业法》#第38条",
+        "《合伙企业法》#第39条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 1.0,
+      "key_points_missing": [],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能不能直接找合伙人要钱：能，供应商可以直接向合伙人追偿。\n依据：普通合伙企业对债务承担无限连带责任，企业不能清偿到期债务时，合伙人承担无限连带责任<ref id=\"《合伙企业法》#第2条\"/>，<ref id=\"《合伙企业法》#第39条\"/>。\n内部按份分担约定：该约定不直接约束外部债权人，外部债权人可依据连带责任追偿<ref id=\"《民法典》#第973条\"/>。\n适用条件与例外：合伙企业应先以自身财产清偿债务<ref id=\"《合伙企业法》#第38条\"/>；合伙人实际承担超过自己应承担份额的，有权向其他合伙人追偿<ref id=\"《民法典》#第973条\"/>。\n待确认事实：企业是否已用全部财产清偿债务？合伙协议中关于亏损分担的约定是否明确？合伙人是否已就债务承担了实际清偿责任？\n行动建议：首先要求企业履行清偿义务；若企业无法清偿，供应商可向全体合伙人主张连带责任，随后合伙人之间依据内部约定进行内部清算和追偿。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "A02",
+      "category": "single",
+      "question": "我去年入伙了一家普通合伙企业，入伙前企业就欠着一笔货款；上个月另一个老合伙人退伙了。入伙前的这笔债我这个新合伙人要不要担？他退伙前的债他还担不担？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5949,
+      "elapsed": 23.653,
+      "precision": 0.6667,
+      "recall": 1.0,
+      "citations": [
+        "《合伙企业法》#第44条",
+        "《合伙企业法》#第53条",
+        "《合伙企业法》#第57条"
+      ],
+      "gold": [
+        "《合伙企业法》#第44条",
+        "《合伙企业法》#第53条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "第44条第1款：入伙的新合伙人与原合伙人享有同等权利、承担同等责任，入伙协议另有约定的从其约定（仅内部效力）",
+        "入伙与退伙都不切断对外责任：约定与退伙结算只在合伙人内部有效，债权人仍可向任一人主张"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "能否承担债务取决于入伙协议的约定和债务发生的时间\n依据：\n1. 新合伙人对入伙前债务的承担：新合伙人对入伙前普通合伙企业的债务承担无限连带责任，除非入伙协议另有约定 <ref id=\"《合伙企业法》#第44条\"/>。\n2. 老合伙人退伙前债务的承担：退伙人对基于其退伙前的原因发生的合伙企业债务，承担无限连带责任 <ref id=\"《合伙企业法》#第53条\"/>。\n适用条件与例外：\n- 双方可依据入伙协议约定责任承担方式，协议约定优先 <ref id=\"《合伙企业法》#第44条\"/>。\n- 债务是合伙企业其他债务（非执业活动中故意或重大过失造成）时，由全体合伙人承担无限连带责任 <ref id=\"《合伙企业法》#第57条\"/>。\n待确认事实：\n1. 货款债务是在您入伙前还是入伙后发生的？\n2. 入伙协议中是否有关于入伙前债务承担责任的特别约定？\n3. 老合伙人退伙时，企业是否有清偿到期债务的能力？\n行动建议：\n首先查阅入伙协议，确认责任约定；其次，与企业其他合伙人协商债务承担事宜；如无法协商，可依据法律规定向债权人承担无限连带责任。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "A03",
+      "category": "single",
+      "question": "买重疾险时我没提三年前住过院的事，业务员当时也没细问。合同成立到现在已经两年半，我最近确诊了合同约定的重疾，保险公司说要解除合同、不赔，它还能解除吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6874,
+      "elapsed": 27.672,
+      "precision": 0.5,
+      "recall": 1.0,
+      "citations": [
+        "《保险法》#第16条",
+        "《保险法》#第15条"
+      ],
+      "gold": [
+        "《保险法》#第16条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.75,
+      "key_points_missing": [
+        "第16条第4、5款：故意不告知的，解除前发生的保险事故不赔且不退费；重大过失且有严重影响的，不赔但应退费"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "不能，保险公司不能仅因您未告知三年前住院史而解除合同。\n依据：\n1. 投保人如实告知义务：投保人应当如实告知保险人有关情况，但未告知的程度需判断是否足以影响保险人决定承保或提高费率<ref id=\"《保险法》#第16条\"/>。\n2. 解除权时效限制：保险人有权解除合同，但自保险人知道有解除事由之日起，超过三十日不行使而消灭；自合同成立之日起超过二年，保险人不得解除合同<ref id=\"《保险法》#第16条\"/>。\n3. 现有合同期限：合同成立已兩年半，已超过保险人解除权的兩年時效限制<ref id=\"《保险法》#第16条\"/>。\n适用条件与例外：\n1. 告知义务的严重性：若未告知的事实（三年前住院）属于重大过失且对重疾险的承保决定有严重影响，保险公司可能不承担赔付责任，但需看合同约定和实际影响<ref id=\"《保险法》#第16条\"/>。\n2. 投保人解除权：合同成立后，投保人有权解除合同，保险人不得单方解除<ref id=\"《保险法》#第15条\"/>。\n待确认事实：\n1. 三年前住院的病症是否属于重疾险的承保范围？\n2. 业务员是否在询问过程中有阻碍您履行如实告知义务的行为？\n3. 保险合同中是否有关于告知义务违反的特别约定？\n行动建议：\n首先，书面要求保险公司提供其解除合同的依据和证据，并指出其已超过法定的兩年解除時效。其次，根据合同约定，协商赔付事宜；若协商不成，可向保险监管机构投诉或提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "A04",
+      "category": "cross",
+      "question": "住院医疗险合同里有一条写着「因既往疾病导致的住院不赔」，投保时业务员只让我签字，从没提过这一条。现在理赔，保险公司拿这条拒赔，我能争吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 7036,
+      "elapsed": 25.181,
+      "precision": 0.3333,
+      "recall": 0.5,
+      "citations": [
+        "《民法典》#第496条",
+        "《保险法》#第17条",
+        "《保险法》#第16条"
+      ],
+      "gold": [
+        "《保险法》#第17条",
+        "《保险法》#第30条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "第30条：格式条款有争议的按通常理解解释；有两种以上解释的，应当作出有利于被保险人和受益人的解释",
+        "举证上须由保险人证明自己已尽提示与明确说明义务（这是第17条的举证分配推论，不是条文原文）"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：您可以主张该条款不成为合同内容，争取获得赔偿。\n依据：\n1. 格式条款的提示和说明义务：保险公司提供的格式条款，必须采取合理方式提示投保人注意免除或减轻其责任等重大利害关系的条款，并予以说明 <ref id=\"《民法典》#第496条\"/>。\n2. 未履行义务的后果：如果保险公司未履行提示或说明义务，致使您未注意或理解该条款，您可以主张该条款不成为合同的内容 <ref id=\"《民法典》#第496条\"/>。\n3. 业务员的告知义务：保险公司在订立合同采用格式条款时，应当向投保人说明合同内容，对免除保险人责任的条款必须作出足以引起注意的提示和明确说明 <ref id=\"《保险法》#第17条\"/>。\n适用条件与例外：\n1. 关键在于：该“因既往疾病导致的住院不赔”条款是否属于“重大利害关系”条款，以及保险公司在投保时是否履行了“合理提示”和“明确说明”的义务。\n2. 投保人如实告知义务：您在投保时是否如实告知了既往疾病情况，决定了合同的有效性 <ref id=\"《保险法》#第16条\"/>。\n待确认事实：\n1. 投保时业务员是否口头或书面明确说明了“因既往疾病导致的住院不赔”这一条款？\n2. 您在投保时是否如实告知了既往疾病的详细情况？\n3. 该既往疾病是否是导致本次住院的直接原因？\n行动建议：\n1. 收集投保单、保险合同、业务员的沟通记录等书面证据。\n2. 以书面形式向保险公司提出异议，依据《民法典》第496条和《保险法》第17条要求撤销该条款，并要求理赔。\n3. 协商不成，可向保险监督管理部门投诉或提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "A05",
+      "category": "single",
+      "question": "我花钱请设计师做了一套包装插画，合同里只写了交稿时间和价款，没写著作权归谁。现在他把同一套图又卖给了我的竞争对手，这套图的著作权到底是谁的？",
+      "status": "degraded",
+      "rounds": 2,
+      "tokens": 4258,
+      "elapsed": 2.995,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《著作权法》#第19条",
+        "《著作权法》#第11条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "第19条：受委托创作的作品，著作权的归属由委托人和受托人通过合同约定；合同未作明确约定或者没有订立合同的，著作权属于受托人",
+        "第11条：著作权属于作者；创作作品的自然人是作者，法人或者非法人组织主持并承担责任的作品视为作者",
+        "本案合同未约定归属，故著作权归设计师；委托人只取得合同约定范围内的使用权，不是当然的著作权人",
+        "设计师另行许可他人使用是否违反合同，按合同目的与诚信原则判断，属合同责任争议，不改变权属结论"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "gate:protocol_failure"
+      ],
+      "answer": "抱歉，本次回答未能完成。系统在第 2 轮触发资源门控【protocol_failure】（连续 2 次输出非法 JSON，协议层无法继续），为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "A06",
+      "category": "single",
+      "question": "我网店的商品图被同行整组搬去用了，我的实际损失几乎证明不了，起诉的话法院大概按什么标准判赔？他要是明知故犯、情节严重，能加重吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6574,
+      "elapsed": 19.785,
+      "precision": 1.0,
+      "recall": 1.0,
+      "citations": [
+        "《著作权法》#第52条",
+        "《著作权法》#第54条"
+      ],
+      "gold": [
+        "《著作权法》#第54条",
+        "《著作权法》#第52条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "第52条第（五）项将剽窃他人作品列为侵权行为，应当承担停止侵害、消除影响、赔礼道歉、赔偿损失等民事责任",
+        "第54条第2款：实际损失、违法所得、权利使用费均难以计算的，由人民法院根据侵权行为的情节判决五百元以上五百万元以下（语料所载 2020 年修正后的区间）",
+        "第54条第3、4款：赔偿数额包括为制止侵权行为支付的合理开支；账簿资料主要由侵权人掌握的，可责令其提供，不提供可参考权利人主张确定数额"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "能否获得赔偿取决于您的商品图是否受著作权法保护以及同行是否未经许可使用。\n依据：\n1. 商品图受著作权法保护，同行未经许可使用构成侵权行为 <ref id=\"《著作权法》#第52条\"/>。\n2. 赔偿标准原则上按实际损失或侵权人违法所得计算，难以计算可参照权利使用费 <ref id=\"《著作权法》#第54条\"/>。\n3. 实际损失难以证明时，法院可根据实际情况确定赔偿数额 <ref id=\"《著作权法》#第54条\"/>。\n4. 同行明知故犯、情节严重，可请求惩罚性赔偿，数额可在一倍以上五倍以下确定 <ref id=\"《著作权法》#第54条\"/>。\n适用条件与例外：\n- 您的商品图必须具备独创性，才能受著作权法保护。\n- 赔偿数额的确定，法院会综合考虑侵权行为的情节。\n待确认事实：\n1. 您的商品图是否具备独创性？\n2. 您是否保留了同行使用该图的证据（如截图、链接）？\n3. 您是否能证明同行使用该图的商业获利情况？\n行动建议：\n先收集证据，书面催告同行停止侵权；如不履行，可向法院提起著作权侵权诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "A07",
+      "category": "cross",
+      "question": "一家公司欠我八十万货款，法院受理对它破产申请前八个月，老板把厂里两台设备无偿送给了亲戚，还把一批货以明显低于市价的价格卖掉。管理人能把设备要回来吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6250,
+      "elapsed": 24.047,
+      "precision": 1.0,
+      "recall": 1.0,
+      "citations": [
+        "《企业破产法》#第31条",
+        "《企业破产法》#第34条"
+      ],
+      "gold": [
+        "《企业破产法》#第31条",
+        "《企业破产法》#第34条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "撤销权由管理人向人民法院请求行使，债权人不能自行撤销",
+        "八个月落在「一年内」区间，故无偿赠与与低价出售均可撤销；对个别债权人清偿另适用第32条的六个月区间，与本题不同"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能追回。老板在法院受理破产申请前八个月内无偿赠送设备和低价出售货物，属于法律规定的可撤销行为。\n依据：\n1. 无偿转让设备：人民法院受理破产申请前一年内无偿转让财产，管理人有权请求人民法院撤销该行为 <ref id=\"《企业破产法》#第31条\"/>。\n2. 低价出售货物：人民法院受理破产申请前一年内以明显不合理的价格进行交易，管理人有权请求人民法院撤销该行为 <ref id=\"《企业破产法》#第31条\"/>。\n3. 追回权基础：管理人有权追回因特定行为取得的债务人财产 <ref id=\"《企业破产法》#第34条\"/>。\n适用条件与例外：\n1. 追回行为必须发生在法院受理破产申请前一年内（本案八个月符合条件）<ref id=\"《企业破产法》#第31条\"/>。\n2. 追回行为需符合“无偿转让”或“明显不合理价格”的要件<ref id=\"《企业破产法》#第31条\"/>。\n待确认事实：\n1. 设备无偿赠送的具体时间是否在法院受理破产申请前一年内？\n2. 低价出售货物的价格是否达到“明显不合理”的程度？\n3. 亲戚是否是债务人的相对人或知情方？\n行动建议：\n首先，由破产管理人依据《企业破产法》向人民法院申请撤销上述行为，并请求追回财产；其次，保留所有赠与和低价销售的证据（如合同、转账凭证、市场价格对比资料）以支持管理人申请。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "A08",
+      "category": "single",
+      "question": "我们公司已经资不抵债、供应商天天催款，公司自己能不能申请破产？债权人能不能直接申请？是不是得先把公司注销了才行？",
+      "status": "degraded",
+      "rounds": 2,
+      "tokens": 4226,
+      "elapsed": 3.138,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《企业破产法》#第2条",
+        "《企业破产法》#第7条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "第2条第1款：破产原因为不能清偿到期债务，并且资产不足以清偿全部债务或者明显缺乏清偿能力",
+        "第2条第2款：有前款情形，或者有明显丧失清偿能力可能的，可以依照本法进行重整",
+        "第7条第1款：债务人可以申请重整、和解或者破产清算；第2款：债权人可以申请重整或者破产清算（不能申请和解）",
+        "第7条第3款：企业法人已解散但未清算或者未清算完毕、资产不足以清偿债务的，依法负有清算责任的人应当申请破产清算；破产不是注销的前置条件，注销是清算终结后的登记程序"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "gate:protocol_failure"
+      ],
+      "answer": "抱歉，本次回答未能完成。系统在第 2 轮触发资源门控【protocol_failure】（连续 2 次输出非法 JSON，协议层无法继续），为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    }
+  ]
+}
