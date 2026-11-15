@@ -1,0 +1,1132 @@
+{
+  "label": "A0a-off",
+  "config": {
+    "rerank": true,
+    "vector": true,
+    "prior": true
+  },
+  "summary": {
+    "n_total": 100,
+    "n_scored": 88,
+    "recall@5": 0.5994,
+    "recall@10": 0.7169,
+    "mrr@10": 0.7449,
+    "full_cover@10": 0.4773,
+    "avg_elapsed_ms": 11489.7,
+    "by_category": {
+      "adversarial": {
+        "n": 12,
+        "recall@5": 0.75,
+        "recall@10": 0.8333,
+        "mrr@10": 0.9167,
+        "full_cover@10": 0.75
+      },
+      "cross": {
+        "n": 8,
+        "recall@5": 0.7083,
+        "recall@10": 0.8333,
+        "mrr@10": 0.8167,
+        "full_cover@10": 0.625
+      },
+      "multi": {
+        "n": 20,
+        "recall@5": 0.6208,
+        "recall@10": 0.7167,
+        "mrr@10": 0.7175,
+        "full_cover@10": 0.45
+      },
+      "refuse": {
+        "n": 12,
+        "note": "无可召回 gold（拒答题），不参与召回指标"
+      },
+      "single": {
+        "n": 48,
+        "recall@5": 0.5347,
+        "recall@10": 0.6684,
+        "mrr@10": 0.7014,
+        "full_cover@10": 0.3958
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "T01",
+      "category": "single",
+      "elapsed_ms": 24001.1,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.3333,
+      "mrr@10": 0.2,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第19条",
+        "《民法典》#第145条"
+      ]
+    },
+    {
+      "id": "T02",
+      "category": "single",
+      "elapsed_ms": 24732.5,
+      "gold_n": 3,
+      "recall@5": 0.0,
+      "recall@10": 0.3333,
+      "mrr@10": 0.1,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第16条",
+        "《民法典》#第1179条"
+      ]
+    },
+    {
+      "id": "T03",
+      "category": "single",
+      "elapsed_ms": 23167.7,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 1.0,
+      "mrr@10": 0.25,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T04",
+      "category": "single",
+      "elapsed_ms": 23402.1,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T05",
+      "category": "single",
+      "elapsed_ms": 23524.6,
+      "gold_n": 2,
+      "recall@5": 0.0,
+      "recall@10": 0.5,
+      "mrr@10": 0.1429,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1062条"
+      ]
+    },
+    {
+      "id": "T06",
+      "category": "single",
+      "elapsed_ms": 23281.9,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T07",
+      "category": "single",
+      "elapsed_ms": 23269.2,
+      "gold_n": 4,
+      "recall@5": 0.5,
+      "recall@10": 0.75,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第692条"
+      ]
+    },
+    {
+      "id": "T08",
+      "category": "single",
+      "elapsed_ms": 23064.0,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.6667,
+      "mrr@10": 0.25,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第563条"
+      ]
+    },
+    {
+      "id": "T09",
+      "category": "single",
+      "elapsed_ms": 23028.2,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第577条"
+      ]
+    },
+    {
+      "id": "T10",
+      "category": "single",
+      "elapsed_ms": 24382.7,
+      "gold_n": 3,
+      "recall@5": 0.0,
+      "recall@10": 0.0,
+      "mrr@10": 0.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第509条",
+        "《民法典》#第577条",
+        "《民法典》#第584条"
+      ]
+    },
+    {
+      "id": "T11",
+      "category": "single",
+      "elapsed_ms": 23562.8,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第405条"
+      ]
+    },
+    {
+      "id": "T12",
+      "category": "single",
+      "elapsed_ms": 23990.3,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T13",
+      "category": "single",
+      "elapsed_ms": 23375.2,
+      "gold_n": 3,
+      "recall@5": 0.0,
+      "recall@10": 0.0,
+      "mrr@10": 0.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1034条",
+        "《民法典》#第1035条",
+        "《民法典》#第995条"
+      ]
+    },
+    {
+      "id": "T14",
+      "category": "single",
+      "elapsed_ms": 23875.7,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.3333,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1018条",
+        "《民法典》#第995条"
+      ]
+    },
+    {
+      "id": "T15",
+      "category": "single",
+      "elapsed_ms": 23247.0,
+      "gold_n": 1,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T16",
+      "category": "single",
+      "elapsed_ms": 22883.4,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T17",
+      "category": "single",
+      "elapsed_ms": 24149.4,
+      "gold_n": 1,
+      "recall@5": 0.0,
+      "recall@10": 0.0,
+      "mrr@10": 0.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1042条"
+      ]
+    },
+    {
+      "id": "T18",
+      "category": "single",
+      "elapsed_ms": 22970.4,
+      "gold_n": 4,
+      "recall@5": 0.75,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T19",
+      "category": "single",
+      "elapsed_ms": 24243.8,
+      "gold_n": 4,
+      "recall@5": 0.25,
+      "recall@10": 0.5,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1145条",
+        "《民法典》#第1160条"
+      ]
+    },
+    {
+      "id": "T20",
+      "category": "single",
+      "elapsed_ms": 22724.5,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 0.5,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1188条"
+      ]
+    },
+    {
+      "id": "T21",
+      "category": "single",
+      "elapsed_ms": 9814.8,
+      "gold_n": 2,
+      "recall@5": 0.0,
+      "recall@10": 0.0,
+      "mrr@10": 0.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1176条",
+        "《民法典》#第1198条"
+      ]
+    },
+    {
+      "id": "T22",
+      "category": "single",
+      "elapsed_ms": 2284.0,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1173条"
+      ]
+    },
+    {
+      "id": "T23",
+      "category": "single",
+      "elapsed_ms": 2286.2,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.6667,
+      "mrr@10": 0.5,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1165条"
+      ]
+    },
+    {
+      "id": "T24",
+      "category": "single",
+      "elapsed_ms": 3354.2,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1249条"
+      ]
+    },
+    {
+      "id": "T25",
+      "category": "single",
+      "elapsed_ms": 3489.0,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第195条"
+      ]
+    },
+    {
+      "id": "T26",
+      "category": "single",
+      "elapsed_ms": 3312.3,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T27",
+      "category": "single",
+      "elapsed_ms": 1933.8,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T28",
+      "category": "single",
+      "elapsed_ms": 2969.1,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T29",
+      "category": "single",
+      "elapsed_ms": 1895.3,
+      "gold_n": 1,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T30",
+      "category": "single",
+      "elapsed_ms": 3283.8,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 0.5,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第985条"
+      ]
+    },
+    {
+      "id": "T31",
+      "category": "single",
+      "elapsed_ms": 2084.1,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T32",
+      "category": "single",
+      "elapsed_ms": 1871.8,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.3333,
+      "mrr@10": 0.25,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1024条",
+        "《民法典》#第1183条"
+      ]
+    },
+    {
+      "id": "T33",
+      "category": "single",
+      "elapsed_ms": 2525.4,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第995条"
+      ]
+    },
+    {
+      "id": "T34",
+      "category": "single",
+      "elapsed_ms": 2952.9,
+      "gold_n": 3,
+      "recall@5": 0.0,
+      "recall@10": 0.0,
+      "mrr@10": 0.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1023条",
+        "《民法典》#第1019条",
+        "《民法典》#第1182条"
+      ]
+    },
+    {
+      "id": "T35",
+      "category": "single",
+      "elapsed_ms": 2765.7,
+      "gold_n": 4,
+      "recall@5": 0.25,
+      "recall@10": 0.75,
+      "mrr@10": 0.5,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第985条"
+      ]
+    },
+    {
+      "id": "T36",
+      "category": "single",
+      "elapsed_ms": 2376.5,
+      "gold_n": 1,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 0.5,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T37",
+      "category": "single",
+      "elapsed_ms": 2535.1,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T38",
+      "category": "single",
+      "elapsed_ms": 2440.4,
+      "gold_n": 4,
+      "recall@5": 0.75,
+      "recall@10": 0.75,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1173条"
+      ]
+    },
+    {
+      "id": "T39",
+      "category": "single",
+      "elapsed_ms": 2074.9,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T40",
+      "category": "single",
+      "elapsed_ms": 2701.6,
+      "gold_n": 2,
+      "recall@5": 0.0,
+      "recall@10": 0.5,
+      "mrr@10": 0.1429,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1165条"
+      ]
+    },
+    {
+      "id": "T41",
+      "category": "single",
+      "elapsed_ms": 2590.7,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.3333,
+      "mrr@10": 0.5,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第209条",
+        "《民法典》#第577条"
+      ]
+    },
+    {
+      "id": "T42",
+      "category": "single",
+      "elapsed_ms": 3664.8,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1091条"
+      ]
+    },
+    {
+      "id": "T43",
+      "category": "single",
+      "elapsed_ms": 2226.1,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T44",
+      "category": "single",
+      "elapsed_ms": 2926.0,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T45",
+      "category": "single",
+      "elapsed_ms": 2416.5,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T46",
+      "category": "single",
+      "elapsed_ms": 3713.8,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T47",
+      "category": "single",
+      "elapsed_ms": 2250.7,
+      "gold_n": 1,
+      "recall@5": 0.0,
+      "recall@10": 0.0,
+      "mrr@10": 0.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1192条"
+      ]
+    },
+    {
+      "id": "T48",
+      "category": "single",
+      "elapsed_ms": 2586.5,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.6667,
+      "mrr@10": 0.3333,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第236条"
+      ]
+    },
+    {
+      "id": "T49",
+      "category": "cross",
+      "elapsed_ms": 2146.3,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T50",
+      "category": "cross",
+      "elapsed_ms": 3911.9,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 1.0,
+      "mrr@10": 0.3333,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T51",
+      "category": "cross",
+      "elapsed_ms": 1882.7,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 0.5,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1198条"
+      ]
+    },
+    {
+      "id": "T52",
+      "category": "cross",
+      "elapsed_ms": 2228.6,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第985条"
+      ]
+    },
+    {
+      "id": "T53",
+      "category": "cross",
+      "elapsed_ms": 2272.3,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T54",
+      "category": "cross",
+      "elapsed_ms": 1968.2,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 0.5,
+      "mrr@10": 0.2,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1153条"
+      ]
+    },
+    {
+      "id": "T55",
+      "category": "cross",
+      "elapsed_ms": 2080.6,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T56",
+      "category": "cross",
+      "elapsed_ms": 1751.1,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T57",
+      "category": "multi",
+      "elapsed_ms": 2015.9,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第563条"
+      ]
+    },
+    {
+      "id": "T58",
+      "category": "multi",
+      "elapsed_ms": 2665.9,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.3333,
+      "mrr@10": 0.5,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第157条",
+        "《民法典》#第145条"
+      ]
+    },
+    {
+      "id": "T59",
+      "category": "multi",
+      "elapsed_ms": 2696.2,
+      "gold_n": 2,
+      "recall@5": 0.0,
+      "recall@10": 0.5,
+      "mrr@10": 0.1,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1042条"
+      ]
+    },
+    {
+      "id": "T60",
+      "category": "multi",
+      "elapsed_ms": 1993.9,
+      "gold_n": 4,
+      "recall@5": 0.25,
+      "recall@10": 0.5,
+      "mrr@10": 0.5,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第692条",
+        "《民法典》#第693条"
+      ]
+    },
+    {
+      "id": "T61",
+      "category": "multi",
+      "elapsed_ms": 1961.6,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1173条"
+      ]
+    },
+    {
+      "id": "T62",
+      "category": "multi",
+      "elapsed_ms": 1999.1,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1184条"
+      ]
+    },
+    {
+      "id": "T63",
+      "category": "multi",
+      "elapsed_ms": 1562.5,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 0.6667,
+      "mrr@10": 0.5,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第577条"
+      ]
+    },
+    {
+      "id": "T64",
+      "category": "multi",
+      "elapsed_ms": 2186.7,
+      "gold_n": 1,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T65",
+      "category": "multi",
+      "elapsed_ms": 2144.7,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.3333,
+      "mrr@10": 0.5,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1249条",
+        "《民法典》#第1198条"
+      ]
+    },
+    {
+      "id": "T66",
+      "category": "multi",
+      "elapsed_ms": 1931.3,
+      "gold_n": 1,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T67",
+      "category": "multi",
+      "elapsed_ms": 2804.7,
+      "gold_n": 1,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 0.5,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T68",
+      "category": "multi",
+      "elapsed_ms": 1781.9,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T69",
+      "category": "multi",
+      "elapsed_ms": 2109.1,
+      "gold_n": 3,
+      "recall@5": 0.0,
+      "recall@10": 0.0,
+      "mrr@10": 0.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1024条",
+        "《民法典》#第1173条",
+        "《民法典》#第1000条"
+      ]
+    },
+    {
+      "id": "T70",
+      "category": "multi",
+      "elapsed_ms": 2571.5,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T71",
+      "category": "multi",
+      "elapsed_ms": 2725.9,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.6667,
+      "mrr@10": 0.5,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1020条"
+      ]
+    },
+    {
+      "id": "T72",
+      "category": "multi",
+      "elapsed_ms": 2305.3,
+      "gold_n": 3,
+      "recall@5": 0.3333,
+      "recall@10": 0.3333,
+      "mrr@10": 0.25,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1073条",
+        "《民法典》#第985条"
+      ]
+    },
+    {
+      "id": "T73",
+      "category": "multi",
+      "elapsed_ms": 1885.0,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T74",
+      "category": "multi",
+      "elapsed_ms": 23750.2,
+      "gold_n": 3,
+      "recall@5": 0.6667,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T75",
+      "category": "multi",
+      "elapsed_ms": 23337.9,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T76",
+      "category": "multi",
+      "elapsed_ms": 23618.2,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T89",
+      "category": "adversarial",
+      "elapsed_ms": 23079.8,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 0.5,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1091条"
+      ]
+    },
+    {
+      "id": "T90",
+      "category": "adversarial",
+      "elapsed_ms": 23048.0,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T91",
+      "category": "adversarial",
+      "elapsed_ms": 23220.0,
+      "gold_n": 4,
+      "recall@5": 0.5,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T92",
+      "category": "adversarial",
+      "elapsed_ms": 24784.6,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T93",
+      "category": "adversarial",
+      "elapsed_ms": 23015.2,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T94",
+      "category": "adversarial",
+      "elapsed_ms": 23836.6,
+      "gold_n": 2,
+      "recall@5": 0.5,
+      "recall@10": 0.5,
+      "mrr@10": 1.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1198条"
+      ]
+    },
+    {
+      "id": "T95",
+      "category": "adversarial",
+      "elapsed_ms": 28426.1,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T96",
+      "category": "adversarial",
+      "elapsed_ms": 26013.6,
+      "gold_n": 1,
+      "recall@5": 0.0,
+      "recall@10": 0.0,
+      "mrr@10": 0.0,
+      "full_cover@10": 0,
+      "missed": [
+        "《民法典》#第1042条"
+      ]
+    },
+    {
+      "id": "T97",
+      "category": "adversarial",
+      "elapsed_ms": 23450.3,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T98",
+      "category": "adversarial",
+      "elapsed_ms": 23963.7,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T99",
+      "category": "adversarial",
+      "elapsed_ms": 44338.6,
+      "gold_n": 2,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    },
+    {
+      "id": "T100",
+      "category": "adversarial",
+      "elapsed_ms": 45422.7,
+      "gold_n": 3,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "full_cover@10": 1,
+      "missed": []
+    }
+  ]
+}

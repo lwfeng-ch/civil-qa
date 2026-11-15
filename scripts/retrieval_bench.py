@@ -220,7 +220,17 @@ def main(argv: list[str] | None = None) -> int:
     orig_search = r.search
 
     def search(q, top_k=None, intent=None, **kw):
-        return orig_search(q, top_k=top_k, intent=intent, use_domain_prior=not args.no_prior)
+        # `question` 必须透传**原始问题**：适用性重排信号（默认关）只在 `question` 非空时触发，
+        # 而事实抽取（年龄→行为能力、主体身份）只能从原始问题抽。
+        # 不传会让「开关打开」与「开关关闭」两臂数字**逐位相同**，表现为「信号无效"——
+        # 那是假阴性，比不测更糟。生产链路由 `engine._search` 透传原始问题，这里与之一致。
+        return orig_search(
+            q,
+            top_k=top_k,
+            intent=intent,
+            use_domain_prior=not args.no_prior,
+            question=q,
+        )
 
     r.search = search  # type: ignore[method-assign]
 
