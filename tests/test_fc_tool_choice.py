@@ -50,19 +50,21 @@ class _Resp:
         }
 
 
-def test_default_is_required(monkeypatch):
+def test_default_is_auto(monkeypatch):
+    """默认必须是 auto：required 会让每轮强制调工具，13/13 题 give_up。"""
     monkeypatch.delenv(fc.FC_TOOL_CHOICE_ENV, raising=False)
-    assert fc.tool_choice() == "required"
-
-
-def test_env_override_auto(monkeypatch):
-    monkeypatch.setenv(fc.FC_TOOL_CHOICE_ENV, "auto")
     assert fc.tool_choice() == "auto"
+
+
+def test_required_is_opt_in(monkeypatch):
+    """required 只能显式开启——它是诊断用配置，不是生产默认。"""
+    monkeypatch.setenv(fc.FC_TOOL_CHOICE_ENV, "required")
+    assert fc.tool_choice() == "required"
 
 
 def test_env_garbage_falls_back_to_default(monkeypatch):
     monkeypatch.setenv(fc.FC_TOOL_CHOICE_ENV, "whatever")
-    assert fc.tool_choice() == "required"
+    assert fc.tool_choice() == "auto"
 
 
 def test_http_payload_carries_required(monkeypatch):

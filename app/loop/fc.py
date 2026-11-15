@@ -41,19 +41,25 @@ def fc_enabled() -> bool:
 
 
 FC_TOOL_CHOICE_ENV = "CIVIL_QA_FC_TOOL_CHOICE"
-FC_TOOL_CHOICE_DEFAULT = "required"
+FC_TOOL_CHOICE_DEFAULT = "auto"
 _ALLOWED_TOOL_CHOICE = frozenset({"auto", "required", "any", "none"})
 
 
 def tool_choice() -> str:
-    """FC 请求的 tool_choice。默认 required。
+    """FC 请求的 tool_choice。**默认 auto**，`required` 是显式 opt-in。
 
-    2026-11-15 实测（reports/FC诊断-2026-11-15.md）：v5/v6 正文都含「每次只输出
-    一个 JSON 对象」，在 tool_choice=auto 下模型服从文本约束、把决策写成 JSON
-    字符串，38/38 次决策无一返回 tool_calls（fc_ok=0）；改成 required 后同一份
-    v6 提示词立刻返回 submit_plan 的 tool_calls。故默认值必须是 required，
-    不能被改回 auto —— tests/test_fc_tool_choice.py 钉住这条。
-    """
+    2026-11-15 两次真实跑批定死了两个方向都不通（reports/FC诊断-2026-11-15.md）：
+
+    - `auto`：v5/v6 正文都含「每次只输出一个 JSON 对象」，模型服从文本约束、把决策
+      写成 JSON 字符串，38/38 次决策无一返回 tool_calls（`fc_ok=0`），非法率 10.53%。
+    - `required`：非法率确实归零（75 次决策 0 非法），但**把循环打死**——13/13 题
+      `give_up`、完成率 0.0000、引用 13 题全为 0，token 从 127,850 涨到 239,287
+      （单题均值 9,834 → 18,406），并超出该线 14 万闸门近 10 万。
+
+    所以默认只能是 `auto`：`required` 会让「每轮都必须调工具」，模型失去交出答案的
+    出口，引擎在零引用补救上反复重试直到放弃。真正可行的路是另做一个去掉 JSON-only
+    约束的提示词版本（实验已证 53 字符最小提示词 + auto 能拿到 tool_calls），属新功能。
+    守卫见 `tests/test_fc_tool_choice.py`（默认须为 auto，`required` 只能显式开启）。
     raw = os.getenv(FC_TOOL_CHOICE_ENV, "").strip().lower()
     if raw in _ALLOWED_TOOL_CHOICE:
         return raw
