@@ -501,7 +501,7 @@ class Engine:
                     messages.append({"role": "user", "content": "［协议纠偏］检索计划为空。请给出 1-4 条具体查询。"})
                     _idle()
                     continue
-                results = self._search(queries, state, tracer, intent)
+                results = self._search(queries, state, tracer, intent, question=question)
                 ever_searched = True
                 _progressed()
                 state.searched_queries.extend(_norm(x) for x in queries)
@@ -576,7 +576,7 @@ class Engine:
                     tracer.event("search_rejected", query=q[:120], reason="equivalent_query")
                     _idle()
                     continue
-                results = self._search([q], state, tracer, intent)
+                results = self._search([q], state, tracer, intent, question=question)
                 ever_searched = True
                 _progressed()
                 state.searched_queries.append(_norm(q))
@@ -871,14 +871,29 @@ class Engine:
             probe.append({"role": "user", "content": verdict.feedback})
         return None
 
-    def _search(self, queries: list[str], state: LoopState, tracer: Tracer, intent=None) -> list[dict]:
+    def _search(
+        self,
+        queries: list[str],
+        state: LoopState,
+        tracer: Tracer,
+        intent=None,
+        question: str = "",
+    ) -> list[dict]:
         out: list[dict] = []
         for raw_q in queries:
             # 模型常在查询里「猜条号」（如第七百一十三条）。这是臆测而非事实，
             # 若原样送进检索，条号通道会把它当成硬命中并放大噪声，必须先剥离。
             q = _ARTICLE_MENTION.sub("", raw_q).strip() or raw_q
+            # `question` 是**原始问题**，不是模型拆出的子查询：适用性事实抽取
+            # （年龄→行为能力、主体身份）必须基于原始问题——子查询里通常没有「5 岁女儿」
+            # 这类事实，只看子查询会让 facts 恒为空，重排信号等于没用。
+            # 适用性开关关闭时 hybrid 侧整段不执行，返回值逐位等于改动前。
             hits = self.retriever.search(
-                q, self.cfg.retrieval.top_k, intent=intent, use_domain_prior=self.cfg.retrieval.domain_prior
+                q,
+                self.cfg.retrieval.top_k,
+                intent=intent,
+                use_domain_prior=self.cfg.retrieval.domain_prior,
+                question=question or None,
             )
             ids = [h.article.id for h in hits]
             state.fingerprints.append(_fingerprint(q, ids))

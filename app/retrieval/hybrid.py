@@ -168,6 +168,7 @@ class Retriever:
         top_k: int | None = None,
         intent: QueryIntent | None = None,
         use_domain_prior: bool = True,
+        question: str | None = None,
     ) -> list[SearchHit]:
         """检索一层，并在观测层留一条 span（召回明细是排障最常看的东西）。"""
         with obs_span(
@@ -180,7 +181,7 @@ class Retriever:
                 "domain_prior": use_domain_prior,
             },
         ) as sp:
-            hits = self._search(query, top_k, intent, use_domain_prior)
+            hits = self._search(query, top_k, intent, use_domain_prior, question)
             sp.finish(
                 response={
                     "count": len(hits),
@@ -204,6 +205,7 @@ class Retriever:
         top_k: int | None = None,
         intent: QueryIntent | None = None,
         use_domain_prior: bool = True,
+        question: str | None = None,
     ) -> list[SearchHit]:
         top_k = top_k or self.cfg.retrieval.top_k
         allowed = self._hard_filter(intent)
@@ -348,6 +350,35 @@ class Retriever:
                 self._degrade_reason["rerank"] = "cooldown"
             elif len(hits) <= top_k:
                 self._degrade_reason["rerank"] = "too_few_candidates"
+
+        # ---- 适用性重排信号（默认关）：必须发生在 `hits[:top_k]` 截断**之前** ----
+        # 作用边界（不得夸大，写在这里防止后来者误读）：它只改变「哪些条文活到 top_k
+        # 之内」，**不改变模型看到的展示顺序**——`engine._observation()` 与
+        # `EvidencePool.render_all()` 都按 `evidence.score` 重新排序。所以本信号的收益
+        # 只能体现为「应适用条文进入了 top_k」，不会体现为「排序更好看」。
+        #
+        # 三条不许越界：
+        #   ① 默认关：开关关时下面整段不执行，返回值逐位等于改动前；
+        #   ② 只重排不删除：`apply_rerank` 保证长度与元素集合不变（证据不足≠不适用）；
+        #   ③ 显式条号始终前置：用户/模型点名的条目不参与重排，不被挤出结果。
+        #
+        # 为什么 `question` 必须是**原始问题**而不是子查询：适用性事实（年龄→行为能力、
+        # 主体身份）只能从原始问题抽——子查询里通常没有「5 岁女儿」，只看子查询会让
+        # facts 恒为空，整条信号形同虚设。
+        if question:
+            from ..applicability import rerank as _applicability
+
+            if _applicability.switch_on():
+                keep = {e.article.id for e in explicit}
+                pinned = [h for h in hits if h.article.id in keep]
+                rest = [h for h in hits if h.article.id not in keep]
+                ordered = _applicability.apply_rerank(
+                    question,
+                    [(h.article.id, h.article.text) for h in rest],
+                    enabled=True,
+                )
+                by_id = {h.article.id: h for h in rest}
+                hits = pinned + [by_id[i] for i, _ in ordered if i in by_id]
         return hits[:top_k]
 
     # ---------------- 二跳关联扩展 ----------------
