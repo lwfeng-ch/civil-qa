@@ -122,7 +122,17 @@ def test_fc_disabled_returns_same_driver_object(monkeypatch):
     assert fc.maybe_wrap(driver) is driver
 
 
-def test_fc_enabled_wraps_inner_and_defaults_prompt_to_v6(monkeypatch):
+def test_fc_enabled_wraps_inner_and_defaults_prompt_to_v8(monkeypatch):
+    """FC 开启且用户未显式指定版本时，默认切到 v8。
+
+    2026-11-15 之前这里钉的是 v6。v6 只是「在 v5 上加了一节通道说明」，正文**仍写着**
+    「每次只输出一个 JSON 对象」，实测 `tool_choice=auto` 下模型服从该文本约束、把决策
+    写成 JSON 字符串，38/38 次决策没有 tool_calls（`fc_ok=0`）。v8 把那一条替换成
+    「必须用工具调用提交决策 + 保留 JSON 回退格式」，因此 FC 的默认提示词随之上移。
+
+    这条守卫守的是「FC 默认版本 = 能让 tool_calls 出现的那个版本」，不是某个固定字符串；
+    显式指定仍然优先（见下一条用例），诊断复现要能钉住 v5/v6。
+    """
     monkeypatch.setenv(fc.FC_ENV, '1')
     # 用 setenv('') 而非 delenv：teardown 会把原值还原，即使 activate_prompt 后改过 os.environ
     monkeypatch.setenv('CIVIL_QA_PROMPT', '')
@@ -130,7 +140,8 @@ def test_fc_enabled_wraps_inner_and_defaults_prompt_to_v6(monkeypatch):
     wrapped = fc.maybe_wrap(inner)
     assert isinstance(wrapped, fc.FCDriver)
     assert wrapped.inner is inner
-    assert os.environ['CIVIL_QA_PROMPT'] == 'v6'
+    assert os.environ['CIVIL_QA_PROMPT'] == 'v8'
+    assert fc.FC_PROMPT_VERSION == 'v8'
 
 
 def test_explicit_prompt_version_is_not_overridden(monkeypatch):

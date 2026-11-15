@@ -338,6 +338,32 @@ PROMPT_V7 = PROMPT_V5.replace(
     "\n\n## 六、拒答与范围", _DIMENSION_CLAUSE + "\n\n## 六、拒答与范围", 1
 )
 
+# ---------------- v8：FC 专用（去掉 JSON-only 硬约束） ----------------
+#
+# 2026-11-15 五个请求（10,619 token）定死的根因，见 reports/FC诊断-2026-11-15.md：
+# v1–v7 正文都写着「每次只输出一个 JSON 对象」，tool_choice=auto 下模型服从这条
+# **文本**约束，把决策写成 JSON 字符串、tool_calls 为空 —— 于是 FC 通道 38/38 次决策
+# 全部降级（fc_ok=0）。反过来用 tool_choice=required 强制工具调用能把非法率归零
+# （0/75），代价是 13/13 题 give_up、completion 0.0000、token 127,850→239,287。
+# **强制不是设计**：它拿完成率换非法率，这条账已经认过了。
+#
+# 正确修法据此改成「换提示词」：实验 2 已证 53 字符最小提示词 + auto 能稳定拿到
+# submit_plan 的 tool_calls。v8 在 v6（已含通道说明）之上**只替换那一条约束**，
+# v1–v7 一字不动；PROMPT_VERSION 默认仍是 v4，v8 只在 FC 开启且用户未显式指定时启用。
+#
+# 已知边界：若用户显式 CIVIL_QA_PROMPT=v8 但 CIVIL_QA_FC 未开，模型会按「优先工具调用」
+# 作答而实际仍走 JSON 解析 —— 故 v8 不允许作为 JSON 路径的默认版本，
+# 守卫见 tests/test_prompt_v8.py::test_default_prompt_version_unchanged。
+_FC_FIRST_CLAUSE = """1. 端点提供原生工具调用（function calling）时，**必须用工具调用提交决策**：一次只调用一个工具，参数按该工具的 JSON Schema 填写，不要用 JSON 文本代替工具调用。
+2. 端点不支持工具调用、调用被拒绝或返回无法解析时，系统会自动回退到 JSON 协议；此时按 {"tool": "工具名", "args": {...}} 输出单个 JSON 对象。
+3. 两条通道语义完全等价：无论走哪条通道，工具名与参数都必须来自「## 可用工具」那一节。"""
+
+PROMPT_V8 = PROMPT_V6.replace(
+    "1. 每次只输出一个 JSON 对象，不要解释、不要前后缀、不要 Markdown 代码块。",
+    _FC_FIRST_CLAUSE,
+    1,
+)
+
 PROMPTS = {
     "v1": PROMPT_V1,
     "v2": PROMPT_V2,
@@ -346,6 +372,7 @@ PROMPTS = {
     "v5": PROMPT_V5,
     "v6": PROMPT_V6,
     "v7": PROMPT_V7,
+    "v8": PROMPT_V8,
 }
 
 

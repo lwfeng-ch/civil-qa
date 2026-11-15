@@ -28,7 +28,7 @@ from typing import Any, Callable
 from .protocol import TOOLS, Decision, tools_schema
 
 FC_ENV = "CIVIL_QA_FC"
-FC_PROMPT_VERSION = "v6"
+FC_PROMPT_VERSION = "v8"
 RAW_HEAD_LIMIT = 300
 
 #: 注入式传输：`(messages, tools) -> chat.completions 响应 dict`。
@@ -77,7 +77,13 @@ class FCFallback(Exception):
 
 
 def activate_prompt() -> str:
-    """FC 模式默认用 v6 提示词；用户显式设置的版本优先，不覆盖。"""
+    """FC 模式默认用 v8 提示词；用户显式设置的版本优先，不覆盖。
+
+    为什么从 v6 换成 v8：v6 只是「在 v5 上加了通道说明」，正文仍写着「每次只输出一个
+    JSON 对象」，实测 38/38 次决策因此没有 tool_calls（fc_ok=0）；v8 把那一条替换成
+    「优先用工具调用提交决策 + 保留 JSON 回退格式」，见 reports/FC诊断-2026-11-15.md。
+    沿用「用户显式设置优先」的语义：诊断复现要能钉住 v5/v6，不能被这里覆盖。
+    """
     if not os.getenv("CIVIL_QA_PROMPT", "").strip():
         os.environ["CIVIL_QA_PROMPT"] = FC_PROMPT_VERSION
     return os.getenv("CIVIL_QA_PROMPT", "").strip().lower()
