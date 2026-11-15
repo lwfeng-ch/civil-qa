@@ -40,6 +40,26 @@ def fc_enabled() -> bool:
     return os.getenv(FC_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+FC_TOOL_CHOICE_ENV = "CIVIL_QA_FC_TOOL_CHOICE"
+FC_TOOL_CHOICE_DEFAULT = "required"
+_ALLOWED_TOOL_CHOICE = frozenset({"auto", "required", "any", "none"})
+
+
+def tool_choice() -> str:
+    """FC 请求的 tool_choice。默认 required。
+
+    2026-11-15 实测（reports/FC诊断-2026-11-15.md）：v5/v6 正文都含「每次只输出
+    一个 JSON 对象」，在 tool_choice=auto 下模型服从文本约束、把决策写成 JSON
+    字符串，38/38 次决策无一返回 tool_calls（fc_ok=0）；改成 required 后同一份
+    v6 提示词立刻返回 submit_plan 的 tool_calls。故默认值必须是 required，
+    不能被改回 auto —— tests/test_fc_tool_choice.py 钉住这条。
+    """
+    raw = os.getenv(FC_TOOL_CHOICE_ENV, "").strip().lower()
+    if raw in _ALLOWED_TOOL_CHOICE:
+        return raw
+    return FC_TOOL_CHOICE_DEFAULT
+
+
 def raw_head(text: str | None, limit: int = RAW_HEAD_LIMIT) -> str:
     """非法 / 不可解析输出的留痕片段：前 300 字符，绝不再长。"""
     return (text or "")[:limit]
@@ -141,7 +161,7 @@ class FCDriver:
             "model": getattr(inner, "model", ""),
             "messages": messages,
             "tools": tools_schema(),
-            "tool_choice": "auto",
+            "tool_choice": tool_choice(),
             "temperature": getattr(inner, "temperature", 0.0),
             "top_p": getattr(inner, "top_p", 0.95),
             "max_tokens": getattr(inner, "max_tokens", 16384),
@@ -156,8 +176,18 @@ class FCDriver:
 
 
 def maybe_wrap(driver: Any) -> Any:
-    """按 `CIVIL_QA_FC` 决定是否套一层 FC；未启用时原样返回同一个对象。"""
+    """按 `CIVIL_QA_FC` 决定是否套一层 FC；未启用时原样返回同一个对象。
+
+    **必须幂等**：`build_driver()` 在 FC 启用时已经套过一层，若调用方再包一次，
+    外层 `FCDriver` 的 `inner` 是没有 `base_url` / `_headers` 的 `FCDriver`，
+    于是每次 `_http_send` 都抛 `FCFallback("底层 driver 无 base_url")` 并静默降级——
+    表现是「FC 从不生效」，但日志里只有一句 fallback reason，极易被误读成端点问题。
+    2026-11-15 实测踩到过：探针里写了 `maybe_wrap(build_driver(cfg))`，
+    外层降级、真正跑通的是内层。守卫见 `tests/test_fc_tool_choice.py::test_maybe_wrap_is_idempotent`。
+    """
     if not fc_enabled():
+        return driver
+    if isinstance(driver, FCDriver):
         return driver
     activate_prompt()
     return FCDriver(driver)
