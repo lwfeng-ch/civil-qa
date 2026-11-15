@@ -422,6 +422,15 @@ class Decision:
     #: 该决策是否来自**原生工具调用**（FC 通道成功）而非模型输出的 JSON 文本。
     #: 只影响「回填历史」的形态，不参与任何判定：见 `assistant_message` 的注释。
     native_call: bool = False
+    #: 失败是否来自**传输层**（HTTP 429/5xx、超时、连接重置）而非模型写坏 JSON。
+    #:
+    #: 为什么要这个字段（2026-11-15 实测）：引擎原来只看 `valid` 一个布尔位，
+    #: 于是「端点数次 429 后放弃」被当成「模型连续 2 次写非法 JSON」，
+    #: 触发 `gate:protocol_failure` 把整题判死。全量 100 题实测：
+    #: JSON 模式窗口内 59 次非法决策中 **58 次是 429、0 次语法错误**，
+    #: 却仍有 10 次 `protocol_failure` —— 归因完全落在错误的一层。
+    #: 默认 False，所以不处理该字段的既有代码行为逐位不变。
+    transport_error: bool = False
 
     @property
     def queries(self) -> list[str]:

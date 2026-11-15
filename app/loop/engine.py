@@ -324,6 +324,45 @@ class Engine:
             # `test_protocol_error_recovers` 钉住的正是这条路），第二次仍非法即判定无望。
             if not decision.valid:
                 state.actions += 1
+                # 关键分流（2026-11-15）：传输层失败（HTTP 429/5xx、超时）**不是**协议违规。
+                #
+                # 实测依据：JSON 模式下 59 次非法决策里 58 次是 429、0 次语法错误，却仍有
+                # 10 次 `protocol_failure` 把题判死。根因是引擎只看 `valid` 一个布尔位，
+                # 于是「端点数次限流后放弃」被记成「模型连续 2 次写非法 JSON」。
+                #
+                # 两者的正确处置不同：
+                #   - 协议违规：纠偏后让模型重写，连续 2 次说明它对纠偏无响应 → 收口
+                #   - 传输失败：模型能力无关，退避后再试；给到 3 次（比协议多 1 次）
+                #     才收口，且归因落 `transport_failure` 而不是污染 `protocol_failure`
+                if decision.transport_error:
+                    state.transport_failures += 1
+                    tracer.event(
+                        "decision_transport_error",
+                        turn=state.turn,
+                        n=state.transport_failures,
+                        error=(decision.error or "")[:160],
+                    )
+                    if state.transport_failures >= 3:
+                        tracer.event(
+                            "gate_triggered",
+                            gate="transport_failure",
+                            reason=f"连续 {state.transport_failures} 次传输失败（限流/网络）",
+                            turn=state.turn,
+                        )
+                        return self._degrade(
+                            "transport_failure",
+                            f"连续 {state.transport_failures} 次传输失败（限流/网络），"
+                            "上游不可用，本次不作答",
+                            pool,
+                            state,
+                            tracer,
+                            t0,
+                        )
+                    # 退避后重试同一步：不再往历史里灌「你写错了」的纠偏提示，
+                    # 因为模型没写错——灌纠偏反而会让它怀疑自己的正确输出。
+                    time.sleep(min(2 ** state.transport_failures, 6))
+                    continue
+
                 state.invalid_decisions += 1
                 tracer.event(
                     "decision_invalid",
@@ -352,8 +391,11 @@ class Engine:
                 _idle()
                 continue
 
-            # 合法决策即清零：这个计数器只表达「连续」非法，不是累计配额
+            # 合法决策即清零：两个计数器都只表达「连续」，不是累计配额。
+            # 拿到一次合法决策说明链路恢复，传输失败计数必须跟着归零，
+            # 否则全局限流会在整题内累积、把偶发抖动放大成收口。
             state.invalid_decisions = 0
+            state.transport_failures = 0
 
             # 首轮强制交检索计划（寒暄类除外）
             if state.turn == 1 and not smalltalk and decision.tool != "submit_plan":

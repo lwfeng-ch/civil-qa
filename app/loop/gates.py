@@ -69,6 +69,16 @@ class LoopState:
     # 于是被 `idle_loop` 判死——归因错层（编排层背了协议层的锅）。
     # 本字段让归因落回协议层：连续 2 次非法即 `protocol_failure` 降级。
     invalid_decisions: int = 0
+    # 连续「传输层失败」轮数（HTTP 429/5xx、超时、连接重置）。
+    #
+    # 为什么必须与 `invalid_decisions` 分开（2026-11-15 实测）：两者性质不同——
+    #   - `invalid_decisions`：模型写出了非法 JSON，是协议遵从问题，纠偏有效
+    #   - `transport_failures`：端点数次限流/网络故障，模型根本没被问到，纠偏无效
+    # 全量 100 题实测：JSON 模式窗口内 59 次非法决策中 58 次是 429、0 次语法错误，
+    # 却仍产生 10 次 `protocol_failure` 把题判死——归因完全落错层。
+    # 分开计数后可给传输失败更宽的阈值（3 次，含退避），且归因落 `transport_failure`，
+    # 不再污染「协议遵从」这个指标。
+    transport_failures: int = 0
 
     def elapsed(self, now: float) -> float:
         return now - self.start_ts

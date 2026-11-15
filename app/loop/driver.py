@@ -187,7 +187,11 @@ class OpenAIDriver:
 
                 if r.status_code >= 400:
                     return Decision(
-                        "", {}, "", valid=False, error=f"HTTP {r.status_code}: {error_text[:300]}"
+                        "", {}, "", valid=False,
+                        error=f"HTTP {r.status_code}: {error_text[:300]}",
+                        # 4xx（非 retryable）多半是鉴权/参数错，属传输层失败；
+                        # 关键是要与「模型写了非法 JSON」区分开，见 Decision.transport_error
+                        transport_error=True,
                     )
 
                 if not isinstance(data, dict):
@@ -229,7 +233,8 @@ class OpenAIDriver:
                 if attempt < self.max_retries - 1:
                     time.sleep(min(2 ** (attempt + 1), 8))
 
-        return Decision("", {}, "", valid=False, error=f"模型调用失败: {last_err}")
+        return Decision("", {}, "", valid=False, error=f"模型调用失败: {last_err}",
+                        transport_error=True)
 
     @staticmethod
     def _retry_after(resp) -> float | None:
