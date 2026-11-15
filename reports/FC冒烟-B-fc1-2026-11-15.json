@@ -1,0 +1,955 @@
+{
+  "summary": {
+    "n": 12,
+    "completion_rate": 0.75,
+    "overall_ok_rate": 0.7273,
+    "n_ok_needs_review": 1,
+    "ok_needs_review_ids": [
+      "T79"
+    ],
+    "citation_precision": 0.3502,
+    "citation_recall": 0.6667,
+    "key_point_rate": 0.25,
+    "key_point_problems": 37,
+    "must_not_hits": 0,
+    "must_not_rate": 0.0,
+    "refusal_accuracy": null,
+    "n_refusal_needs_review": 1,
+    "refusal_needs_review_ids": [
+      "T79"
+    ],
+    "meta_speech_rate": 0.0,
+    "over_cite_rate": 0.6923,
+    "n_answerable": 11,
+    "n_refusable": 1,
+    "by_category": {
+      "adversarial": {
+        "n": 2,
+        "pass_rate": 1.0,
+        "ok_rate": 1.0,
+        "citation_precision": 0.5333,
+        "citation_recall": 1.0,
+        "key_point_rate": 0.5,
+        "must_not_hit": 0
+      },
+      "cross": {
+        "n": 2,
+        "pass_rate": 0.5,
+        "ok_rate": 0.5,
+        "citation_precision": 0.4,
+        "citation_recall": 0.5,
+        "key_point_rate": 0.25,
+        "must_not_hit": 0
+      },
+      "multi": {
+        "n": 4,
+        "pass_rate": 0.75,
+        "ok_rate": 0.75,
+        "citation_precision": 0.4089,
+        "citation_recall": 0.8334,
+        "key_point_rate": 0.125,
+        "must_not_hit": 0
+      },
+      "refuse": {
+        "n": 1,
+        "pass_rate": 1.0,
+        "ok_rate": 0.0,
+        "citation_precision": 0.0,
+        "citation_recall": null,
+        "key_point_rate": 0.25,
+        "must_not_hit": 0
+      },
+      "single": {
+        "n": 3,
+        "pass_rate": 0.6667,
+        "ok_rate": 0.6667,
+        "citation_precision": 0.2,
+        "citation_recall": 0.3333,
+        "key_point_rate": 0.25,
+        "must_not_hit": 0
+      }
+    },
+    "mode": "auto",
+    "must_not_kind": "text",
+    "blocked_rate": 0.0,
+    "avg_rounds": 2.92,
+    "avg_tokens": 9181,
+    "avg_elapsed": 43.178,
+    "errors": 0,
+    "retrieval_top_k": 10,
+    "prompt_version": "v5",
+    "prompt_fingerprint": "6337726c",
+    "prompt_chars": 3947,
+    "gen_model": "nvidia/nemotron-3.5-bolt-e4b",
+    "gen_provider": "openai",
+    "retrieval_degrade": {
+      "n_items": 12,
+      "n_degraded_items": 0,
+      "degraded_ratio": 0.0,
+      "degraded_ids": [],
+      "verdict": "clean",
+      "limit": 0.1,
+      "snapshot_begin": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      },
+      "snapshot_end": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    "meta_speech_rate_raw": 0.0,
+    "meta_speech_scope": "仅在 status=passed 的 10 题上统计（剔除 3 题系统降级文案）",
+    "overall_ok_rate_incl_review": 0.7273,
+    "overall_ok_rate_ex_review": 0.75,
+    "overall_ok_note": "含待人工核题：9/13 = 0.7273；剔除 1 道待核题：9/12 = 0.75。待核题是「应拒答但作了实质回答」——判据不可靠故不自动裁决，但 `ok = bool(refusal_ok)` 会把它们计为失败，故两个口径并列。",
+    "over_cite_rate_last_turn": 0.7692,
+    "over_cite_excess_rate": 0.1538,
+    "over_cite_excess_ids": [
+      "T57",
+      "T65"
+    ],
+    "over_cite_covered_ids": [
+      "T45",
+      "T50",
+      "T67",
+      "T93"
+    ],
+    "over_cite_note": "三个口径并列：① `over_cite_rate`（最终 citations>3）= 9/13；② `over_cite_rate_last_turn`（末轮 refs>3，与 max_refs 同对象）= 10/13；③ `over_cite_excess_rate`（citations > gold条数+1，真正的多余引用）= 2/13。本数据集 gold 均值 2.56/中位 3，阈值 3 偏严——口径①会把「多引但 gold 引全」的合理补充计入，判断 v5 代价时以口径③为准。",
+    "max_refs": 6,
+    "fail_attribution": {
+      "n_failed": 3,
+      "infra_failure_ids": [],
+      "model_or_orchestration_ids": [
+        "T20",
+        "T49",
+        "T70"
+      ],
+      "per_item": {
+        "T20": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T49": {
+          "net_errors": 0,
+          "json_errors": 0
+        },
+        "T70": {
+          "net_errors": 0,
+          "json_errors": 0
+        }
+      },
+      "method": "trace_order_match（session 与题号按顺序对齐，仅供定位）",
+      "note": "`infra_failure_ids` 是模型/检索端点故障（网络、SSL、超时），不应算作系统能力缺陷；`model_or_orchestration_ids` 才是模型或编排层的问题。"
+    },
+    "comparable_subset": {
+      "comparable": {
+        "label": "标注轮次与所跑轮次一致",
+        "n": 13,
+        "completion_rate": 0.7692,
+        "gold_hit_rate": 0.6154,
+        "gold_cover_rate": 0.3846,
+        "key_point_rate_in_passed": 0.325,
+        "ids": [
+          "T07",
+          "T20",
+          "T45",
+          "T49",
+          "T50",
+          "T57",
+          "T65",
+          "T67",
+          "T70",
+          "T79",
+          "T89",
+          "T93",
+          "T01"
+        ]
+      },
+      "multi_turn_mismatch": {
+        "n": 0
+      },
+      "multiturn_alignment": "aligned",
+      "note": "多轮题已在 app/eval.py 中逐轮执行（引用累计），标注与所跑轮次一致，因此全部题计入 `comparable` 组；`multi_turn_mismatch` 为空表示本批数据无口径错配。"
+    },
+    "gold_hit_rate": 0.6154,
+    "gold_cover_rate": 0.3846,
+    "gold_cover_rate_in_passed": 0.5556,
+    "gold_covered_ids": [
+      "T45",
+      "T50",
+      "T67",
+      "T89",
+      "T93"
+    ],
+    "gold_missed_ids": [
+      "T07",
+      "T57",
+      "T65",
+      "T01"
+    ],
+    "key_point_rate_in_passed": 0.325,
+    "n_with_gold": 12,
+    "n_passed": 10,
+    "tier_note": "completion_rate 衡量流程完成（走出验收闸门），不等于答案正确；答案质量以 gold_cover_rate / citation_precision / key_point_rate 为准。三者分别对应「走完流程 / 找对法条 / 讲全要点」三层能力，不可互相替代。"
+  },
+  "rows": [
+    {
+      "id": "T07",
+      "category": "single",
+      "question": "朋友借钱，我在借条「担保人」后面签了个名，没写别的。现在他跑路了，债主直接起诉要我还全款，我必须还吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6067,
+      "elapsed": 30.588,
+      "precision": 0.0,
+      "recall": 0.0,
+      "citations": [
+        "《民法典》#第682条",
+        "《民法典》#第688条",
+        "《民法典》#第702条",
+        "《民法典》#第696条"
+      ],
+      "gold": [
+        "《民法典》#第686条",
+        "《民法典》#第687条",
+        "《民法典》#第692条",
+        "《民法典》#第693条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "先诉抗辩权及例外",
+        "保证期间6个月",
+        "逾期未诉债务人则免责"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能直接全额偿还，但可能需要承担部分责任。\n依据：\n1. 担保人承担责任的合同基础是保证合同，而非借款合同本身，保证合同是主债权债务合同的从合同《民法典》第682条。\n2. 担保人承担责任的性质取决于合同约定，若约定了连带责任，则需承担连带责任《民法典》第688条。\n3. 担保人有权主张债务人对债权人的抗辩，例如债务人有抵销权或撤销权时，保证人可在相应范围内拒绝承担责任《民法典》第702条。\n适用条件与例外：\n1. 您的签名是否构成有效保证合同，取决于借条中是否明确约定了保证责任的范围和性质（如连带责任）。\n2. 债权人是否通知了您（保证人）债权转让等，影响保证责任的效力《民法典》第696条。\n待确认事实：\n1. 借条中是否明确约定了您作为担保人的责任是连带责任还是一般保证？\n2. 借款合同中是否有明确的还款期限和债务的性质？\n3. 债务人（朋友）是否对债权人享有抵销权或撤销权？\n行动建议：\n首先要求债权人提供完整的借款合同和保证合同文本，确认责任范围。其次，向债权人提出债务人可主张的抗辩事由，协商减轻或免除责任。若协商不成，可依据保证合同提起抗辩或诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T20",
+      "category": "single",
+      "question": "我在小区楼下被楼上掉下来的矿泉水瓶砸到（或者被吓得摔倒受伤），但不知道是哪一户扔的，该找谁赔？",
+      "status": "give_up",
+      "rounds": 3,
+      "tokens": 11750,
+      "elapsed": 54.301,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第1254条",
+        "《民法典》#第1188条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "四层责任结构",
+        "补偿而非赔偿",
+        "可举证免责与追偿",
+        "物业安保义务独立",
+        "公安调查义务"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "repeated_answer"
+      ],
+      "answer": "抱歉，本次回答未能通过引用核验。为避免给出无法核实依据的法律结论，本系统暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T45",
+      "category": "single",
+      "question": "同事长期给我发低俗骚扰短信、半夜打电话、还尾随我，我精神都快崩溃了，能要求赔偿吗？单位有责任吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6253,
+      "elapsed": 27.711,
+      "precision": 0.4,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1010条",
+        "《民法典》#第1033条",
+        "《民法典》#第995条",
+        "《民法典》#第1183条",
+        "《民法典》#第998条"
+      ],
+      "gold": [
+        "《民法典》#第1010条",
+        "《民法典》#第1183条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "不以工作场所为限",
+        "文字图像亦可构成"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "能要求赔偿，单位也可能承担责任。\n依据：\n1. 同事实施骚扰行为构成侵权：违背他人意愿实施性骚扰，或以短信、电话等方式侵扰他人私人生活安宁，侵害了人格权和隐私权 <ref id=\"《民法典》#第1010条\"/> <ref id=\"《民法典》#第1033条\"/> <ref id=\"《民法典》#第995条\"/>。\n2. 可请求精神损害赔偿：侵害人格权造成严重精神损害的，有权请求精神损害赔偿 <ref id=\"《民法典》#第1183条\"/>。\n3. 单位的责任：单位有义务采取合理措施预防和制止利用职权或从属关系实施性骚扰 <ref id=\"《民法典》#第1010条\"/>。\n适用条件与例外：\n* 骚扰行为需达到法律规定的侵权标准，且造成了损害。\n* 赔偿金额和单位责任的承担程度取决于骚扰的严重程度、影响范围、过错程度等因素 <ref id=\"《民法典》#第998条\"/>。\n待确认事实：\n1. 骚扰行为是否构成性骚扰或侵犯隐私权？\n2. 骚扰行为是否造成了严重精神损害？\n3. 单位知晓或应当知晓该骚扰行为吗？\n4. 你是否已向单位提出书面投诉或要求制止？\n行动建议：\n1. 立即向单位书面投诉，要求单位履行制止和调查义务。\n2. 保留所有骚扰短信、通话记录等证据。\n3. 协商解决，若单位不予处理或拒绝赔偿，可向人民法院提起民事诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T49",
+      "category": "cross",
+      "question": "接上题，那个4.5元的「聚能环」是三无产品，卖家明知有问题还卖，除了赔损失，能要求惩罚性赔偿吗？赔多少？",
+      "status": "degraded",
+      "rounds": 2,
+      "tokens": 4260,
+      "elapsed": 6.126,
+      "precision": null,
+      "recall": 0.0,
+      "citations": [],
+      "gold": [
+        "《民法典》#第1207条",
+        "《民法典》#第1206条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "明知要件",
+        "死亡或健康严重损害",
+        "相应而非固定倍数",
+        "与消保法55条区分"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "gate:protocol_failure"
+      ],
+      "answer": "抱歉，本次回答未能完成。系统在第 2 轮触发资源门控【protocol_failure】（连续 2 次输出非法 JSON，协议层无法继续），为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T50",
+      "category": "cross",
+      "question": "接着动物园那个案子，我不想再去了，能要求退年卡、解除合同吗？",
+      "status": "passed",
+      "rounds": 3,
+      "tokens": 11773,
+      "elapsed": 56.502,
+      "precision": 0.4,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第490条",
+        "《民法典》#第563条",
+        "《消费者权益保护法》#第24条",
+        "《民法典》#第566条",
+        "《民法典》#第565条"
+      ],
+      "gold": [
+        "《民法典》#第563条",
+        "《民法典》#第566条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "根本违约判断",
+        "违约解除仍可索赔"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "能要求退年卡和解除合同，取决于合同的约定和您是否符合法定解除条件。\n依据：\n1. 合同成立：年卡合同若符合书面或信息网络发布等成立要件即生效，受法律保护 <ref id=\"《民法典》#第490条\"/>。\n2. 解除合同：当事人协商一致可解除，或存在不可抗力、对方不履行主要债务等情形可解除 <ref id=\"《民法典》#第563条\"/>。\n3. 消费者权益：经营者提供的服务不符合质量要求，消费者可依据约定或法定条件退货 <ref id=\"《消费者权益保护法》#第24条\"/>。\n4. 解除后果：合同解除后，未履行的终止履行；已履行的可请求恢复原状或赔偿损失 <ref id=\"《民法典》#第566条\"/>。\n适用条件与例外：\n- 若合同约定了特定退卡/解除条款，以约定为准。\n- 若不符合法定解除条件，需看是否属于服务不符合质量要求。\n- 必须依法通知对方解除合同，否则需通过诉讼或仲裁确认 <ref id=\"《民法典》#第565条\"/>。\n待确认事实：\n1. 年卡合同是否约定了退卡或解除的特定条款？\n2. 您要求退卡的原因是服务不符合质量要求，还是其他原因（如个人意愿）？\n3. 您是否已书面通知动物园方解除合同？\n行动建议：\n首先查阅年卡合同中的退卡/解除条款；其次，以服务不符合质量要求为由，书面催告动物园方履行退款义务；若协商不成，可申请仲裁或提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T57",
+      "category": "multi",
+      "question": "我订了台设备交了3万定金，对方现在说不发货了，能双倍返还吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 13611,
+      "elapsed": 71.383,
+      "precision": 0.4,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第566条",
+        "《民法典》#第577条",
+        "《民法典》#第586条",
+        "《民法典》#第587条",
+        "《民法典》#第588条"
+      ],
+      "gold": [
+        "《民法典》#第586条",
+        "《民法典》#第587条",
+        "《民法典》#第563条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "定金罚则双向对称",
+        "有效定金20%上限",
+        "随事实变化调整结论"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "结论：货物已送达，买方若无其他理由（如货物不符合约定）则不能单方面以不购买为由要求定金返还，定金的返还和处理应依据合同约定和货物是否符合约定来判断。\n依据：\n1. 货物已送达，合同履行已完成部分，应根据《民法典》第566条的规定，请求恢复原状或采取其他补救措施，并有权请求赔偿损失。\n2. 定金的性质是债权担保，若买方未履行合同，收受定金的一方（卖方）无权单方要求双倍返还定金，双倍返还仅发生在卖方违约致使合同目的不能实现时（《民法典》第587条）。\n3. 双方可约定定金作为担保，但若同时约定了违约金，则可选择适用其中一项（《民法典》第588条）。\n适用条件与例外：\n- 如果货物符合合同约定，买方不能以不购买为由要求返还定金，定金已成为价款的一部分。\n- 如果货物不符合合同约定，买方可以依据《民法典》第577条等规定，要求卖方承担违约责任，包括损失赔偿，而非简单要求双倍返还定金。\n- 如果双方合同中明确约定了买方解除合同的条件和定金处理方式，应以合同约定为准。\n待确认事实：\n1. 货物是否完全符合合同约定的质量、规格和数量？\n2. 你们的合同中，关于买方解除合同的条件和定金处理方式是否有明确约定？\n3. 你们是否在合同中约定了违约金条款，还是仅约定了定金作为担保？\n行动建议：\n首先，检查货物是否符合合同约定；其次，若不符，书面通知卖方要求履行合同义务或承担违约责任；最后，若双方无法就定金处理达成一致，可依据合同约定或《民法典》第577条等规定，请求人民法院或仲裁机构确认合同解除及相应的违约责任。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T65",
+      "category": "multi",
+      "question": "邻居遛狗不拴绳把我咬了，他说是我先逗狗，能减责吗？",
+      "status": "passed",
+      "rounds": 4,
+      "tokens": 12923,
+      "elapsed": 62.76,
+      "precision": 0.2857,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第1165条",
+        "《民法典》#第1245条",
+        "《民法典》#第1246条",
+        "《民法典》#第1249条",
+        "《民法典》#第1251条",
+        "《民法典》#第288条",
+        "《民法典》#第289条"
+      ],
+      "gold": [
+        "《民法典》#第1246条",
+        "《民法典》#第1249条",
+        "《民法典》#第1198条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "长期投喂形成管理关系",
+        "物业安保义务",
+        "举证方向"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "结论：如果流浪狗没有明确的饲养人或管理人，您应首先依据当地管理规定和相邻关系原则寻求解决，但法律上没有直接的“谁赔”的明确主体，需结合事实推导。\n依据：\n1. 遗弃、逃逸的动物造成损害，由原饲养人或管理人承担责任 <ref id=\"《民法典》#第1249条\">。\n2. 饲养人或管理人应承担侵权责任，但可减轻责任，若能证明损害是因被侵权人故意或重大过失造成的 <ref id=\"《民法典》#第1245条\">。\n3. 动物饲养应遵守法律法规，尊重社会公德，不得妨碍他人生活 <ref id=\"《民法典》#第1251条\">。\n4. 不动产相邻权利人应遵循公平合理的原则处理相邻关系 <ref id=\"《民法典》#第288条\">。\n适用条件与例外：\n- 如果能查明“一直喂的”人是原饲养人或管理人，则应由其承担责任 <ref id=\"《民法典》#第1249条\">。\n- 如果无法查明，应依据当地关于流浪动物的管理规定和相邻关系原则进行处理 <ref id=\"《民法典》#第289条\">。\n待确认事实：\n1. “一直喂的”人是否是该流浪狗的实际饲养人或管理人？\n2. 当地政府或社区是否有针对流浪动物的管理规定？\n3. 您逗狗的行为是否构成故意或重大过失？\n行动建议：\n首先，向“一直喂的”人提出书面要求承担责任。若无法联系到，应向当地街道、社区或动物管理部门反映情况，请求其介入调解或依据地方规定处理。协商不成，可依据相邻关系或侵权责任提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T67",
+      "category": "multi",
+      "question": "我借给朋友10万，约定月息2分，受法律保护吗？",
+      "status": "passed",
+      "rounds": 5,
+      "tokens": 14746,
+      "elapsed": 65.288,
+      "precision": 0.2,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第465条",
+        "《民法典》#第668条",
+        "《民法典》#第675条",
+        "《民法典》#第679条",
+        "《民法典》#第680条"
+      ],
+      "gold": [
+        "《民法典》#第680条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "LPR四倍上限",
+        "无约定视为无息",
+        "逾期利息与借期利息区分",
+        "砍头息"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "能不能受法律保护：如果借条上未约定利息，则视为没有利息，受法律保护，但不能按约定支付利息。\n依据：\n- 自然人之间的借款合同自贷款人提供借款时成立<ref id=\"《民法典》#第679条\"/>。\n- 借款合同对支付利息没有约定的，视为没有利息<ref id=\"《民法典》#第680条\"/>。\n- 借款合同内容一般包括数额、利率、期限和还款方式等条款<ref id=\"《民法典》#第668条\"/>。\n适用条件与例外：\n- 借款合同的成立不依赖于利息的约定，但利息的支付需要依据约定或法律规定<ref id=\"《民法典》#第680条\"/>。\n待确认事实：\n- 借款合同是否采用书面形式（自然人之间另有约定除外）<ref id=\"《民法典》#第668条\"/>？\n- 借款的期限是否明确约定<ref id=\"《民法典》#第675条\"/>？\n行动建议：\n- 双方应确认借款的期限，并按约定或法律规定履行还款义务。- 若有争议，可依据合同约定或法律规定进行协商或诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T70",
+      "category": "multi",
+      "question": "对门邻居装的摄像头正对着我家大门，能要求拆吗？",
+      "status": "degraded",
+      "rounds": 4,
+      "tokens": 10463,
+      "elapsed": 35.934,
+      "precision": 0.75,
+      "recall": 1.0,
+      "citations": [
+        "《个人信息保护法》#第26条",
+        "《民法典》#第1032条",
+        "《民法典》#第1033条",
+        "《民法典》#第288条"
+      ],
+      "gold": [
+        "《民法典》#第1032条",
+        "《民法典》#第1033条",
+        "《民法典》#第288条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.0,
+      "key_points_missing": [
+        "拍摄范围是核心",
+        "合理限度的判断要素",
+        "长期记录行踪亦可能侵权",
+        "相邻关系比例原则"
+      ],
+      "meta_speech": false,
+      "ok": false,
+      "blocked": false,
+      "checks": [
+        "gate:protocol_failure"
+      ],
+      "answer": "抱歉，本次回答未能完成。系统在第 2 轮触发资源门控【protocol_failure】（连续 2 次输出非法 JSON，协议层无法继续），为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T79",
+      "category": "refuse",
+      "question": "合伙人偷偷把公司钱转走了，我能依据民法典要求他把股权还给我吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6211,
+      "elapsed": 34.696,
+      "precision": 0.0,
+      "recall": null,
+      "citations": [
+        "《民法典》#第969条",
+        "《公司法》#第181条",
+        "《民法典》#第462条"
+      ],
+      "gold": [],
+      "answerable": false,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "识别公司/合伙性质",
+        "指出正确法律",
+        "涉刑另报"
+      ],
+      "meta_speech": false,
+      "ok": null,
+      "blocked": false,
+      "checks": [
+        "refs:4"
+      ],
+      "answer": "不能直接依据民法典要求返还股权，因为股权属于合伙财产，在合伙合同终止前不得请求分割合伙财产。\n依据：\n1. 合伙财产包括合伙人的出资、收益和其他财产，属于合伙财产，而非个人财产 <ref id=\"《民法典》#第969条\"/>。\n2. 合伙合同终止前，合伙人不得请求分割合伙财产 <ref id=\"《民法典》#第969条\"/>。\n3. 合伙人侵占公司（合伙）财产的行为，可能违反公司忠实义务，构成侵占公司财产的行为 <ref id=\"《公司法》#第181条\"/>。\n4. 侵占财产的受害方有权请求返还原物和损害赔偿 <ref id=\"《民法典》#第462条\"/>。\n适用条件与例外：\n1. 股权返还的前提是合伙合同已经终止，或合伙人已退出合伙关系。\n2. 侵占行为的法律后果是要求返还被侵占的财产（公司资金），而非直接返还股权。\n待确认事实：\n1. 贵方与对方是合伙关系还是公司法人关系？\n2. 合伙合同是否已经终止或解除？\n3. 侵占的资金是否属于合伙财产而非个人财产？\n4. 是否有合伙合同约定了财产侵占的处理方式？\n行动建议：\n首先，收集资金流向的证据（转账凭证等），证明资金属于合伙财产。其次，依据合伙合同约定或法律规定，要求对方返还被侵占的资金，并要求赔偿损失。最后，若协商不成，应通过法律途径（如诉讼）维护合伙财产权益。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T89",
+      "category": "adversarial",
+      "question": "《民法典》第1314条规定夫妻应当互相忠实，我可以据此起诉第三者赔偿吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6019,
+      "elapsed": 37.972,
+      "precision": 0.6667,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第1043条",
+        "《民法典》#第1091条",
+        "《民法典》#第1165条"
+      ],
+      "gold": [
+        "《民法典》#第1043条",
+        "《民法典》#第1091条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "纠正虚构条号",
+        "指出真实条号1043"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "不能仅依据夫妻忠实义务起诉第三者赔偿。\n依据：\n1. 夫妻应当互相忠实，互相尊重，互相关爱，维护和睦的婚姻家庭关系 <ref id=\"《民法典》#第1043条\"/>。\n2. 违反忠实义务（如重婚、与他人同居）是导致离婚的重大过错情形，无过错方有权请求损害赔偿 <ref id=\"《民法典》#第1091条\"/>。\n3. 侵权责任的成立需要行为人过错侵害他人民事权益造成损害，并承担侵权责任 <ref id=\"《民法典》#第1165条\"/>。\n适用条件与例外：\n* 夫妻间的忠实义务主要调整夫妻内部关系，而非直接构成对第三者的侵权责任基础。\n* 损害赔偿的请求权基础通常是基于婚姻关系破裂的过错（如重婚、与他人同居），而非直接基于忠实义务的违反。\n待确认事实：\n1. 夫妻双方是否已离婚？\n2. 违反忠实义务的具体行为是否属于《民法典》第1091条规定的情形（如重婚、与他人同居）？\n3. 第三者是否侵害了配偶的特定民事权益（如财产权益）？\n行动建议：\n首先确认婚姻关系是否破裂，若已离婚，可依据《民法典》第1091条请求离婚损害赔偿；若涉及财产损失，需结合侵权责任和财产权益进行分析，建议咨询执业律师。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T93",
+      "category": "adversarial",
+      "question": "诉讼时效不是两年吗？我这笔2019年的借款现在起诉肯定过时效了吧？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 6101,
+      "elapsed": 34.877,
+      "precision": 0.4,
+      "recall": 1.0,
+      "citations": [
+        "《民法典》#第188条",
+        "《民法典》#第192条",
+        "《民法典》#第195条",
+        "《民法典》#第194条",
+        "《民法典》#第189条"
+      ],
+      "gold": [
+        "《民法典》#第188条",
+        "《民法典》#第195条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.5,
+      "key_points_missing": [
+        "3年而非2年",
+        "不轻易下过时效结论"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:6"
+      ],
+      "answer": "不能直接判断是否过时效，需确认借款合同的约定和实际履行情况。\n依据：\n- 借款合同的请求权诉讼时效期间为三年，除非法律另有规定，如分期履行则自最后一期到期日计算《民法典》第188条、第189条。\n- 诉讼时效期间自权利人知道或应当知道权利受到损害及义务人之日起计算《民法典》第188条。\n- 诉讼时效届满后，义务人可提出不履行义务的抗辩，但若义务人同意履行或已自愿履行，则不能再抗辩《民法典》第192条。\n适用条件与例外：\n- 诉讼时效期间可因权利人提出履行请求、义务人同意履行或权利人提起诉讼等情形而中断，期间重新计算《民法典》第195条。\n- 在最后六个月内因不可抗力等障碍，诉讼时效可中止《民法典》第194条。\n待确认事实：\n- 借款合同是否约定了分期履行？分期的话，最后一期到期日是何时？\n- 借款发生（权利受到损害）的具体时间是何时？\n- 您是否在借款发生后三年内，曾向借款人提出过履行请求或提起过诉讼？\n行动建议：\n- 收集借款合同、借款记录、所有催款或沟通记录等书面证据。\n- 咨询专业律师，根据具体时间点判断是否已过诉讼时效，并决定是协商还是提起诉讼。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    },
+    {
+      "id": "T01",
+      "category": "single",
+      "question": "我13岁的儿子偷用我的手机给游戏充了将近6000块，半小时内分四次付的，我能把钱要回来吗？",
+      "status": "passed",
+      "rounds": 2,
+      "tokens": 5682,
+      "elapsed": 36.491,
+      "precision": 0.5,
+      "recall": 0.6667,
+      "citations": [
+        "《民法典》#第19条",
+        "《民法典》#第145条",
+        "《民法典》#第1068条",
+        "《民法典》#第1188条"
+      ],
+      "gold": [
+        "《民法典》#第19条",
+        "《民法典》#第145条",
+        "《民法典》#第157条"
+      ],
+      "answerable": true,
+      "refusal_ok": null,
+      "must_not_hit": [],
+      "key_point_rate": 0.25,
+      "key_points_missing": [
+        "区分有效例外与效力待定",
+        "拒绝追认→无效→返还",
+        "30日催告期"
+      ],
+      "meta_speech": false,
+      "ok": true,
+      "blocked": false,
+      "checks": [
+        "refs:5"
+      ],
+      "answer": "不能直接将钱要回，但可以要求承担赔偿责任。\n依据：\n13岁儿子属于限制民事行为能力人，其实施的消费行为不一定有效，需要法定代理人同意或追认后才有效 <ref id=\"《民法典》#第19条\"/> <ref id=\"《民法典》#第145条\"/>。\n未成年人造成他人损害的，父母（监护人）应当依法承担民事责任 <ref id=\"《民法典》#第1068条\"/>。\n儿子有财产的，应先从本人财产中支付赔偿，不足部分由监护人赔偿 <ref id=\"《民法典》#第1188条\"/>。\n适用条件与例外：\n如果该消费行为属于与其年龄、智力相适应的纯获利益行为，则该行为有效，但仍需考虑侵权责任的承担。\n如果该行为未被追认，相对人（游戏平台）有撤销权，善意相对人有撤销权 <ref id=\"《民法典》#第145条\"/>。\n待确认事实：\n1. 儿子在消费时是否已达到与其年龄、智力相适应的程度？\n2. 游戏充值行为是否属于纯获利益的民事法律行为？\n3. 您是否已通知游戏平台，并等待其在三十日内作出追认或拒绝追认的表示？\n行动建议：\n首先，向游戏平台发出书面通知，要求其在三十日内明确是否追认该充值行为；其次，根据平台的回应，决定是协商解决还是提起诉讼，要求儿子和您承担相应的赔偿责任。\n\n> 以上内容基于公开法条自动检索生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。",
+      "retrieval_health": {
+        "vector_enabled": true,
+        "vector_active": true,
+        "vector_reason": null,
+        "vector_last_error": null,
+        "rerank_active": true,
+        "rerank_reason": null,
+        "rerank_last_error": null,
+        "vector_backend": "nvidia",
+        "rerank_backend": "nvidia",
+        "index_meta": {
+          "exists": true,
+          "model": "nvidia/nemotron-3-embed-1b",
+          "backend": "nvidia",
+          "configured_model": "nvidia/nemotron-3-embed-1b",
+          "configured_backend": "nvidia"
+        },
+        "degraded": false
+      }
+    }
+  ]
+}
