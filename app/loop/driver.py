@@ -380,6 +380,26 @@ def build_driver(cfg) -> Driver:
 
     if cfg.llm.provider == "fake":
         return maybe_wrap(FakeDriver(mode=getattr(cfg.llm, "fake_mode", "normal")))
+    # api_style == "gemini" 时走 Google Interactions API 适配器。
+    # 默认值是 "openai"，所以**不显式选 gemini 时这条路不会被走到**——
+    # 这是「新增行为默认不影响既有行为」的落点（守卫见 tests/test_provider_profiles.py）。
+    if str(getattr(cfg.llm, "api_style", "openai")).strip().lower() == "gemini":
+        # 延迟 import：gemini 模块只在真的要用时加载，避免给非 gemini 路径增加
+        # 启动开销，也避免潜在的循环依赖（与 fc 的延迟 import 同理）。
+        from .gemini import GeminiDriver
+
+        return maybe_wrap(
+            GeminiDriver(
+                base_url=cfg.llm.base_url,
+                model=cfg.llm.model,
+                api_key=cfg.llm.api_key,
+                temperature=cfg.llm.temperature,
+                top_p=getattr(cfg.llm, "top_p", 0.95),
+                timeout_s=cfg.llm.timeout_s,
+                max_output_tokens=getattr(cfg.llm, "max_tokens", 8192),
+                context_window=getattr(cfg.llm, "context_window", 1_000_000),
+            )
+        )
     return maybe_wrap(
         OpenAIDriver(
             base_url=cfg.llm.base_url,

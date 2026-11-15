@@ -21,7 +21,8 @@ const nav = [
       { path: '/admin/corpus', label: '语料浏览' },
       { path: '/admin/eval', label: '评测集' },
       { path: '/admin/traces', label: '运行轨迹' },
-      { path: '/admin/settings', label: '参数配置' }
+      { path: '/admin/settings', label: '参数配置' },
+      { path: '/admin/models', label: '模型与 API' }
     ]
   },
   {

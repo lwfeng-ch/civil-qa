@@ -12,6 +12,7 @@ import Corpus from './views/Corpus.vue'
 import Eval from './views/Eval.vue'
 import Traces from './views/Traces.vue'
 import Settings from './views/Settings.vue'
+import ModelSettings from './views/ModelSettings.vue'
 import ObsOverview from './views/ObsOverview.vue'
 import ObsTraces from './views/ObsTraces.vue'
 import ObsTraceDetail from './views/ObsTraceDetail.vue'
@@ -32,6 +33,8 @@ const router = createRouter({
     { path: '/admin/eval', component: Eval, meta: { title: '评测集', sub: '逐题跑分与六项指标汇总' } },
     { path: '/admin/traces', component: Traces, meta: { title: '运行轨迹', sub: '一行一事件，可复算每次决策' } },
     { path: '/admin/settings', component: Settings, meta: { title: '参数配置', sub: '门控阈值、检索策略与验收开关' } },
+    // 模型与 API 单列一页：涉及密钥安全与「换向量模型要重建索引」，不适合混在参数配置里
+    { path: '/admin/models', component: ModelSettings, meta: { title: '模型与 API', sub: '切换对话模型、配置个人密钥与上下文窗口' } },
 
     // 监控平台：与问答同进程同端口，数据来自 data/observability.db
     { path: '/obs', redirect: '/obs/overview' },

@@ -16,6 +16,7 @@ from contextlib import closing
 from pathlib import Path
 
 from ..db.migrate import migrate
+from .keystore import SCHEMA_V2 as KEYSTORE_SCHEMA
 
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 16384, 8, 1
 
@@ -65,7 +66,11 @@ CREATE TABLE IF NOT EXISTS usage_daily (
 
 # v1 是可重复执行的建表脚本：已有数据的老库执行它是 no-op。
 # 新增结构改动时在末尾追加 (2, ...)、（3, ...），不要修改 v1。
-MIGRATIONS: list = [(1, SCHEMA)]
+#
+# v2（2026-11-15）：per-user 模型密钥表。为什么单独一张表而不是塞进 users：
+#   一个用户可能为多个 provider 各配一份 key，且将来要支持多模型并存。
+#   表结构与加密设计见 app/auth/keystore.py 的模块注释。
+MIGRATIONS: list = [(1, SCHEMA), (2, KEYSTORE_SCHEMA)]
 
 
 def _b64(raw: bytes) -> str:

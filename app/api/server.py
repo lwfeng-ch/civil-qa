@@ -17,6 +17,7 @@ from ..auth.deps import (
     require_admin,
 )
 from .admin import router as admin_router
+from .models import router as models_router
 from .auth import router as auth_router
 from .chat import router as chat_router
 from .monitor import router as monitor_router
@@ -71,6 +72,7 @@ app.include_router(auth_router)
 app.include_router(chat_router)
 app.include_router(quality_router)
 app.include_router(admin_router)
+app.include_router(models_router)
 app.include_router(monitor_router, dependencies=[Depends(require_admin)])
 
 if (DIST / "assets").exists():

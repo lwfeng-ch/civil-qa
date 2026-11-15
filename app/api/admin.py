@@ -348,6 +348,42 @@ def trace(session: str) -> dict:
 
 _PUBLIC_KEYS = {"loop", "retrieval", "verify"}
 
+#: `llm` 段单独处理：它需要**可写**（页面要能切换模型与上下文窗口），但绝不能让
+#: 前端整段放开——尤其 `api_key` 必须永远不可写、不可读。
+#:
+#: 为什么不用「把 llm 加进 _PUBLIC_KEYS」：那样等于整段白名单，
+#: 虽然 `persist` 分支会剔除 api_key，但**内存态**已经被改过了（一次 PUT 就能改掉
+#: 运行中进程的密钥）。所以这里做字段级白名单，api_key 根本不在允许集合里。
+_LLM_WRITABLE = {
+    "provider",
+    "api_style",
+    "base_url",
+    "model",
+    "temperature",
+    "top_p",
+    "context_window",
+    "max_tokens",
+    "max_tokens_cap",
+    "timeout_s",
+}
+
+#: 允许写的段 → 允许写的字段。`None` 表示整段允许（沿用历史行为）。
+_WRITABLE: dict[str, set[str] | None] = {
+    "loop": None,
+    "retrieval": None,
+    "verify": None,
+    "llm": _LLM_WRITABLE,
+}
+
+
+def _writable(section: str, field: str) -> bool:
+    if section not in _WRITABLE:
+        return False
+    allowed = _WRITABLE[section]
+    if allowed is None:
+        return True
+    return field in allowed
+
 
 def _public_cfg(cfg: Config) -> dict:
     d = asdict(cfg)
@@ -367,6 +403,8 @@ def get_config() -> dict:
 
 @router.put("/config")
 def put_config(body: ConfigPatch, request: Request) -> dict:
+    from ..loop import providers as _providers
+
     cfg = _cfg()
     # before 采集要容忍非法 key：patch 里可能有前端拼错或不该暴露的段；
     # 只采集允许写的段，避免把 llm.api_key 之类的密钥写进审计
@@ -374,18 +412,39 @@ def put_config(body: ConfigPatch, request: Request) -> dict:
         k: getattr(getattr(cfg, k.split(".")[0], None), k.split(".")[1])
         for k in body.patch
         if "." in k
-        and k.split(".")[0] in _PUBLIC_KEYS
+        and _writable(k.split(".")[0], k.split(".")[1])
         and hasattr(getattr(cfg, k.split(".")[0], None), k.split(".")[1])
     }
     applied = {}
+    rejected: list[str] = []
     for key, value in body.patch.items():
         section, _, field = key.partition(".")
-        if not field or section not in _PUBLIC_KEYS:
+        if not field or section not in _WRITABLE:
+            rejected.append(key)
             continue
-        target = getattr(cfg, section)
-        if not hasattr(target, field):
+        if not _writable(section, field):
+            # 典型是 llm.api_key：明确拒绝并记录，不静默忽略（静默忽略会让人以为生效了）
+            rejected.append(key)
             continue
-        setattr(target, field, value)
+        target = getattr(cfg, section, None)
+        if target is None or not hasattr(target, field):
+            rejected.append(key)
+            continue
+        # 上下文窗口必须与模型能力匹配：前端校验能被绕过，所以后端再校验一次。
+        # 超出上限会导致静默截断或 400，属于「看起来成功、实际坏了」的失效形态。
+        if section == "llm" and field == "context_window":
+            err = _providers.validate_context_window(
+                value,
+                str(getattr(target, "model", "")),
+                api_style=str(getattr(target, "api_style", "openai")),
+                base_url=str(getattr(target, "base_url", "")),
+            )
+            if err:
+                raise HTTPException(400, err)
+        try:
+            setattr(target, field, value)
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, f"{key} 赋值失败：{e}") from e
         applied[key] = value
     if body.persist:
         data = asdict(cfg)
@@ -411,7 +470,7 @@ def put_config(body: ConfigPatch, request: Request) -> dict:
         ip=request.client.host if request.client else "",
         result="ok",
     )
-    return {"applied": applied, "persisted": body.persist}
+    return {"applied": applied, "persisted": body.persist, "rejected": rejected}
 
 
 @router.post("/reload")

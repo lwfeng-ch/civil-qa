@@ -55,6 +55,16 @@ export const api = {
     method: 'PUT',
     body: JSON.stringify({ patch, persist })
   }),
+  // ---- 模型与密钥（后端 api/models.py）----
+  // 注意：密钥类接口**只写不读**——后端永不回显明文，前端也不缓存 key。
+  models: () => req('/models'),
+  testModel: (body) => req('/models/test', { method: 'POST', body: JSON.stringify(body) }),
+  myKeys: () => req('/my-keys'),
+  putMyKey: (body) => req('/my-keys', { method: 'PUT', body: JSON.stringify(body) }),
+  deleteMyKey: (provider, model) => req(
+    `/my-keys?provider=${encodeURIComponent(provider)}&model=${encodeURIComponent(model)}`,
+    { method: 'DELETE' }
+  ),
   reload: () => req('/reload', { method: 'POST' }),
   auth: {
     login: (username, password) => req('/auth/login', {

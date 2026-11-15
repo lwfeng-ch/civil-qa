@@ -104,6 +104,11 @@ class LLMConfig:
     base_url: str = "https://integrate.api.nvidia.com/v1"
     model: str = "nvidia/nemotron-3.5-bolt-e4b"
     api_key: str = ""
+    # 请求协议风格，决定 `build_driver` 用哪个适配器（不是供应商名）：
+    #   openai = OpenAI 兼容 /chat/completions（NVIDIA、DeepSeek、通义、vLLM、OpenRouter…）
+    #   gemini = Google Interactions API（/interactions + Api-Revision 头）
+    # 默认 openai，且 `provider` 仍是 openai/fake —— 所以不选 gemini 时装配行为逐位不变。
+    api_style: str = "openai"
     temperature: float = 0.0
     top_p: float = 0.95
     # 上下文窗口按 100 万 token 配置（需求指定；接口 /models 未返回 context_length，

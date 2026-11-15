@@ -142,13 +142,27 @@ def test_chat_store_upgrades_legacy_db_without_losing_rows(tmp_path):
 
 
 def test_auth_store_is_versioned(tmp_path):
-    from app.auth.store import AuthStore
+    from app.auth.store import MIGRATIONS, AuthStore
 
     AuthStore(tmp_path / "auth.db")
     conn = _conn(tmp_path, "auth.db")
-    assert schema_version(conn) == 1
+    # 断言「已升到 migrations 声明的最高版本」而不是钉死字面量 1：
+    # 2026-11-15 追加 v2（per-user 模型密钥表）时，钉死字面量的写法会误报。
+    assert schema_version(conn) == max(v for v, _ in MIGRATIONS)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"users", "admin_sessions", "audit_log", "usage_daily"} <= tables
+    # v2 新增：per-user 模型密钥表（加密存储，见 app/auth/keystore.py）
+    assert "user_provider_keys" in tables
+
+
+def test_migrations_are_append_only():
+    """迁移只能是「追加」，不许改动历史项——改历史项会让老库无法重现。"""
+    from app.auth.store import MIGRATIONS
+
+    versions = [v for v, _ in MIGRATIONS]
+    assert versions == sorted(versions), "版本号必须递增"
+    assert versions[0] == 1, "v1 必须存在且是起点"
+    assert len(versions) == len(set(versions)), "版本号不得重复"
 
 
 def test_observe_store_is_versioned(tmp_path):
