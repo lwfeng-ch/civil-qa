@@ -67,7 +67,8 @@ def test_env_garbage_falls_back_to_default(monkeypatch):
     assert fc.tool_choice() == "auto"
 
 
-def test_http_payload_carries_required(monkeypatch):
+def test_http_payload_carries_default_tool_choice(monkeypatch):
+    """默认情形 payload 必须带 auto —— required 会让每轮强制调工具、循环直接 give_up。"""
     seen = {}
 
     class _Client:
@@ -91,9 +92,34 @@ def test_http_payload_carries_required(monkeypatch):
     assert dec.tool == "submit_plan"
     assert dec.valid is True
     payload = seen["payload"]
-    assert payload["tool_choice"] == "required"
+    assert payload["tool_choice"] == "auto", "默认必须是 auto（required 会让 13/13 题 give_up）"
     assert payload["tools"], "tools 必须随请求发出"
     assert payload["model"] == "stub-model"
+
+
+def test_http_payload_carries_explicit_required(monkeypatch):
+    """显式开启 required 时，payload 必须真的带上 required（诊断用 opt-in，也要被守住）。"""
+    seen = {}
+
+    class _Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            seen["payload"] = json
+            return _Resp()
+
+    monkeypatch.setattr(net_mod, "new_client", lambda *a, **k: _Client())
+    monkeypatch.setenv(fc.FC_TOOL_CHOICE_ENV, "required")
+
+    driver = fc.FCDriver(_Inner())
+    dec = driver.decide([{"role": "user", "content": "x"}], None)
+
+    assert dec.tool == "submit_plan"
+    assert seen["payload"]["tool_choice"] == "required"
 
 
 def test_maybe_wrap_is_idempotent(monkeypatch):

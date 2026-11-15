@@ -60,6 +60,7 @@ def tool_choice() -> str:
     出口，引擎在零引用补救上反复重试直到放弃。真正可行的路是另做一个去掉 JSON-only
     约束的提示词版本（实验已证 53 字符最小提示词 + auto 能拿到 tool_calls），属新功能。
     守卫见 `tests/test_fc_tool_choice.py`（默认须为 auto，`required` 只能显式开启）。
+    """
     raw = os.getenv(FC_TOOL_CHOICE_ENV, "").strip().lower()
     if raw in _ALLOWED_TOOL_CHOICE:
         return raw
