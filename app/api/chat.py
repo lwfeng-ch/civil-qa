@@ -21,7 +21,7 @@ from ..safety.guardrails import (
     truncate,
 )
 from ..security.pii import mask
-from ..verify.verdict import DISCLAIMER, Citation
+from ..verify.verdict import DISCLAIMER, Citation, strip_ref_tags
 from .runtime import cfg, make_engine, retriever, sse, store
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -43,9 +43,17 @@ def _mask(text: str) -> tuple[str, list[str]]:
 
 
 def _mask_history(history: list[dict]) -> list[dict]:
-    if not cfg().security.mask_pii:
-        return history
-    return [{**m, "content": mask(m.get("content", ""))[0]} for m in history]
+    # 多轮协议卫生（P0-2）：剥离 <ref/> 必须**无条件**执行，不随 PII 开关——
+    # 取证（reports/diagnose-multi-turns-2026-11-07.md §四）：第 1 轮答案的
+    # 标签式引用进入后续轮上下文后，模型模仿/续写时更容易输出非法 JSON
+    # （multi 5/5 题第 2 轮全 degraded）。PII 脱敏语义保持原样：开关关时只剥标签。
+    out: list[dict] = []
+    for m in history or []:
+        c = strip_ref_tags(m.get("content", ""))
+        if cfg().security.mask_pii:
+            c = mask(c)[0]
+        out.append({**m, "content": c})
+    return out
 
 
 def _history_turns() -> int:

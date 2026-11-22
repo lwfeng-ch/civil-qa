@@ -157,3 +157,52 @@ def test_citations_accumulate_across_turns(cfg):
     # 两轮各引 577，去重后仍为 1 条；关键是判定能命中 gold（而不是因只取末轮而漏）
     assert row["status"] == "passed"
     assert row["citations"] == ["《民法典》#第577条"]
+
+
+class _RefTagEngine(_CountingEngine):
+    """第 1 轮返回带 <ref/> 标签的答案：复现 multi 第 2 轮 JSON 破坏源（P0-2）。
+
+    取证（reports/diagnose-multi-turns-2026-11-07.md §四）：multi 5/5 题第 1 轮
+    pass、第 2 轮全 degraded，唯一差异是 history 含第 1 轮答案的
+    `<ref id="..."/>` 标签。回填进 history 前必须剥离标签式引用。
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.answer = (
+            '甲应当继续履行<ref id="《民法典》#第577条"/>合同。'
+            "当事人一方不履行合同义务的，应当承担违约责任。"
+        )
+
+
+def test_second_turn_history_has_no_ref_tags(cfg):
+    """eval 多轮投影：第 2 轮收到的 history 里 assistant 消息不含 <ref 标签。
+
+    正文文本（论证内容）必须原样保留——剥离的只是引用标记，不是论证。
+    """
+    item = {
+        "id": "MT4",
+        "category": "multi",
+        "question": "T1",
+        "turns": ["T1", "T2"],
+        "gold_articles": ["《民法典》#第577条"],
+        "key_points": [],
+        "answerable": True,
+    }
+    engines: list[_RefTagEngine] = []
+
+    def factory(mode: str = "") -> _RefTagEngine:
+        e = _RefTagEngine()
+        engines.append(e)
+        return e
+
+    run_eval(cfg, mode="fake", items=[item], engine_factory=factory, trace_dir="logs/test")
+    second = engines[0].calls[1]["history"]
+    assistant_msg = second[1]
+    assert assistant_msg["role"] == "assistant"
+    assert "<ref" not in assistant_msg["content"], (
+        "第 1 轮答案的 <ref/> 标签进入了第 2 轮上下文——multi 第 2 轮 JSON 破坏源（P0-2）"
+    )
+    # 论证正文保留：第 2 轮仍需知道「上轮答了什么」
+    assert "甲应当继续履行合同" in assistant_msg["content"]
+    assert "应当承担违约责任" in assistant_msg["content"]

@@ -104,6 +104,21 @@ def _strip_refs(answer: str, raws: list[str]) -> str:
     return re.sub(r"[ \t]{2,}", " ", out).strip()
 
 
+_REF_TAG_ONLY_RE = re.compile(r'<ref\s+id="[^"]*"\s*/?>')
+
+
+def strip_ref_tags(text: str) -> str:
+    """剥离标签式引用，保留正文「《民法典》第N条」文本写法。
+
+    用途：多轮回填。取证（reports/diagnose-multi-turns-2026-11-07.md §四）：
+    第 1 轮答案的 <ref/> 标签进入第 2 轮上下文后，模型模仿/续写时更容易
+    输出非法 JSON（multi 5/5 题第 2 轮全 degraded）。第 2 轮只需知道
+    「上轮答了什么」，不需要引用标记；前端引用列表来自结构化 citations 字段，
+    不受影响。
+    """
+    return _REF_TAG_ONLY_RE.sub("", text or "")
+
+
 class Verifier:
     def __init__(self, retriever: Retriever, cfg: VerifyConfig) -> None:
         self.retriever = retriever

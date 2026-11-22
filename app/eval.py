@@ -24,6 +24,7 @@ from typing import Callable
 
 from .config import Config
 from .judge import JudgeResult, judge, must_not_kind, summarize
+from .verify.verdict import strip_ref_tags
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_QUESTIONS = ROOT / "data" / "eval" / "questions.jsonl"
@@ -138,9 +139,13 @@ def run_eval(
                         },
                         trace_source="eval",
                     )
-                    # 多轮投影：只保留最近一轮的问答对，与线上会话库的 history_pairs 语义一致
+                    # 多轮投影：只保留最近一轮的问答对，与线上会话库的 history_pairs 语义一致。
+                    # assistant 回填前剥离 <ref/> 标签（P0-2）：取证见
+                    # reports/diagnose-multi-turns-2026-11-07.md §四——标签进入后续轮
+                    # 上下文会诱发非法 JSON（multi 5/5 第 2 轮全 degraded）；
+                    # 论证正文保留，前端引用列表来自结构化 citations，不受影响。
                     history.append({"role": "user", "content": turn_q})
-                    history.append({"role": "assistant", "content": res.answer or ""})
+                    history.append({"role": "assistant", "content": strip_ref_tags(res.answer or "")})
                     all_cites.extend(c.article_id for c in res.citations)
                     total_rounds += res.rounds
                     total_tokens += res.tokens
