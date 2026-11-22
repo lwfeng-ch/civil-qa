@@ -276,3 +276,37 @@ def analyze(question: str) -> QueryIntent:
         matched_terms=matched,
         procedural=any(h in q for h in PROCEDURAL_HINTS),
     )
+
+
+# 指代词表（P1-6）：第 2 轮典型形态是「那这种说法成立吗」「那怎么办」——
+# 单看本轮没有任何编/章线索，先验恒为空；命中指代词才去上轮找线索。
+_ANAPHORA_RE = re.compile(r"(那|它|这个|上述|上面说的|前面说的|刚才|上一条|第二个问题)")
+
+
+def analyze_with_history(question: str, history: list[dict] | None = None) -> QueryIntent:
+    """带多轮历史的查询理解：指代词命中时把上轮先验**并入**本轮（P1-6）。
+
+    硬边界：并入的是软先验（编章加权），绝不升级为硬过滤——
+    「跨编问题召回归零」的教训见 README §3.1 与本模块 docstring。
+
+    并入规则：上轮编/章命中分按 0.5 因子折算，与本轮取 max——
+    本轮自己的强信号永远压过继承信号；上轮无信号时不做任何事。
+    """
+    intent = analyze(question)
+    if not history or not _ANAPHORA_RE.search(question or ""):
+        return intent
+    last_user = ""
+    for m in reversed(history):
+        if m.get("role") == "user":
+            last_user = m.get("content", "")
+            break
+    if not last_user or last_user == question:
+        return intent
+    prev = analyze(last_user)
+    if not prev.chapter_scores:
+        return intent
+    for name, sc in prev.chapter_scores.items():
+        merged = max(intent.chapter_scores.get(name, 0.0), sc * 0.5)
+        intent.chapter_scores[name] = round(merged, 2)
+    intent.chapters = [n for n, _ in sorted(intent.chapter_scores.items(), key=lambda x: -x[1])]
+    return intent
