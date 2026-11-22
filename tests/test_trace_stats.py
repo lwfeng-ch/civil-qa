@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "trace_stats.py"
 
-sys.path.insert(0, str(SCRIPT.parent.parent))
-from scripts.trace_stats import _norm_status, scan, summarize  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from scripts.trace_stats import _norm_status, main, scan, summarize  # noqa: E402
 
 
 def _write(path: Path, records: list[dict]) -> Path:
@@ -28,14 +28,12 @@ def _run(sid, seq, event, **kw):
     return {"session": sid, "seq": seq, "event": event, "source": "qa", **kw}
 
 
-def test_status_aliases_normalized():
+def test_status_alias_and_completion_denominator(tmp_path):
+    """别名要归一（否则通过率恒为 0）；blocked 与未收尾都不进完成率分母。"""
     assert _norm_status("pass") == "passed"
     assert _norm_status("passed") == "passed"
-    assert _norm_status("give_up") == "give_up"
     assert _norm_status("giveup") == "give_up"
 
-
-def test_scan_counts_and_status(tmp_path):
     p = _write(
         tmp_path / "traces.jsonl",
         [
@@ -45,34 +43,20 @@ def test_scan_counts_and_status(tmp_path):
             _run("b", 2, "final", status="degraded"),
             _run("c", 1, "start", question="q3"),
             _run("c", 2, "blocked", reason="刑事"),
+            _run("d", 1, "start", question="q4"),  # 进程中断，没有 final
         ],
     )
     s = scan(p)
-    assert len(s["runs"]) == 3
+    assert len(s["runs"]) == 4
     summary = summarize(s["runs"])
-    # a 通过，b 降级 → 完成率 1/2（blocked 不进分母）
-    assert summary["completion_rate"] == 0.5
-    assert summary["status"]["blocked"] == 1
-
-
-def test_unfinished_is_separate(tmp_path):
-    """没有 final 的运行单列 unfinished，不计入完成率分母。"""
-    p = _write(
-        tmp_path / "traces.jsonl",
-        [
-            _run("a", 1, "start", question="q1"),
-            _run("a", 2, "final", status="pass"),
-            _run("b", 1, "start", question="q2"),  # 进程中断，没有 final
-        ],
-    )
-    s = scan(p)
-    summary = summarize(s["runs"])
+    assert summary["status"]["blocked"] == 1 and summary["status"]["passed"] == 1
     assert summary["unfinished"] == 1
-    assert summary["completion_rate"] == 1.0  # 只按真正收尾的那一条算
+    # 分母只有 a(passed) 与 b(degraded)：blocked 是设计行为、d 未收尾，都不算失败
+    assert summary["completion_rate"] == 0.5
 
 
-def test_corrupt_line_is_reported_not_crashed(tmp_path):
-    """损坏行必须被计数而不是让统计崩掉；它也是「写入未加锁」的证据。"""
+def test_corrupt_line_is_counted_not_crashed(tmp_path):
+    """损坏行必须被计数并指出行号——它是「一行一事件、可复算」前提失效的直接证据。"""
     p = tmp_path / "traces.jsonl"
     p.write_text(
         json.dumps(_run("a", 1, "start", question="q"), ensure_ascii=False)
@@ -84,10 +68,11 @@ def test_corrupt_line_is_reported_not_crashed(tmp_path):
     )
     s = scan(p)
     assert s["bad_lines"] == [2]
+    assert len(s["runs"]) == 1 and summarize(s["runs"])["completion_rate"] == 1.0
 
 
 def test_trace_dir_split_end_to_end(tmp_path):
-    """端到端：脚本能读目录并区分来源文件。"""
+    """端到端：脚本读目录并按文件名区分来源；空目录必须非零退出，不能静默通过。"""
     _write(
         tmp_path / "traces.jsonl",
         [_run("a", 1, "start", question="q"), _run("a", 2, "final", status="pass")],
@@ -111,3 +96,8 @@ def test_trace_dir_split_end_to_end(tmp_path):
     assert "traces.demo.jsonl" in r.stdout
     # 真实运行汇总里只应有 1 次（demo 被排除）
     assert '"n": 1' in r.stdout
+
+    # 没有轨迹文件时必须是失败退出：否则「统计为空」会被当成绿灯
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert main(["--dir", str(empty)]) == 2

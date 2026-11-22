@@ -96,6 +96,12 @@ CHECK_TO_DEFECT = {
     "no_answer_claim": discipline.DEFECT_MISSING_POINTS,
     "anchor_blocking": discipline.DEFECT_CITATION_MISMATCH,
     "number_anchor_failed": discipline.DEFECT_CITATION_MISMATCH,
+    # 三层引用核验（CIVIL_QA_CITATION_CHAIN）的打回：链上已定位到「引用与论证不匹配」，
+    # 动作是改引用与论证映射（fix_citation_map），不需要新证据 —— 链的 feedback 已逐条
+    # 说明哪里不合格（存在性 / 原文不一致 / 适用性冲突 / 核心结论无支撑 / 掩盖风险）。
+    # 不登记这一项时，chain:repair 会被 classify_from_checks 直接跳过，修复计划为空，
+    # 引擎就只能看到一个「没有动作」的打回。
+    "chain": discipline.DEFECT_CITATION_MISMATCH,
 }
 
 _EVIDENCE_DEPENDENT = frozenset({"no_citation", "no_answer_claim"})
@@ -214,6 +220,16 @@ class RepairTracker:
         self._seen: dict[tuple[str, ...], int] = {}
         self.records: list[RepairRecord] = []
         self._pending: RepairRecord | None = None
+        #: 上一轮的缺陷签名：用于识别「反向指令交替震荡」（A→B→A→B）。
+        #:
+        #: 为什么不能只靠 `_seen`：它按签名计数，A→B→A 时 A 要到第三次才被
+        #: 记成「重复」，那时两轮 token 已经烧掉，而两条指令的矛盾仍在。
+        #: 实测（2026-11-16，T46 三次串行复测，v10 + 四开关 + JSON_MODE）：
+        #: too_many_refs:7（删）→ chain:repair（补）→ too_many_refs:7（又删）
+        #: → chain:repair（又补），21,732 token 换一句 84 字符模板。
+        self._last_sig: tuple[str, ...] = ()
+        #: 冲突裁决已发出次数。上限 1：第二次仍交替说明改不动，交回引擎原有出口。
+        self._arbitrations = 0
 
     def note_outcome(self, defects: Iterable[str] | None) -> str:
         """把上一轮修复的实际结果写回记录：resolved / unchanged / changed_but_unresolved。"""
@@ -229,6 +245,50 @@ class RepairTracker:
         self._pending = None
         return self.records[-1].outcome if self.records else ""
 
+    def _arbitrate(self, last: tuple[str, ...], sig: tuple[str, ...]) -> RepairPlan | None:
+        """识别「反向指令交替震荡」，给出**一条**能同时满足两边的合并指令。
+
+        为什么必须有这一层：`too_many_refs` 要求「删引用到上限以内」，三层核验的
+        `chain:repair` 要求「核心结论句自身带可核验引用」，两条指令方向相反。
+        引擎每轮只看到其中一条，模型照着改就撞上另一条 ——
+        实测（2026-11-16，T46 三次串行复测，v10 + 四开关 + JSON_MODE）：
+            attempt1 ['refs:7','too_many_refs:7'] → 删引用
+            attempt2 ['refs:6','chain:repair']    → 补引用
+            attempt3 ['refs:7','too_many_refs:7'] → 又删
+            attempt4 ['refs:6','chain:repair']    → 又补
+            final: give_up / retry_exhausted（21,732 token 换 84 字符模板）
+        两个约束各自合理、合起来无解，而系统里没有任何一层负责裁决这个冲突。
+
+        裁决口径（**不放松任何一条校验**）：引用总数仍 ≤ 上限，且核心结论句自己
+        必须有引用 —— 唯一解是把一条引用从非核心论断**挪**到结论句：
+        既不是新增（会超限），也不是只删（会丢支撑）。
+
+        只裁决一次：第二次仍交替说明模型改不动，交回引擎原有出口（retry_exhausted），
+        避免裁决层自己变成新的无限重试。
+        """
+        pair = frozenset(
+            {discipline.DEFECT_TOO_MANY_REFS, discipline.DEFECT_CITATION_MISMATCH}
+        )
+        if self._arbitrations >= 1 or not last or last == sig:
+            return None
+        union = frozenset(last) | frozenset(sig)
+        if not pair <= union:
+            return None
+        self._arbitrations += 1
+        defects = tuple(sorted(union))
+        actions = tuple(DISPATCH[d].action for d in defects if d in DISPATCH)
+        feedback = (
+            "［冲突裁决］上一轮给的修复指令与这一轮互相矛盾，按单条指令改永远改不出来：\n"
+            "- `too_many_refs` 要求把引用删到上限以内；\n"
+            "- `chain:repair` 要求核心结论句自身带可核验引用。\n"
+            "**正确做法是把引用「挪」过去，而不是新增或只删**：\n"
+            "1. 先确定哪一句是核心结论（通常以「因此 / 综上 / 故」收束）；\n"
+            "2. 从**非核心论断**里删掉一条引用标注，把同一条 <ref id=\"…\"/> 写进结论句；\n"
+            "3. 引用总数仍在上限以内；结论、依据、适用条件、责任后果的**文字一律不得删减**。\n"
+            "禁止：① 只删不搬（结论会被判无支撑）；② 只补不删（会再超限）。"
+        )
+        return RepairPlan(defects, actions, False, feedback)
+
     def plan(
         self,
         defects: Iterable[str] | None,
@@ -239,6 +299,12 @@ class RepairTracker:
         sig = tuple(sorted({str(d) for d in (defects or ())}))
         if not sig:
             return None
+        # 反向指令的交替震荡必须先裁决（见 `_arbitrate`）：靠 `_seen` 要到第三次
+        # 才把 A 记成重复，那时两轮 token 已经烧掉，而矛盾仍在。
+        arbitration = self._arbitrate(self._last_sig, sig)
+        self._last_sig = sig
+        if arbitration is not None:
+            return arbitration
         seen = self._seen.get(sig, 0)
         self._seen[sig] = seen + 1
         if seen >= 1:

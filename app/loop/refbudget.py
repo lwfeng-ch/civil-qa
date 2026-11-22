@@ -2,21 +2,28 @@
 """引用数量：把 `max_refs` 一个数字拆成 `max_core_refs` / `max_total_refs`，并在代码层执行。
 
 为什么必须在代码层做（交接文档 §6.4）：`verify.max_refs = 6` 的**唯一硬执行点**是
-`app/verify/verdict.py:208`（超限即打回）。提示词里那句「一条答案最多引 6 条」写在
-`protocol.py:207`，是**独立硬编码**，不随配置变——只改提示词等于没改代码层约束。
+`app/verify/verdict.py:222`（`len(report.ok) > max_refs` 即打回，写 `too_many_refs:N`）。
+提示词里那句「一条答案最多引 6 条」写在 `protocol.py:207`，是**独立硬编码**，
+不随配置变——只改提示词等于没改代码层约束。
 
-执行位置的实测清单（本轮逐处查清，写进 reports/）：
+执行位置的实测清单（2026-11-15 逐处复核行号，见 `reports/引用数量口径更正-2026-11-15.md`）。
+**行号是本轮给 `verdict.py` 加 6 行注释之后的 `grep -n` 实测值**（该文件因此整体下移 +6，
+旧文档里的 208/246 等数字在本次改动后一律失效，勿再引用）：
 
 | # | 位置 | 语义 |
 |---|---|---|
-| 1 | app/config.py:172 / config.yaml:83 | 定义处（两处一致） |
-| 2 | app/verify/verdict.py:208 | 引用门控：超限打回 `too_many_refs` |
-| 3 | app/verify/verdict.py:246 | `max_citations=8` 截断最终 citations（另一条上限） |
-| 4 | app/loop/citation.py:354 | 补引余量 `room = max_refs - 已引` |
-| 5 | app/loop/pipeline.py:276 | 降级出口把引用上限当**展示条数**复用 |
-| 6 | app/loop/protocol.py:207 | 提示词硬编码「最多引 6 条」（与配置不同源） |
-| 7 | app/loop/engine.py:814 | `_observation` 取 12 条进上下文（上下文条文数，≠引用数） |
-| 8 | config.yaml:24 top_k=10 / app/config.py:28 top_k=8 | 检索候选数 |
+| 1 | app/config.py:181 / config.yaml:83 | 定义处（两处一致，实测均为 6） |
+| 2 | app/verify/verdict.py:222 | 引用门控：`len(report.ok) > max_refs` → 打回 `too_many_refs:N` |
+| 3 | app/verify/verdict.py:176 | 信息项 `refs:N` = `len(report.checks)`，**不是**门控量 |
+| 4 | app/verify/verdict.py:260 | `max_citations=8` 截断最终 citations（另一条上限） |
+| 5 | app/loop/citation.py:329 / :354 | 默认 `DEFAULT_MAX_REFS=6`；补引余量 `room = max_refs - 已引` |
+| 6 | app/loop/pipeline.py:276 | 降级出口把引用上限当**展示条数**复用 |
+| 7 | app/loop/protocol.py:207 | 提示词硬编码「最多引 6 条」（与配置不同源） |
+| 8 | app/loop/engine.py:970-985 | 维度补引前先按 `max_refs` 判 `room`，避免制造一次打回 |
+| 9 | app/loop/engine.py:222 + 607-612 | 预算读取；verify **之前**的确定性裁剪 |
+| 10 | app/loop/engine.py:931 | `_observation` 取 12 条进上下文（上下文条文数，≠引用数） |
+| 11 | scripts/run_eval.py:547 | 评测侧 `over_cite_rate_last_turn` 复用 `refs:N`（阈值硬编码 3，非 max_refs） |
+| 12 | config.yaml:24 top_k=10 | 检索候选数（与引用数无关） |
 
 本模块只负责 #2 之前的**确定性裁剪**（去重 + 删到上限），落在 `app/loop/` 内，
 不碰 `app/verify/` 的判定语义。
@@ -24,11 +31,13 @@
 默认**关闭**（`CIVIL_QA_REF_BUDGET`）。关闭时 `budget_from_env()` 返回 `None`，
 引擎不调用本模块，答案字符串逐位不变（守卫见 `tests/test_loop_refs.py`）。
 
-默认值来源是**实测分布**而不是臆定的「最优数字」：2026-11-15 全量里 `too_many_refs` 打回
-32 次，条数分布 `refs:7` 18 次 / `refs:8` 9 次 / `refs:9` 4 次 / `refs:10` 1 次，
-即模型稳定收敛在 7 条。故 `core=6`（现 `max_refs`，实测不打回的核心引用数）、
-`total=7`（实测收敛点）；但 `total` 会被 `min(verify.max_refs)` 夹住，
-否则裁到 7 仍会被 verdict 按 6 打回。真实收益需预注册跑批验证，本轮**未跑**。
+默认值来源需要更正（2026-11-15 复核）：此前此处写「`too_many_refs` 打回 32 次，
+`refs:7` 18 次 / `refs:8` 9 次 / `refs:9` 4 次 / `refs:10` 1 次，即模型稳定收敛在 7 条」，
+该结论**无原始证据支撑**，且口径混用：`refs:N` 是 `len(report.checks)`（信息项，含悬空
+引用），不是超限打回分布；`reports/eval-*.json` 全量里 `too_many_refs` 命中 **0 次**。
+故 `core=6` / `total=7` 只是**兼容性占位默认值**：本模块默认关，未设 env 时行为逐位
+等于改动前；且 `total` 会被 `min(verify.max_refs)` 夹住，默认配置（`verify.max_refs=6`）
+下 `total` 实际等于 6，**不存在「7 条预算」**。真实收益需预注册跑批验证，本轮**未跑**。
 """
 from __future__ import annotations
 

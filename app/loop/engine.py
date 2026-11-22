@@ -27,6 +27,179 @@ from .trace import Tracer, trace_path_for
 
 _ARTICLE_MENTION = re.compile(r"第\s*(?:\d+|[一二三四五六七八九十百千零〇两]+)\s*条")
 
+#: 「重试交回逐字相同答案」时，可以判定为**已无任何可执行修复方向**的 check 集合。
+#:
+#: 为什么必须显式列出、而不是把「不在集合里的一律算具体原因」：这个集合定义了
+#: 「哪类打回还值得再试一次」。写错一项的代价不是多跑一轮，而是把**可修缺陷提前判死**。
+#:
+#: `no_citation` 故意不在集合内（2026-11-15 R-11 取证，A7 臂实测）：
+#: 它是唯一带专用补救动作的 check —— `no_citation_rescue` 会要求保留完整论证、
+#: 为每条规范性论断补 <ref/>、必要时允许再检索一次。把它当泛化原因时，
+#: 提前收口会在补救分支之前 return，补救提示永远发不出去。
+#: A7 臂 T04/T06/T08/T49/T64 五题正是这条路径：无引用打回 → 模型逐字重交同一答案
+#: → 判死并把答案覆盖成 113 字符的 give_up 模板（`repeated_answer`）。
+REPEAT_UNRECOVERABLE_CHECKS = frozenset({"empty_answer", "no_answer_claim"})
+
+#: `no_citation` 补救提示里最多列出多少条可引条文。
+#:
+#: 取 12：证据池 top_k=10，加上补检一轮的增量仍在十余条量级；列太多会撑大上下文，
+#: 列太少则塌缩的答案仍可能抄不到最相关那条。超限时提示里会说明「另有 N 条未列出」。
+NO_CITATION_OFFER_LIMIT = 12
+
+#: 判定「长塌缩」的字符阈值：100 字以上的零引用答案按「已论证但无条号」处置。
+#:
+#: 实测依据（2026-11-16，取轨迹里真实 `submit_answer` 正文，零配额）：
+#:   长塌缩 A14/T09：四轮 226 / 232 / 295 / 315 字，`extract_refs()` 全 0，
+#:       连「第」字都不出现，但「结论/依据/适用分析/责任后果/例外与限制」结构齐全；
+#:   短塌缩 A14b/T05、T06：29–40 字且四轮逐字相同。
+#: 两种形态缺的东西不同：长的缺「逐条挂证据池条号」，短的缺骨架与展开。
+LONG_COLLAPSE_CHARS = 100
+
+
+def escalation_block(
+    attempt: int = 1,
+    prev_chars: int | None = None,
+    evidence: int | None = None,
+) -> str:
+    """第 2 次及以后因「零引用」打回时的**升级提示**；第 1 次返回空串。
+
+    为什么需要（2026-11-16 机制取证，脚本 `reports/_tmp/a13_collapse.py`，零配额）：
+    上一轮我给补救提示加上了「可引条文清单」，但轨迹显示塌缩那几轮的事件是
+    `no_citation_rescue(attempt=1..4, evidence=28–31, offered=12)` —— **证据池非空、
+    清单确实发出去了**，模型仍连续四轮交 `refs:0` 的答案（T05 / T09 均是此形态）。
+    故「旧提示不列可抄目标，所以抄不到」这一假设被证伪：真正的形态是「给了也不改」。
+
+    于是改成按 attempt 升级：第 2 次起点明可核对的事实（上一轮正文只有 N 字符、
+    证据池已有 M 条），并给出三条可执行硬指令。第 1 次不升级，保证与旧行为逐位相同，
+    避免把「首次打回」也变成一次额外说教。
+
+    仍然只补可执行性、不放松校验：补上的引用照样要过存在性、悬空、三层核验；
+    `refs:N` 仍是信息项；`max_refs` 仍按不同法条计数。
+    """
+    if attempt < 2:
+        return ""
+    facts: list[str] = []
+    if prev_chars is not None:
+        facts.append(f"上一轮正文 {prev_chars} 字符")
+    if evidence is not None:
+        facts.append(f"本轮证据池已有 {evidence} 条条文")
+    head = f"［升级提示］这是第 {attempt} 次因「零引用」被打回"
+    if facts:
+        head += "：" + "、".join(facts)
+    # 诊断必须按实测分型（2026-11-16，`reports/_tmp/collapse_by_tokens.py`，按
+    # (题面, tokens) 双条件配对，零模型配额）：
+    #   A14 的 T09 prev_chars = 226 / 232 / 295 / 315 → 论证已经写出来，缺的是条号；
+    #   A14b 的 T05/T06/T09 prev_chars = 29 / 34 / 40 → 确实被压缩成了结论句。
+    # 两种形态同时存在，用同一句「写了多少字」会打偏：上一版一律要求「不少于 200 字」，
+    # 对 226 字那种形态等于告诉模型「已经达标」，它自然不会去补 <ref/>。这正是
+    # A14/A14b 塌缩未减少、token 反涨 25%（T09 跑到 7 轮 36k token）的成因。
+    long_form = prev_chars is not None and prev_chars >= LONG_COLLAPSE_CHARS
+    if long_form:
+        # 226 / 232 / 295 / 315 字这一档：论证已写出来，缺的是条号。
+        # **不能**再说「不少于 200 字」—— 那等于告诉模型「已达标」，它自然不会补 <ref/>。
+        diag = (
+            "**先看长度**：这个字数说明论证已经写出来了，所以「写得短」不是问题；"
+            "被打回的原因是正文里**一个 <ref/> 都没有**。\n"
+            "**不得原样重交**，但**也不要重写论证** —— 本轮只做插入，按下面三步执行：\n"
+            "1. 找出正文里每条含「应当 / 可以 / 有权 / 承担 / 属于 / 不得 / 无效」的论断句；\n"
+            "2. 在该句末尾插入一个来自下方清单的 <ref id=\"…\"/>（一句配一条，"
+            "写法直接照抄清单，不要自创条号）；\n"
+            "3. 结论、依据、适用分析、责任后果、例外与限制**一个字都不要删**。\n"
+        )
+    else:
+        # 29 / 34 / 40 字这一档：确实被压成了结论句，既要展开也要补引用。
+        # 长度下限有实测依据：通过的答案在 300 字以上，20–40 字的全部被打回。
+        diag = (
+            "**先看长度**：这个字数说明答案被压缩成了结论句；被打回的原因既有「太短」，"
+            "也有**一个 <ref/> 都没有**。**不得原样重交**，本轮按下面四步执行：\n"
+            "1. 先按骨架补全：结论 → 依据 → 适用分析 → 责任后果 → 例外与限制，"
+            "正文不少于 200 字（实测通过的答案都在 300 字以上，20–40 字的全部被打回）；\n"
+            "2. 再**只做插入**：找出每条含「应当 / 可以 / 有权 / 承担 / 属于 / 不得 / 无效」"
+            "的论断句；\n"
+            "3. 在该句末尾插入一个来自下方清单的 <ref id=\"…\"/>，写法照抄清单，"
+            "不要自创条号；\n"
+            "4. 若证据仍不足，可先执行一次检索（submit_plan 或 search_knowledge）补证，"
+            "但检索不是替换论证的理由。\n"
+        )
+    return head + (
+        "。\n"
+        + diag
+        + "若某句论断确实找不到清单里能支撑它的条文，请把那句改写成「依据现有证据无法确定」，"
+        "而不是留着无依据的论断。\n"
+    )
+
+
+def no_citation_rescue_message(
+    available_ids,
+    limit: int = NO_CITATION_OFFER_LIMIT,
+    attempt: int = 1,
+    prev_chars: int | None = None,
+    evidence: int | None = None,
+) -> str:
+    """构造 `no_citation` 打回的补救提示，**并列给出可引条文的 id**。
+
+    为什么要列清单（2026-11-16 实测取证，不是推测）：
+
+    从 `logs/eval/traces.eval.jsonl` 取回 A12 里 4 道 `no_citation` 失败题的真实答案，
+    用 `extract_refs()` 直接数引用：
+      - T04 失败轮是「可以要求返还」**6 字符**，四轮逐字相同、0 引用，`第`/`条` 均不出现；
+      - T06 29 字符、T08 48–54 字符，同样 0 引用；
+      - 同题**通过**的轮次是 329 / 312 / 393 字符、4 / 2 / 5 条引用。
+    即这不是「抽取器认不出写法」（答案里根本没有条号文本），而是**输出塌缩**。
+    旧提示只说「只能引用本轮证据池中已出现的条文」，却不列池里有什么 —— 已塌缩成
+    一句话的模型拿不到可抄的目标，于是反复交同一句话直到 `retry_exhausted`
+    （A12b/A12c 里这 4 题又各自恢复，进一步说明这是随机塌缩而非能力问题）。
+
+    本函数只补「可执行性」，不放松任何校验：补上的引用仍要过存在性、悬空、三层核验；
+    `refs:N` 仍是信息项；`max_refs` 仍按不同法条计数。
+    """
+    ids = [str(a) for a in (available_ids or ()) if str(a).strip()]
+    if ids:
+        block = (
+            "本轮证据池中**可直接引用**的条文（照抄下面任一 id 即可，不要编造新条号）：\n"
+            + "\n".join(f'- <ref id="{a}"/>' for a in ids[:limit])
+            + "\n"
+        )
+        if len(ids) > limit:
+            block += f"（另有 {len(ids) - limit} 条未列出；确需使用时请先检索确认。）\n"
+    else:
+        block = (
+            "本轮证据池为空：请先执行检索（submit_plan 或 search_knowledge），"
+            "不要凭空标注条号。\n"
+        )
+    return (
+        "［系统提示］你提交的答案没有任何可核验的法条引用，因此无法通过验收。\n"
+        "**必须做两件事，缺一不可**：\n"
+        "1. **保留完整论证**——结论、依据、适用条件、待确认事实都不能删。"
+        "不要把答案缩短成一句结论，那会被再次打回。\n"
+        "2. **为每条规范性论断补上引用**：<ref id=\"《民法典》#第N条\"/>，"
+        "只能引用本轮证据池中已出现的条文。\n"
+        + block
+        + "若证据确实不足，请在答案中说明已检索范围并声明无法回答。"
+        + escalation_block(attempt, prev_chars, evidence)
+    )
+
+
+def repeat_is_unrecoverable(checks) -> bool:
+    """重试时交回逐字相同的答案，是否已无任何可执行的修复方向。
+
+    只为 True 的情形是「只有泛化原因」：空答案 / 未检索即声称无答案。
+    - `refs:N` 是引用数量信息项、不是拒绝原因，一律忽略；
+    - 任何带具体原因的 check（dangling / number_anchor / repealed / no_citation …）
+      都返回 False —— 它们要么说明了「哪里不合格」，要么配有专用补救动作，
+      继续重试比换一句模板更有价值。
+
+    纯函数，不含状态：判据只有一个事实源，守卫可直接单测（见
+    tests/test_loop_repeat_guard.py）。
+    """
+    for c in checks or ():
+        c = str(c)
+        if c.startswith("refs:"):
+            continue
+        if c not in REPEAT_UNRECOVERABLE_CHECKS:
+            return False
+    return True
+
 #: 分级拒答的 reason code 需要落日志（不是只进 json）：带题号与等级，便于按等级聚合。
 logger = logging.getLogger(__name__)
 
@@ -648,12 +821,12 @@ class Engine:
             # `refs:N` 是引用数量标记、不是拒绝原因，与泛化项同等对待；
             # 真正需要保留的是 dangling / number_anchor / repealed / no_answer_claim 这类
             # 「说明了为什么不合格」的 check —— 它们才是诊断信息。
-            _generic = {"no_citation", "empty_answer", "no_answer_claim"}
-            _specific = [
-                c
-                for c in (verdict.checks or [])
-                if c not in _generic and not c.startswith("refs:")
-            ]
+            # 「是否已无任何可执行的修复方向」由 `repeat_is_unrecoverable()` 单点判定，
+            # 判据与证伪条件集中在模块顶部（`REPEAT_UNRECOVERABLE_CHECKS`）。
+            # 判死只在「答案逐字未变 + 只有泛化原因」时发生；重试上限仍由
+            # `verify_max_retries` 兜底，`refusal.py:118` 依赖 `checks` 含 `repeated_answer`
+            # 的归类语义不变（只收窄触发条件，不删该出口）。
+            unrecoverable = repeat_is_unrecoverable(verdict.checks)
             ans_norm = " ".join((decision.answer or "").split())
             if ans_norm and ans_norm == state.last_answer:
                 state.repeated_answers += 1
@@ -662,8 +835,9 @@ class Engine:
             state.last_answer = ans_norm
 
             if state.repeated_answers >= 1:
-                if _specific:
-                    # 有具体原因：保留它，只额外记录重复，继续正常重试流程
+                if not unrecoverable:
+                    # 有具体原因（含带专用补救动作的 `no_citation`）：保留它，只额外记录重复，
+                    # 继续正常重试流程，让下方 rescue / repair 分支把定向提示真正发出去
                     tracer.event(
                         "answer_repeated",
                         turn=state.turn,
@@ -730,23 +904,31 @@ class Engine:
             # 正确做法是明确允许它**重新检索一次**来拿到可引用的条文。
             if "no_citation" in (verdict.checks or []):
                 _progressed()  # 打回本身不是空转，是系统主动要求补证
+                # 并列给出可引条文 id（取证与理由见 `no_citation_rescue_message`）。
+                # 按 `article_no` 排序而非 `pool.ids`：后者是 set，顺序不稳定，
+                # 提示词内容会随运行漂移，破坏「同配置可复现」这条前提。
+                avail = [
+                    e.id for e in sorted(pool.items.values(), key=lambda x: x.article_no)
+                ]
+                prev_chars = len(decision.answer or "")
                 messages.append(
                     {
                         "role": "user",
-                        "content": (
-                            "［系统提示］你提交的答案没有任何可核验的法条引用，因此无法通过验收。\n"
-                            "**必须做两件事，缺一不可**：\n"
-                            "1. **保留完整论证**——结论、依据、适用条件、待确认事实都不能删。"
-                            "不要把答案缩短成一句结论，那会被再次打回。\n"
-                            "2. **为每条规范性论断补上引用**：<ref id=\"《民法典》#第N条\"/>，"
-                            "只能引用本轮证据池中已出现的条文。\n"
-                            "必要时可先执行一次检索（submit_plan 或 search_knowledge）拿到可引用的条文，"
-                            "但检索的目的**是补引用，不是缩减答案**。\n"
-                            "若证据确实不足，请在答案中说明已检索范围并声明无法回答。"
+                        "content": no_citation_rescue_message(
+                            avail,
+                            attempt=attempts,
+                            prev_chars=prev_chars,
+                            evidence=len(pool),
                         ),
                     }
                 )
-                tracer.event("no_citation_rescue", attempt=attempts, evidence=len(pool))
+                tracer.event(
+                    "no_citation_rescue",
+                    attempt=attempts,
+                    evidence=len(pool),
+                    offered=min(len(avail), NO_CITATION_OFFER_LIMIT),
+                    prev_chars=prev_chars,
+                )
 
             if attempts >= 1 + self.cfg.loop.verify_max_retries:
                 give = VerdictResult(

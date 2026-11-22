@@ -353,7 +353,7 @@ PROMPT_V7 = PROMPT_V5.replace(
 #
 # 已知边界：若用户显式 CIVIL_QA_PROMPT=v8 但 CIVIL_QA_FC 未开，模型会按「优先工具调用」
 # 作答而实际仍走 JSON 解析 —— 故 v8 不允许作为 JSON 路径的默认版本，
-# 守卫见 tests/test_prompt_v8.py::test_default_prompt_version_unchanged。
+# 守卫见 tests/test_prompt_contract.py::test_default_version_is_v4。
 _FC_FIRST_CLAUSE = """1. 端点提供原生工具调用（function calling）时，**必须用工具调用提交决策**：一次只调用一个工具，参数按该工具的 JSON Schema 填写，不要用 JSON 文本代替工具调用。
 2. 端点不支持工具调用、调用被拒绝或返回无法解析时，系统会自动回退到 JSON 协议；此时按 {"tool": "工具名", "args": {...}} 输出单个 JSON 对象。
 3. 两条通道语义完全等价：无论走哪条通道，工具名与参数都必须来自「## 可用工具」那一节。"""
@@ -413,7 +413,7 @@ PROMPT_V9 = _drop_json_output_examples(PROMPT_V8)
 #   2. v10 由 **v4** 派生，不是由 v9 派生 —— v9 是为 FC 通道删掉示例的变体，
 #      两条改动线正交，叠在一起会让「v10 的效应」与「FC 通道的效应」无法归因；
 #   3. 只有显式 `CIVIL_QA_PROMPT=v10` 才生效（env 显式选择即「默认关」），
-#      守卫 `tests/test_prompt_v10.py::test_default_version_is_still_v4`。
+#      守卫 `tests/test_prompt_contract.py::test_default_version_is_v4`。
 #
 # 注意：本节不含任何 `{}` 形式的 JSON 示例，渲染仍只走 `{{TOOLS}}` 占位符，禁用 `str.format`。
 _V10_DISCIPLINE_CLAUSE = """
@@ -428,6 +428,46 @@ _V10_DISCIPLINE_CLAUSE = """
 6. **要点缺失优先定向补答**：发现某个要点没答，只补那一点，不整体拒答；只有确实检索不到任何相关条文时才声明无法回答，并写明已检索范围。
 7. 本节不改变引用数量约束，也不改变第一节的输出协议。
 """
+
+#: v10 纪律条款的渲染开关。**与引擎侧消费开关同源**（`app.loop.discipline.switch_on`）：
+#: 这里不另抄一份真值集合，否则「纪律开不开」会有两个事实源，迟早分叉
+#: （本项目已因「两套覆盖口径」吃过一次亏，见 `app/judge.py` 模块 docstring）。
+
+
+def v10_discipline_on() -> bool:
+    """v10 的纪律条款此刻是否渲染。默认 False：未设真值即关。
+
+    为什么延迟导入 `discipline`：它依赖 `app.judge`，模块级互相导入有循环风险；
+    而本函数只在渲染提示词时被调用（每题一次），开销可忽略。
+
+    为什么复用 `discipline.switch_on()` 而不在这里再写一遍真值集合：
+    「纪律是否开」只能有一个事实源。两处各写一份的后果是可测的——只要有人给其中
+    一处加个别名（如 `y`），提示词与引擎就会分叉，症状是「模型被要求拆解、引擎却
+    不消费拆解结果」。
+    """
+    from . import discipline
+
+    return discipline.switch_on()
+
+
+def resolve_render_version(version: str) -> str:
+    """把请求的版本号解析成**实际渲染用**的版本号。
+
+    v10 是唯一受环境开关影响的版本：`CIVIL_QA_GEN_DISCIPLINE` 关闭时按 **v4** 渲染，
+    于是 `build_system_prompt("v10")` 与 `build_system_prompt("v4")` 逐字相等。
+
+    为什么连工具块一起退回 v4，而不是只换正文：`tools_block` 从 v7 起渲染可选参数
+    `dimensions`，只退正文会让 v10 仍比 v4 多 74 字符——那正是
+    `tests/test_tools_block_versioning.py` 记录过的「历史提示词漂移」形态，等于把刚
+    修好的复现性问题从侧门放回来。版本号与工具块必须**一起**解析。
+
+    其余版本原样返回：v1–v9 的渲染结果不受任何开关影响；默认路径（未设 env）是 v4，
+    这里连 `discipline` 都不会被导入——默认路径逐位不变。
+    """
+    if version == "v10" and not v10_discipline_on():
+        return "v4"
+    return version
+
 
 PROMPT_V10 = PROMPT_V4.replace(
     "\n\n## 六、拒答与范围", _V10_DISCIPLINE_CLAUSE + "\n\n## 六、拒答与范围", 1
@@ -645,8 +685,11 @@ def build_system_prompt(version: str | None = None) -> str:
     它们当成字段名，每加一个示例都要转义一轮，极易出错。
     """
     v = (version or current_version()).strip().lower()
+    # v10 的纪律条款只在纪律开关为真时渲染；关闭时正文与工具块一起退回 v4
+    # （见 resolve_render_version），所以「选了 v10 但没开纪律」不会多出任何格式层要求。
+    render = resolve_render_version(v)
     # 按版本渲染工具块：新增可选参数不得改变历史版本的最终提示词（可复现性）。
-    return PROMPTS.get(v, PROMPT_V4).replace("{{TOOLS}}", tools_block(v))
+    return PROMPTS.get(render, PROMPT_V4).replace("{{TOOLS}}", tools_block(render))
 
 
 SYSTEM_PROMPT = PROMPT_V4  # 兼容旧引用

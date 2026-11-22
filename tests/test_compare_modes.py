@@ -8,9 +8,12 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "compare_modes.py"
@@ -46,69 +49,38 @@ def _fake_result(selftest: bool = False) -> dict:
     return out
 
 
-def test_report_contains_cost_and_benefit():
+def test_report_shows_cost_and_benefit():
+    """主表必须成本与收益并列、并给出分题型表——只报收益等于替 Loop 单方面辩护。"""
     md = to_markdown(_fake_result(), 100, "2026-10-27")
     assert "成本与收益" in md
-    # 成本维度必须出现，否则等于替 Loop 单方面辩护
-    assert "Token" in md and "耗时" in md
-    assert "完成率" in md
+    assert "Token" in md and "耗时" in md and "完成率" in md
     assert "2.25" in md  # 9000 / 4000
+    assert "分题型完成率" in md and "cross" in md
 
 
-def test_selftest_report_is_marked_unusable():
+def test_selftest_warning_only_on_selftest_report():
+    """自检产物必须被打上「不可引用」，正常报告则不能出现这条警告。"""
     md = to_markdown(_fake_result(selftest=True), 8, "2026-10-27")
-    assert "不可作为实验结论引用" in md
-    assert "no_progress" in md  # 解释清差异来自假模型
-
-
-def test_normal_report_has_no_selftest_warning():
-    md = to_markdown(_fake_result(selftest=False), 100, "2026-10-27")
-    assert "不可作为实验结论引用" not in md
-
-
-def test_category_table_present():
-    md = to_markdown(_fake_result(), 100, "2026-10-27")
-    assert "分题型完成率" in md
-    assert "cross" in md
+    assert "不可作为实验结论引用" in md and "no_progress" in md  # 说清差异来自假模型
+    assert "不可作为实验结论引用" not in to_markdown(_fake_result(selftest=False), 100, "2026-10-27")
 
 
 def test_script_runs_offline(tmp_path):
-    """端到端：脚本能用 fake 模式跑通并产出两份文件。"""
+    """端到端：fake 模式跑通，产出 json + md，两种模式都在且 md 自带自检警告。"""
     out = tmp_path / "cmp.json"
     r = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT),
-            "--limit",
-            "3",
-            "--mode",
-            "fake",
-            "--out",
-            str(out),
-            "--date",
-            "2026-10-27",
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=600,
-        env={**__import__("os").environ, "CIVIL_QA_OFFLINE": "1", "CIVIL_QA_OBS": "0"},
+        [sys.executable, str(SCRIPT), "--limit", "3", "--mode", "fake",
+         "--out", str(out), "--date", "2026-10-27"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=600, env={**os.environ, "CIVIL_QA_OFFLINE": "1", "CIVIL_QA_OBS": "0"},
     )
     assert r.returncode == 0, r.stdout + r.stderr
-    assert out.exists()
     data = json.loads(out.read_text(encoding="utf-8"))
-    assert data.get("_selftest") is True
-    assert "loop" in data and "pipeline" in data
+    assert data.get("_selftest") is True and "loop" in data and "pipeline" in data
     md = out.with_suffix(".md")
-    assert md.exists()
-    assert "不可作为实验结论引用" in md.read_text(encoding="utf-8")
+    assert md.exists() and "不可作为实验结论引用" in md.read_text(encoding="utf-8")
+
 
 # 本模块整体依赖真实语料索引与语料库（`data/index/*` 被 gitignore，可由
-# `python -m app.cli ingest` 重建）：干净克隆里缺 articles.jsonl / corpus.db，
-# 走检索或条文查询的用例会抛 FileNotFoundError / sqlite3.OperationalError。
-# 那不是「契约被破坏」而是「环境缺前置」——契约违规必须红，环境缺前置应 skip。
-# 故整模块声明 index_ready：无索引时 skip，有索引时照常全跑（本地与 CI 一致）。
-import pytest
+# `python -m app.cli ingest` 重建）：契约违规必须红，环境缺前置应 skip。
 pytestmark = pytest.mark.usefixtures("index_ready")

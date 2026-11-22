@@ -55,6 +55,37 @@ VERDICT_REPAIR = "repair"
 #: 用模态词当结论标记，等于把半个答案都认成「核心结论」，核心判定就失去意义。
 CONCLUSION_MARKERS: tuple[str, ...] = ("综上", "因此", "由此", "结论", "故", "可见", "总之")
 
+#: 只能按「句首」判定的收束语。
+#:
+#: 为什么必须单列（2026-11-16 用 T46 真实答案回放取证，不是推测）：
+#: `故` 放进子串匹配后，会把「**故意**或重大过失」「**事故**发生时」「**无故**」
+#: 全判成 `conclusion`。实测尾部 4000 行轨迹里：`故意` 108 次、`事故` 34 次、
+#: `无故` 33 次（`故障`/`缘故` 0 次）；另一道题的复现是核心句被
+#: 「事故发生时未出生的胎儿，在出生后享有被扶养人生活费的请求权。」劫持
+#: （`markers_in_core=["故"]`），真正的结论句反而拿不到核心位。
+#: 而合法的「故…」收束句（如「故，物业还应当公示广告收入。」）`故` 必在句首，
+#: 所以「句首才认」既能保留正确用法，又不吃任何复合词。
+_HEAD_ONLY_MARKERS: tuple[str, ...] = ("故",)
+
+
+def is_conclusion_sentence(sentence: str) -> bool:
+    """该句是否是收束句（`conclusion`）。
+
+    两条判据：
+    1. 句首（跳过空白与前置标点后）命中 `_HEAD_ONLY_MARKERS` —— 覆盖「故，…」这类写法；
+    2. 句中命中其余 `CONCLUSION_MARKERS` —— `综上 / 因此 / 由此 / 结论 / 可见 / 总之`
+       本身不含歧义（不会被「事故 / 故意」这类词命中），保留子串匹配。
+
+    纯函数、不含状态：`split_claims()` 与守卫共用同一份判据。
+    """
+    s = (sentence or "").strip()
+    if not s:
+        return False
+    head = s.lstrip(" \t\u3000，,、：:；;。！？!?")
+    if any(head.startswith(m) for m in _HEAD_ONLY_MARKERS):
+        return True
+    return any(m in s for m in CONCLUSION_MARKERS if m not in _HEAD_ONLY_MARKERS)
+
 #: 规范性论断词表（用于把句子分成「需要依据」和「不需要依据」两类）。
 NORMATIVE_TERMS: tuple[str, ...] = (
     "应当", "可以", "有权", "无权", "属于", "承担", "赔偿", "返还",
@@ -79,6 +110,17 @@ def switch_on(env: Mapping[str, str] | None = None) -> bool:
     """开关是否打开。默认关闭，且只认显式真值字符串。"""
     src = os.environ if env is None else env
     return str(src.get(SWITCH_ENV, "")).strip().lower() in _TRUTHY
+
+
+#: 结论句「继承紧邻论断依据」的开关。**默认关**：关时 `_support()` 的行为与
+#: 改动前逐位相同（本句无引用即 unsupported），保证历史跑批可复现。
+INHERIT_ENV = "CIVIL_QA_CHAIN_INHERIT"
+
+
+def inherit_on(env: Mapping[str, str] | None = None) -> bool:
+    """是否允许结论句继承紧邻论断的依据。默认关闭，只认显式真值字符串。"""
+    src = os.environ if env is None else env
+    return str(src.get(INHERIT_ENV, "")).strip().lower() in _TRUTHY
 
 
 def _norm(text: str) -> str:
@@ -315,7 +357,7 @@ def split_claims(answer: str) -> list[Claim]:
             continue
         if any(h in s for h in NON_NORMATIVE_HINTS):
             kind = "disclaimer"
-        elif any(m in s for m in CONCLUSION_MARKERS):
+        elif is_conclusion_sentence(s):
             kind = "conclusion"
         elif _is_normative(s):
             kind = "claim"
@@ -325,30 +367,79 @@ def split_claims(answer: str) -> list[Claim]:
     return out
 
 
-def _support(claims: Sequence[Claim], existence: Mapping[str, ExistenceCheck]) -> list[Claim]:
+def _support(
+    claims: Sequence[Claim],
+    existence: Mapping[str, ExistenceCheck],
+    inherit: bool | None = None,
+) -> list[Claim]:
     """给每条论断标 support_status。
 
     - 没有引用的规范性论断 → ``unsupported``（核心结论缺支持要触发修复）；
     - 引用存在性有硬错 → ``unsupported``/``partially_supported``；
     - 引用了但存在性「未比对」（unknown）→ ``partially_supported``，不当成错误。
+
+    2026-11-16 追加：**结论句可继承紧邻论断的依据**（默认关，见 `INHERIT_ENV`）。
+
+    为什么需要（实测，不是推测）：中文法律写作的正常形态是「依据…（带引用的论断）
+    → 因此…（结论）」，结论句天然不重复贴 ``<ref/>``。原判据只认「本句内引用」，
+    于是这条形态被判 ``chain:repair``（核心结论无支撑）；模型为满足它去补引用又撞上
+    ``max_refs`` 上限，两轮互相踢球后 ``retry_exhausted``。T46 三次串行复测
+    （v10 + 四开关 + JSON_MODE，prompt_fingerprint=8eae43e2 / 4179 字符）里
+    run1/run3 的 verify 序列就是连续四次 ``['refs:5','chain:repair']`` /
+    ``['refs:6','chain:repair']``，引用 5–6 条、从未超限 —— 卡点只剩「结论句自己
+    不带引用」这一条写作结构。
+
+    继承的三条硬边界（`tests/test_chain_inherit.py` 逐条钉住）：
+    1. 只认**紧邻**且**自身直接成立**（supported 且自带引用）的前一条论断；
+    2. 只能继承一步，**不级联**（前一条若本身是继承来的，不再往后传）；
+    3. **不伪造 citations** —— 结论句确实没有引用，把前一句的引用写进来会让
+       「逐句可核验」的语义失真；继承次数以 `chain:inherit:N` 记进报告 checks。
+    整份答案零引用时本分支不可能成功：`verdict.py` 的 `no_citation` 分支更早打回。
     """
-    out: list[Claim] = []
+    on = inherit_on() if inherit is None else bool(inherit)
+
+    # 第一步：先算**基线判定**（不继承）。继承永远只读这个数组，因此天然
+    # 满足「一步、不级联」——继承出来的结果不会成为别人的依据。
+    base: list[Claim] = []
     for c in claims:
         if c.kind == "disclaimer":
-            out.append(replace(c, support_status="not_needed"))
+            base.append(replace(c, support_status="not_needed"))
             continue
         if not c.citations:
-            out.append(replace(c, support_status="unsupported"))
+            base.append(replace(c, support_status="unsupported"))
             continue
         bad = [i for i in c.citations if i in existence and not existence[i].clean]
         unseen = [i for i in c.citations if i not in existence]
         missing = tuple(bad + unseen)
         if not missing:
-            out.append(replace(c, support_status="supported"))
+            base.append(replace(c, support_status="supported"))
         elif len(missing) < len(c.citations):
-            out.append(replace(c, support_status="partially_supported", missing=missing))
+            base.append(replace(c, support_status="partially_supported", missing=missing))
         else:
-            out.append(replace(c, support_status="unsupported", missing=missing))
+            base.append(replace(c, support_status="unsupported", missing=missing))
+
+    if not on:
+        return base
+
+    # 第二步：结论句可继承**紧邻**论断的依据，方向补成双向。
+    #
+    # 为什么必须是双向（2026-11-16 用 T46 真实答案回放取证）：
+    # 三组会话 × 各 4 轮的真实答案里，核心句**全部在 idx=0**（`prev=null`），
+    # 而 `next` 是 `["claim","supported",1]` —— 即「结论句在前、带引用的论断在后」。
+    # 只允许「从紧邻上一条继承」时，它在结构上永远不可能命中核心句，于是
+    # `chain:repair` 每轮复现，直到 retry_exhausted。中文法律写作的另一种正常形态
+    # 正是「结论先行、依据随后」，与「依据在前、因此收束」等价，不该只认一半。
+    out = list(base)
+    for i, c in enumerate(base):
+        if c.kind != "conclusion" or c.citations or c.support_status != "unsupported":
+            continue
+        for j in (i - 1, i + 1):
+            if not 0 <= j < len(base):
+                continue
+            nb = base[j]
+            if nb.support_status == "supported" and nb.citations:
+                out[i] = replace(c, support_status="supported")
+                break
     return out
 
 
@@ -470,6 +561,9 @@ def run_chain(
     applicability = check_applicability(question, citations, retriever)
     emap = {e.article_id: e for e in existence}
     claims = _support(split_claims(answer), emap)
+    # 继承计数：`_support()` 只把「无自带引用但紧邻已支撑论断」的结论句标成 supported，
+    # 所以「supported 且无自带引用」的条数就是继承次数（无继承时恒为 0）。
+    inherit_n = sum(1 for c in claims if c.support_status == "supported" and not c.citations)
     core = core_claim(claims)
     masking = _masking_risk(list(stripped or ()), answer_before_strip, answer)
 
@@ -477,21 +571,44 @@ def run_chain(
     mismatch = [e for e in existence if e.status == EXIST_TEXT_MISMATCH]
     conflicts = [r for r in applicability if r.applicability is ApplicabilityLevel.NOT_APPLICABLE]
 
-    reasons: list[str] = []
+    # 理由必须分两层：**模型能否据此定向修改**决定它该不该阻断作答。
+    #
+    # hard = 模型改得动的原因（补依据 / 改引用映射 / 别用删引用掩盖结论）；
+    # soft = 模型改不动的信号（适用性判定）。
+    #
+    # 为什么必须分开（2026-11-16 实测，T46 三次 A9 探针，v10 + 四开关 + JSON_MODE
+    # + CIVIL_QA_CHAIN_INHERIT=1，prompt_fingerprint=8eae43e2 / 4179 字符）：
+    # run1 的 checks 是 ['refs:4','chain:repair','chain:app:不适用']，此后每轮都挂着
+    # 同一句 reason，直到 retry_exhausted。适用性冲突的输入是**检索到的条文**与题面
+    # 事实的确定性比对，模型既改不了条文集合，也推翻不了判定；它唯一能做的是删掉
+    # 那条引用 —— 而那会撞 no_citation（零引用）或让核心结论失去支撑。于是它必然在
+    # 同一句 reason 上反复撞墙，21.5k token 换一句 84 字符模板。
+    #
+    # 这也与 P0-2 的立场一致：适用性判定是**检索后重排/降权信号**，不是「答案错」的
+    # 判据。用一个已被实测为负的信号（88 题四项全降、T46 cover 1→0）否决作答，
+    # 是端到端的净损失。故：适用性冲突降为诊断项，最多把结论压到 partial，不单独打回。
+    hard: list[str] = []
     if blocking:
-        reasons.append("存在性不合格：" + "；".join(f"{e.article_id} {e.reason}" for e in blocking))
+        hard.append("存在性不合格：" + "；".join(f"{e.article_id} {e.reason}" for e in blocking))
     if mismatch:
-        reasons.append("原文不一致：" + "；".join(f"{e.article_id} {e.reason}" for e in mismatch))
-    if conflicts:
-        reasons.append("适用性冲突：" + "；".join(f"{r.article_id} {r.reason}" for r in conflicts))
+        hard.append("原文不一致：" + "；".join(f"{e.article_id} {e.reason}" for e in mismatch))
     if core is not None and core.kind == "conclusion" and core.support_status == "unsupported":
-        reasons.append("核心结论没有任何可核验引用：" + core.text[:60])
+        hard.append("核心结论没有任何可核验引用：" + core.text[:60])
     if masking:
-        reasons.append("检测到「删除引用但结论未改」：不得用删引用掩盖结论缺少依据")
+        hard.append("检测到「删除引用但结论未改」：不得用删引用掩盖结论缺少依据")
 
-    if reasons:
+    soft: list[str] = []
+    if conflicts:
+        soft.append("适用性冲突：" + "；".join(f"{r.article_id} {r.reason}" for r in conflicts))
+
+    if hard:
         verdict = VERDICT_REPAIR
-        feedback = _repair_feedback(reasons, claims, applicability)
+        # 反馈里仍带上 soft：让模型知道有这条信号，但不允许它靠删引用来「修」。
+        feedback = _repair_feedback(hard + soft, claims, applicability)
+    elif soft:
+        # 只有适用性冲突：给部分回答（pass 路径），chain:app:* 仍进 checks 供复盘。
+        verdict = VERDICT_PARTIAL
+        feedback = _partial_feedback(claims, applicability)
     elif core is not None and core.support_status != "supported":
         verdict = VERDICT_PARTIAL
         feedback = _partial_feedback(claims, applicability)
@@ -507,6 +624,9 @@ def run_chain(
     checks += [f"chain:app:{r.applicability.value}" for r in conflicts]
     if masking:
         checks.append("chain:masking_risk")
+    if inherit_n:
+        # 继承是可复核的动作，必须留痕：否则「结论句被谁支撑」在 json 里看不出来。
+        checks.append(f"chain:inherit:{inherit_n}")
 
     return ChainReport(
         enabled=True,

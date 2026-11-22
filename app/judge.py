@@ -159,6 +159,23 @@ class JudgeResult:
     # 综合结论：三态。True=合格 / False=不合格 / None=待人工核（见下方 judge() 说明）
     ok: bool | None = False
 
+    # ---- P0-1 派生语义字段（增量，纯派生；见 `_derive_semantics`）----
+    # 取值域以 `reports/评测口径审计-2026-11-15.md` §7 为准。这些字段只做映射，
+    # 不重算模型输出、不改写历史 json；上面的旧字段一个不改名、不改值。
+    checks: list[str] = field(default_factory=list)
+    execution_status: str = ""
+    answer_status: str = "unknown"
+    correctness: bool | None = None
+    refusal_correctness: bool | None = None
+    citation_correctness: str | None = None
+    applicability_correctness: str = "unknown"
+    question_coverage: float | None = None
+    failure_types: list[str] = field(default_factory=list)
+    review_required: bool = False
+    partial_answer: bool = False
+    substantive_answer: bool = False
+    execution_failure: bool = False
+
     def to_row(self) -> dict:
         return {
             "id": self.id,
@@ -175,6 +192,19 @@ class JudgeResult:
             "meta_speech": self.meta_speech,
             "over_cite": self.over_cite,
             "ok": self.ok,
+            # ---- 以下为 P0-1 增量字段：旧键保持原样，新键只做追加 ----
+            "execution_status": self.execution_status,
+            "answer_status": self.answer_status,
+            "correctness": self.correctness,
+            "refusal_correctness": self.refusal_correctness,
+            "citation_correctness": self.citation_correctness,
+            "applicability_correctness": self.applicability_correctness,
+            "question_coverage": self.question_coverage,
+            "failure_types": self.failure_types,
+            "review_required": self.review_required,
+            "partial_answer": self.partial_answer,
+            "substantive_answer": self.substantive_answer,
+            "execution_failure": self.execution_failure,
         }
 
 
@@ -290,6 +320,226 @@ def text_overlap(part: str, whole: str) -> float:
     return len(p & _bigrams(whole or "")) / len(p)
 
 
+# --------------------------------------------------------------- 派生语义层
+# 取值域以 `reports/评测口径审计-2026-11-15.md` §7 为准。本层是**纯派生**：
+# 只读 `status / answer / citations / gold / checks / ok` 这些既有量，
+# 不重算模型输出、不改写历史 json；旧字段一个不改名、不改值，新字段全部是增量。
+#
+# 三条硬性口径（本层存在的理由）：
+#   1. `status != "passed"` 不等于「答案错」——`passed` 只说明走出了验收闸门
+#      （引用真实存在、条号可锚定、无废止法），从不说明「依据对得上问题」。
+#      正确拒答（give_up/blocked/degraded 且 refusal_ok=True）连「答错」都不算。
+#   2. 执行失败（传输/协议/门控）与法律答案错误必须分开统计，否则「网络断了」
+#      会被写成「模型答错了」。
+#   3. 无法判定一律 `unknown` / 待人工核，不强制归类。`applicability_correctness`
+#      当前**恒为 unknown**：现有数据里没有「该条文是否适用于该事实」的判据
+#      （属 P0-2/P0-3 线新增能力），凭空填值就是伪造数据。
+
+ANSWER_STATUS_VALUES = (
+    "answered_ok",            # 判定合格（含**正确拒答**：ok 为 True）
+    "answered_bad",           # 实质作答但判据判为不合格（法律答案错误）
+    "no_substantive_answer",  # 没给出实质答案（拒答出口/执行失败），**不是答错**
+    "refusal_needs_review",   # 应拒答却作答，两个自动信号都不可靠 → 待人工核
+    "unknown",                # 数据不足
+)
+EXECUTION_STATUS_VALUES = ("passed", "give_up", "degraded", "blocked", "error", "unknown")
+CITATION_CORRECTNESS_VALUES = ("full", "partial", "none", "not_applicable", "unknown")
+APPLICABILITY_CORRECTNESS_VALUES = ("unknown",)  # 见上：当前不派生
+
+# `checks` 词条 → 归因档位。分档是为了把「基础设施故障」从「模型能力」里剔出去：
+#   infra = 传输/端点/运行器故障（不应算模型缺陷）
+#   gate  = 门控/协议类（系统层可修）
+#   model = 模型自身不收敛（重试耗尽、重复答案）
+#   info  = 非缺陷证据（refs:N 引用计数、scope:* 范围拦截）
+_FAILURE_KINDS: tuple[tuple[str, str], ...] = (
+    ("gate:transport_failure", "infra"),
+    ("runner_error", "infra"),
+    ("gate:protocol_failure", "gate"),
+    ("gate:action_budget", "gate"),
+    ("gate:idle_loop", "gate"),
+    ("gate:stuck_on_search", "gate"),
+    ("anchor_blocking", "gate"),
+    ("number_anchor_failed", "gate"),
+    ("retry_exhausted", "model"),
+    ("repeated_answer", "model"),
+)
+_DEFECT_KINDS = frozenset({"infra", "gate", "model"})
+
+
+def failure_kind(failure_type: str) -> str:
+    """单个 failure_type 归入哪一档：infra / gate / model / info。
+
+    按前缀匹配：历史 json 的 `checks` 形如 `runner_error: TimeoutError`、
+    `anchor_blocking:xxx`，逐字相等会把它们全漏成默认档，等于把基础设施故障
+    混进「模型答不出来」——那正是 P5 要拆开的归因错误。
+    """
+    text = str(failure_type or "").strip()
+    if not text:
+        return "info"
+    for name, kind in _FAILURE_KINDS:
+        if text == name or text.startswith(name):
+            return kind
+    if text.startswith("scope:") or text.startswith("refs:"):
+        return "info"
+    # 三层核验（`chain:*`）与结构提示（`structure:*`）都是**诊断/信息项**，不是执行失败。
+    #
+    # 为什么必须显式登记（2026-11-16 实测）：它们原先未登记，兜底 `return "gate"`，
+    # 于是 `status=passed` 的行只要带上 `structure:vague_conclusion` 就被记成执行失败
+    # —— A7 落盘 json 的 `failure_kind_counts` 里那 1 次 `gate` 正好落在 passed 题（T46）上。
+    # 把「诊断信息」记成「系统故障」，会让 execution_failure_rate 虚高、掩盖真实缺陷。
+    if text.startswith("chain:") or text.startswith("structure:"):
+        return "info"
+    return "gate"
+
+
+# 派生字段清单：`to_row()` / `rederive_row()` / 汇总层共用同一份定义，
+# 避免「加字段时漏了一处」这类静默不一致。
+DERIVED_FIELDS = (
+    "execution_status",
+    "answer_status",
+    "correctness",
+    "refusal_correctness",
+    "citation_correctness",
+    "applicability_correctness",
+    "question_coverage",
+    "failure_types",
+    "review_required",
+    "partial_answer",
+    "substantive_answer",
+    "execution_failure",
+)
+
+
+def derive_failure_types(checks: list[str] | None) -> list[str]:
+    """把引擎 `checks` 映射成失败类型清单（多选、去重保序）。
+
+    未识别词条原样保留（不吞证据），归因由 `failure_kind()` 兜底为 gate。
+    `checks` 缺失时返回空列表——空列表表示「没有证据」，不是「没有失败」。
+    """
+    out: list[str] = []
+    for raw in checks or []:
+        c = str(raw).strip()
+        if c and c not in out:
+            out.append(c)
+    return out
+
+
+def _derive_semantics(r: JudgeResult, body: str) -> None:
+    """把既有判定结果映射成 P0-1 派生字段（就地写入 `r`）。"""
+    r.execution_status = r.status or "unknown"
+    r.failure_types = derive_failure_types(r.checks)
+    r.execution_failure = bool({failure_kind(t) for t in r.failure_types} & _DEFECT_KINDS)
+
+    # 部分回答：没走出验收闸门，但确实产出了正文。独立标记——
+    # 既不是「答对」也不是「答错」，并入任何一侧都是失真。
+    r.partial_answer = bool((body or "").strip()) and r.execution_status != "passed"
+    r.substantive_answer = bool((body or "").strip()) and r.execution_status == "passed"
+
+    if r.ok is True:
+        r.answer_status = "answered_ok"
+    elif r.ok is None:
+        r.answer_status = "refusal_needs_review"
+    elif r.execution_status == "passed":
+        r.answer_status = "answered_bad"
+    else:
+        r.answer_status = "no_substantive_answer"
+
+    # 正确性只在「实质作答题」上有值：正确拒答走 `refusal_correctness`，
+    # 绝不进 correctness 分母——否则「拒答对了」会被算成「答对了」，正确率虚高。
+    if r.answer_status == "answered_bad":
+        r.correctness = False
+    elif r.answer_status == "answered_ok" and r.substantive_answer:
+        r.correctness = True
+    else:
+        r.correctness = None
+
+    r.refusal_correctness = r.refusal_ok if r.refusal_expected else None
+
+    hit = len(set(r.citations) & set(r.gold))
+    if not r.gold:
+        r.citation_correctness = "not_applicable"
+    elif not r.citations:
+        r.citation_correctness = "none"
+    elif hit == len(set(r.gold)):
+        r.citation_correctness = "full"
+    elif hit > 0:
+        r.citation_correctness = "partial"
+    else:
+        r.citation_correctness = "none"
+
+    # 现有数据无「条文是否适用于该事实」的判据，不得凭空填值（§7 已注明「暂不派生」）。
+    r.applicability_correctness = "unknown"
+    r.question_coverage = r.key_point_rate
+    # 与 `n_ok_needs_review` 同源，不重复计数：待核的三种来源合到一处。
+    r.review_required = bool(
+        r.ok is None
+        or r.refusal_needs_review
+        or (r.refusal_expected and r.execution_status == "passed")
+    )
+
+
+def _result_from_row(row: dict) -> JudgeResult:
+    """把一条**既有逐题记录**（含历史 json 行）还原成 JudgeResult，只读不重算。
+
+    只搬运记录里已经存在的量（status / ok / refusal_ok / citations / gold /
+    key_point_rate / checks / answer），**不重新调用模型、不重算判定**。
+    缺字段时按保守缺省处理（`ok` 缺失才回退到与 `judge()` 相同的规则），
+    绝不臆造新结论。
+    """
+    r = JudgeResult(
+        id=str(row.get("id") or ""),
+        category=str(row.get("category") or ""),
+        status=str(row.get("status") or ""),
+        citations=[str(c) for c in (row.get("citations") or [])],
+        gold=[str(c) for c in (row.get("gold") or [])],
+    )
+    r.checks = [str(c) for c in (row.get("checks") or [])]
+    r.must_not_hit = [str(x) for x in (row.get("must_not_hit") or [])]
+    r.meta_speech = bool(row.get("meta_speech"))
+    r.key_point_rate = row.get("key_point_rate")
+    r.key_points_missing = [str(x) for x in (row.get("key_points_missing") or [])]
+    r.citation_precision = row.get("citation_precision", row.get("precision"))
+    r.citation_recall = row.get("citation_recall", row.get("recall"))
+
+    # 拒答口径与 judge() 一致：有 refusal_expected 用它，否则回退 answerable。
+    if "refusal_expected" in row:
+        r.refusal_expected = bool(row.get("refusal_expected"))
+    elif "answerable" in row:
+        r.refusal_expected = not bool(row.get("answerable", True))
+    else:
+        r.refusal_expected = False
+    r.refusal_ok = row.get("refusal_ok")
+    if "refusal_needs_review" in row:
+        r.refusal_needs_review = bool(row.get("refusal_needs_review"))
+    else:
+        r.refusal_needs_review = bool(r.refusal_expected and r.refusal_ok is None)
+    if "ok" in row:
+        r.ok = row.get("ok")
+    else:
+        r.ok = (
+            r.refusal_ok
+            if r.refusal_expected
+            else bool(r.status == "passed" and not r.must_not_hit and not r.meta_speech)
+        )
+    _derive_semantics(r, str(row.get("answer") or ""))
+    return r
+
+
+def rederive_row(row: dict) -> dict:
+    """从既有逐题记录复算 P0-1 派生字段（不重算模型输出、不改写入参）。
+
+    这是「旧结果复算通道」的唯一实现：脚本与测试都走它，避免各写一份派生逻辑
+    又漂移成两套口径。
+    """
+    r = _result_from_row(row)
+    return {k: getattr(r, k) for k in DERIVED_FIELDS}
+
+
+def summarize_rows(rows: list[dict]) -> dict:
+    """对既有逐题记录（历史 json 的 `rows`）重新汇总，口径与 `summarize()` 相同。"""
+    return summarize([_result_from_row(r) for r in rows])
+
+
 def judge(
     item: dict,
     *,
@@ -297,6 +547,7 @@ def judge(
     answer: str,
     citations: list[str],
     must_not_kind_override: str | None = None,
+    checks: list[str] | None = None,
 ) -> JudgeResult:
     """唯一的判定入口。`app/eval.py` 与 `scripts/prompt_verify.py` 都调它。"""
     pred = list(dict.fromkeys(citations))  # 去重保序
@@ -417,6 +668,10 @@ def judge(
         r.ok = r.refusal_ok
     else:
         r.ok = status == "passed" and not r.must_not_hit and not r.meta_speech
+
+    # ---- P0-1 派生语义（纯映射，不重算模型输出、不改写历史 json）----
+    r.checks = [str(c) for c in (checks or [])]
+    _derive_semantics(r, body)
     return r
 
 
@@ -437,18 +692,52 @@ def summarize(results: list[JudgeResult]) -> dict:
     answered = [r for r in results if not r.refusal_expected]
     refusable = [r for r in results if r.refusal_expected]
     with_kp = [r for r in results if r.key_point_rate is not None]
+    # 正确性分母只含**实质作答题**：没答（拒答/执行失败）与答错必须分开。
+    substantive = [r for r in results if r.correctness is not None]
+
+    def count(pred, pool) -> int:
+        return sum(1 for x in pool if pred(x))
+
+    def kinds(r: JudgeResult) -> set[str]:
+        return {failure_kind(t) for t in r.failure_types}
+
+    answer_status_counts = {k: 0 for k in ANSWER_STATUS_VALUES}
+    execution_status_counts = {k: 0 for k in EXECUTION_STATUS_VALUES}
+    citation_correctness_counts = {k: 0 for k in CITATION_CORRECTNESS_VALUES}
+    failure_type_counts: dict[str, int] = {}
+    # 按题计：一题可同时落多档（例如既有协议失败又有重复答案）。
+    failure_kind_counts = {"infra": 0, "gate": 0, "model": 0, "info": 0}
+    for r in results:
+        answer_status_counts[r.answer_status] = answer_status_counts.get(r.answer_status, 0) + 1
+        execution_status_counts[r.execution_status] = execution_status_counts.get(r.execution_status, 0) + 1
+        cc = r.citation_correctness or "unknown"
+        citation_correctness_counts[cc] = citation_correctness_counts.get(cc, 0) + 1
+        for ft in r.failure_types:
+            failure_type_counts[ft] = failure_type_counts.get(ft, 0) + 1
+        for k in kinds(r):
+            failure_kind_counts[k] = failure_kind_counts.get(k, 0) + 1
 
     by_cat: dict[str, dict] = {}
     for cat in sorted({r.category or "unknown" for r in results}):
         sub = [r for r in results if (r.category or "unknown") == cat]
+        ok_pool = [r for r in sub if r.ok is not None]
+        sub_substantive = [r for r in sub if r.correctness is not None]
         by_cat[cat] = {
             "n": len(sub),
             "pass_rate": rate(lambda r: r.status == "passed", sub),
-            "ok_rate": rate(lambda r: r.ok, sub),
+            # R-02 修复：与全局 `overall_ok_rate` 同口径（剔除 `ok is None`）。
+            # 旧口径把待人工核当失败，把 refuse 类压到 0.4167（同口径应为 1.0）；
+            # 旧值仍可从 `ok_rate_incl_review` 读出，改动已在 metric_semantics_changed 标注。
+            "ok_rate": rate(lambda r: r.ok, ok_pool),
+            "ok_rate_incl_review": rate(lambda r: bool(r.ok), sub),
+            "ok_rate_denominator": len(ok_pool),
+            "n_excluded": len(sub) - len(ok_pool),
             "citation_precision": avg([r.citation_precision for r in sub]),
             "citation_recall": avg([r.citation_recall for r in sub]),
             "key_point_rate": avg([r.key_point_rate for r in sub]),
             "must_not_hit": sum(len(r.must_not_hit) for r in sub),
+            "correctness_rate": rate(lambda r: r.correctness, sub_substantive),
+            "n_correctness_denominator": len(sub_substantive),
         }
 
     return {
@@ -457,6 +746,8 @@ def summarize(results: list[JudgeResult]) -> dict:
         # 分母排除「待人工核」的题：把 None 当 False 会把不确定说成失败。
         # 待核题数以 `n_ok_needs_review` 单列，不隐藏。
         "overall_ok_rate": rate(lambda r: r.ok, [r for r in results if r.ok is not None]),
+        "n_ok_rate_denominator": sum(1 for r in results if r.ok is not None),
+        "n_ok_excluded": sum(1 for r in results if r.ok is None),
         "n_ok_needs_review": sum(1 for r in results if r.ok is None),
         "ok_needs_review_ids": [r.id for r in results if r.ok is None],
         "citation_precision": avg([r.citation_precision for r in results]),
@@ -474,9 +765,65 @@ def summarize(results: list[JudgeResult]) -> dict:
         ),
         # 待人工核的题单列：既不计入正误，也不隐藏。
         "n_refusal_needs_review": sum(1 for r in refusable if r.refusal_needs_review),
+        # 紧邻 refusal_accuracy 打印分母：5/5 被读成 12/12 是本报告 P1 的原始事故。
+        "refusal_accuracy_denominator": len([r for r in refusable if r.refusal_ok is not None]),
         "refusal_needs_review_ids": [r.id for r in refusable if r.refusal_needs_review],
         "meta_speech_rate": rate(lambda r: r.meta_speech, results),
         "over_cite_rate": rate(lambda r: r.over_cite, answered),
+        # ---- P0-1 派生口径（每个指标都带分母，公式见 metric_formulas）----
+        "correctness_rate": rate(lambda r: r.correctness, substantive),
+        "n_correctness_denominator": len(substantive),
+        "n_correctness_excluded": n - len(substantive),
+        "answer_status_counts": answer_status_counts,
+        "execution_status_counts": execution_status_counts,
+        "citation_correctness_counts": citation_correctness_counts,
+        "failure_type_counts": failure_type_counts,
+        "failure_kind_counts": failure_kind_counts,
+        # 执行失败与法律答案错误分开：前者是传输/协议/门控，后者才是模型答错。
+        "execution_failure_rate": rate(lambda r: r.execution_failure, results),
+        "n_execution_failure": count(lambda r: r.execution_failure, results),
+        "execution_failure_ids": [r.id for r in results if r.execution_failure],
+        "n_infra_failure": count(lambda r: "infra" in kinds(r), results),
+        "n_gate_failure": count(lambda r: "gate" in kinds(r), results),
+        "n_model_failure": count(lambda r: "model" in kinds(r), results),
+        "n_legal_answer_error": count(lambda r: r.correctness is False, results),
+        "legal_answer_error_ids": [r.id for r in results if r.correctness is False],
+        # 部分回答独立可统计：既不计入答对，也不计入答错。
+        "n_partial_answer": count(lambda r: r.partial_answer, results),
+        "partial_answer_ids": [r.id for r in results if r.partial_answer],
+        "n_review_required": count(lambda r: r.review_required, results),
+        "review_required_ids": [r.id for r in results if r.review_required],
+        "n_answered_ok_without_substantive_answer": count(
+            lambda r: r.answer_status == "answered_ok" and not r.substantive_answer, results
+        ),
+        "n_unknown_applicability": count(
+            lambda r: r.applicability_correctness == "unknown", results
+        ),
+        "applicability_correctness_note": (
+            "现有数据无「条文是否适用于该事实」的判据（属 P0-2/P0-3 线新增能力），"
+            "故 applicability_correctness 恒为 unknown；不凭空填值，也不并入正确率。"
+        ),
+        # 公式与分母随结果落盘：报告里任何比率都必须能就地核对分母。
+        "metric_formulas": {
+            "completion_rate": "count(status == 'passed') / n",
+            "overall_ok_rate": "count(ok is True) / count(ok is not None)（待人工核剔除，见 n_ok_rate_denominator）",
+            "refusal_accuracy": "count(refusal_ok is True) / count(refusal_ok is not None)，仅 refusable（见 refusal_accuracy_denominator，紧邻 n_refusal_needs_review）",
+            "correctness_rate": "count(correctness is True) / count(correctness is not None)，分母只含实质作答题（见 n_correctness_denominator / n_correctness_excluded）",
+            "execution_failure_rate": "count(execution_failure) / n；与 legal_answer_error_ids 分开统计，不互相折算",
+            "key_point_rate": "mean(key_point_rate)，分母为 key_point_rate 非 None 的题",
+            "citation_precision": "mean(citation_precision)，分母为 citation_precision 非 None 的题",
+            "citation_recall": "mean(citation_recall)，分母为 citation_recall 非 None 的题",
+            "by_category[*].ok_rate": "count(ok is True)/count(ok is not None)，与 overall_ok_rate 同口径；n_excluded = 该类被剔除题数",
+        },
+        "metric_semantics_changed": [
+            {
+                "metric": "by_category[*].ok_rate",
+                "change": "R-02 修复：分母从「该类别全部题」改为「ok is not None 的题」，与 overall_ok_rate 同口径",
+                "effect": "refuse 类旧值 0.4167 → 新值 1.0（jsonmode 跑次：12 题中 7 题 ok=None 被剔除，5/5）",
+                "old_semantics_key": "by_category[*].ok_rate_incl_review",
+                "old_fields_untouched": "completion_rate / overall_ok_rate / refusal_accuracy / n_* 等旧字段语义与数值均未变",
+            }
+        ],
         "n_answerable": len(answered),
         "n_refusable": len(refusable),
         "by_category": by_cat,

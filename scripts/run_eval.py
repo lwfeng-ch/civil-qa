@@ -996,7 +996,7 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
         f"| 引用精确率 citation_precision | {_fmt(summary.get('citation_precision'))} | \\|预测∩gold\\| / \\|预测\\| |",
         f"| 引用召回率 citation_recall | {_fmt(summary.get('citation_recall'))} | \\|预测∩gold\\| / \\|gold\\| |",
         f"| 要点覆盖率 key_point_rate | {_fmt(summary.get('key_point_rate'))} | 按要点共现判定 |",
-        f"| 拒答准确率 refusal_accuracy | {_fmt(summary.get('refusal_accuracy'))} | 应拒答题中正确拒答/降级 |",
+        f"| 拒答准确率 refusal_accuracy | {_fmt(summary.get('refusal_accuracy'))} | 应拒答题中正确拒答/降级；**分母 {summary.get('refusal_accuracy_denominator')}**（仅已自动裁决的题） |",
         f"| 负例命中 must_not_hits | {summary.get('must_not_hits')} | 语义：{summary.get('must_not_kind')} |",
         f"| 内部话语泄漏率 meta_speech_rate | {_fmt(summary.get('meta_speech_rate'))} | {summary.get('meta_speech_scope') or '是否暴露编排内部状态'} |",
         f"| 　└ 原始值（含系统降级文案） | {_fmt(summary.get('meta_speech_rate_raw'))} | 门控话术非模型泄漏，仅供对照 |",
@@ -1006,8 +1006,64 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
         f"| 平均耗时 (s) | {_fmt(summary.get('avg_elapsed'), 2)} | |",
         f"| 平均 token | {summary.get('avg_tokens')} | |",
         f"| 异常题数 errors | {summary.get('errors')} | 单题崩溃（不中断整轮） |",
+        f"| **实质作答正确率 correctness_rate** | {_fmt(summary.get('correctness_rate'))} | 分母 {summary.get('n_correctness_denominator')} 题（**只含实质作答题**），剔除 {summary.get('n_correctness_excluded')} 题没答/待核 |",
+        f"| 执行失败率 execution_failure_rate | {_fmt(summary.get('execution_failure_rate'))} | {summary.get('n_execution_failure')} 题传输/协议/门控失败，**与法律答案错误分开统计** |",
+        f"| 　└ 法律答案错误 n_legal_answer_error | {summary.get('n_legal_answer_error')} | {'、'.join(summary.get('legal_answer_error_ids') or []) or '—'} |",
+        f"| 部分回答 n_partial_answer | {summary.get('n_partial_answer')} | 有正文但未走出验收闸门，既不计答对也不计答错 |",
+        f"| 待人工核 n_review_required | {summary.get('n_review_required')} | {'、'.join(summary.get('review_required_ids') or []) or '—'} |",
         "",
     ]
+
+    # P0-1 状态语义拆分：把「没答」「答错」「执行失败」分开摆出来。
+    # 只报 completion_rate / overall_ok_rate 会让读者把「流程没走完」读成「答错」。
+    # 审计报告实测（jsonmode 跑次）：5 道 status != passed 的题是**正确拒答**，不是失败题；
+    # 而 1 道 status = passed 的题命中负例、实际答错。两类混算就是论文级错误结论。
+    asc = summary.get("answer_status_counts") or {}
+    esc = summary.get("execution_status_counts") or {}
+    fkc = summary.get("failure_kind_counts") or {}
+    ccc = summary.get("citation_correctness_counts") or {}
+    if asc or esc or fkc:
+        lines += [
+            "## 状态语义拆分（P0-1：没答 ≠ 答错 ≠ 执行失败）",
+            "",
+            "| 维度 | 取值 | 题数 |",
+            "|---|---|---|",
+        ]
+        for k, v in asc.items():
+            lines.append(f"| answer_status | {k} | {v} |")
+        for k, v in esc.items():
+            lines.append(f"| execution_status | {k} | {v} |")
+        for k, v in fkc.items():
+            lines.append(f"| failure_kind | {k} | {v} |")
+        for k, v in ccc.items():
+            lines.append(f"| citation_correctness | {k} | {v} |")
+        lines += [
+            "",
+            f"> `correctness_rate = {_fmt(summary.get('correctness_rate'))}`：分母"
+            f" {summary.get('n_correctness_denominator')} 题（**只含实质作答题**），"
+            f"剔除 {summary.get('n_correctness_excluded')} 题没答/待人工核。",
+            f"> `execution_failure_rate = {_fmt(summary.get('execution_failure_rate'))}`："
+            f"{summary.get('n_execution_failure')} 题为传输/协议/门控失败，"
+            f"**与法律答案错误（{summary.get('n_legal_answer_error')} 题）分开统计**，两者不可互相折算。",
+            f"> 部分回答 `n_partial_answer = {summary.get('n_partial_answer')}`："
+            f"有正文但未走出验收闸门，既不计答对也不计答错。",
+            f"> 待人工核 `n_review_required = {summary.get('n_review_required')}`："
+            f"{'、'.join(summary.get('review_required_ids') or []) or '—'}。",
+            f"> {summary.get('applicability_correctness_note', '')}",
+            "",
+        ]
+    changes = summary.get("metric_semantics_changed") or []
+    if changes:
+        lines += [
+            "## 口径变更声明（metric_semantics_changed）",
+            "",
+        ]
+        for ch in changes:
+            lines.append(
+                f"- `{ch.get('metric')}`：{ch.get('change')}；影响：{ch.get('effect')}；"
+                f"旧口径仍可从 `{ch.get('old_semantics_key')}` 读出。"
+            )
+        lines.append("")
 
     # 这个警告是刻意的：must_not 恒为 0 是曾经真实发生过的静默失效
     if summary.get("must_not_hits") == 0 and summary.get("must_not_kind") == "text":
@@ -1022,16 +1078,24 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
         lines += [
             "## 分题型指标",
             "",
-            "| 题型 | 题数 | 完成率 | 综合正确率 | 引用精确率 | 引用召回率 | 要点覆盖率 | 负例命中 |",
-            "|---|---|---|---|---|---|---|---|",
+            "| 题型 | 题数 | 完成率 | 综合正确率 | 被剔除(待核) | 引用精确率 | 引用召回率 | 要点覆盖率 | 负例命中 |",
+            "|---|---|---|---|---|---|---|---|---|",
         ]
         for cat, s in by_cat.items():
             lines.append(
-                f"| {cat} | {s['n']} | {_fmt(s['pass_rate'])} | {_fmt(s['ok_rate'])} | "
-                f"{_fmt(s['citation_precision'])} | {_fmt(s['citation_recall'])} | "
-                f"{_fmt(s['key_point_rate'])} | {s['must_not_hit']} |"
+                f"| {cat} | {s['n']} | {_fmt(s.get('pass_rate'))} | {_fmt(s.get('ok_rate'))} | "
+                f"{s.get('n_excluded', 0)} | "
+                f"{_fmt(s.get('citation_precision'))} | {_fmt(s.get('citation_recall'))} | "
+                f"{_fmt(s.get('key_point_rate'))} | {s.get('must_not_hit', 0)} |"
             )
-        lines.append("")
+        lines += [
+            "",
+            "> 综合正确率 `ok_rate` 的分母已与 `overall_ok_rate` 同口径（剔除待人工核题，"
+            "被剔除题数见「被剔除」列）；**旧口径**值仍在 JSON 的 `ok_rate_incl_review` 里，",
+            "> 变更记录见本报告「口径变更声明」。未剔除时 refuse 类会被压到 0.4167，"
+            "同口径实际为 5/5=1.0——这是审计报告 P2 指出的分母陷阱。",
+            "",
+        ]
 
     failed = [r for r in rows if not r.get("ok")]
     if failed:

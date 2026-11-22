@@ -282,17 +282,52 @@ def missing_sections(answer: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+#: 系统模板答复（拒答 / 降级 / 校验失败 / 范围守卫）不是「待修复的答案」。
+#:
+#: 为什么必须在这里拦掉（2026-11-15 实测 A5 臂，同 12 题、四开关开 + JSON_MODE）：
+#: `structure:missing_question_points` 命中 8/12，其中 5 题随后提交与上一轮**逐字相同**
+#: 的答案，被 `engine.py` 的 `repeated_answer` / `retry_exhausted` 收口，passed 由 11 掉到 4。
+#: 对模板答复判「缺要点」只会把预算烧在不可能改好的重写上。
+_NON_ANSWER_MARKERS = (
+    "暂不作答",
+    "未能完成",
+    "未能通过引用核验",
+    "本系统面向民事法律咨询",
+)
+
+
+def is_system_template(answer: str) -> bool:
+    """是否是系统模板答复（拒答 / 降级 / 校验失败），而不是模型写的实质答案。"""
+    text = answer or ""
+    return any(m in text for m in _NON_ANSWER_MARKERS)
+
+
 def detect_structure_defects(
     frame: QuestionFrame,
     answer: str,
     has_evidence: bool,
     coverage: CoverageReport | None = None,
 ) -> tuple[str, ...]:
-    """结构与结论缺陷。只描述可测形态，不裁决对错，也不决定是否拒答。"""
+    """结构与结论缺陷。只描述可测形态，不裁决对错，也不决定是否拒答。
+
+    2026-11-15 修正（依据 A5 臂实测，不是推测）：
+
+    1. `required_points` 由 `decompose()` 按标点切出的**整段子句**得来，与答案的字面
+       重合必然低于 `COVERAGE_THRESHOLD`，于是 `cov.status == STATUS_UNCOVERED` 近乎
+       恒真（A1 臂 28 题里 18 题带该 check，含 `ok=True` 的 T07/T59/T95 与范围拒答 T78）。
+       把它当阻断缺陷，会经 `repair.DISPATCH` 映射成 `supplement_answer`（不需要新证据
+       的重写指令），退化成 P1-2 明令禁止的「无差别重试」。
+    2. 因此阻断只认 **`decisive` 要点缺失**——那才是题面真正问的定性对象；
+       `required_points` 的覆盖情况仍完整保留在 `CoverageReport` 里供补答反馈与复盘，
+       但不再单独触发修复。
+    3. 系统模板答复一律不判结构缺陷：它不是待修复的答案。
+    """
+    if is_system_template(answer):
+        return ()
     cov = coverage if coverage is not None else question_coverage(frame, answer)
     out: list[str] = []
     decisive_missing = any(p.kind == "decisive" and not p.covered for p in cov.points)
-    if cov.status == STATUS_UNCOVERED or decisive_missing:
+    if decisive_missing:
         out.append(DEFECT_MISSING_POINTS)
     if conclusion_is_vague(answer, has_evidence):
         out.append(DEFECT_VAGUE_CONCLUSION)

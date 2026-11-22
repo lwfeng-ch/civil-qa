@@ -167,6 +167,12 @@ class Verifier:
             evidence_ids,
             number_anchor=self.cfg.number_anchor,
         )
+        # `refs:N` 是**信息项**，不是门控：N = len(report.checks)，即本轮抽到的全部
+        # RefCheck（`anchor.run_anchor` 对每条 Ref 都 append 一个，含悬空与编造）；
+        # 门控数的是 report.ok，二者不是同一个量。实测 eval-2688-transport 的 T85
+        # 出现 `refs:7` 且**无** `too_many_refs`（`dangling_stripped:1`、citations=4）；
+        # `tests/test_refs_semantics.py` 有合成断言「6 条 ok + 1 条悬空 → refs:7 且 pass」。
+        # 真正的超限打回写的是下方门控的 `too_many_refs:N`，两者不可混用。
         res.checks.append(f"refs:{len(report.checks)}")
 
         if report.blocking:
@@ -213,8 +219,39 @@ class Verifier:
         # 卡死的原因不是模型不肯删，而是旧反馈只说「请合并分点」——
         # 模型不知道该删哪一条。故反馈改为**给出确定性的删除目标**：
         # 明确要求「删到 N 条」，并把当前条号全列出来。
-        if self.cfg.max_refs and len(report.ok) > self.cfg.max_refs:
-            over = [c.ref.raw for c in report.ok]
+        #
+        # 2026-11-16 修（R-14，有轨迹证据）：门控必须按**不同法条条数**计数，
+        # 不能数「引用写法出现次数」。
+        #
+        # 取证（A9/A10 单题串行探针，v10 + 四开关 + JSON_MODE，prompt_fingerprint=8eae43e2）：
+        # A9 rerun2 两次 `refs:7 + too_many_refs:7`；A10 run3 出现 `refs:10 +
+        # too_many_refs:9`，此后**连续两轮稳定停在 9 条**，最终 answer_repeated。
+        # 关键：`CIVIL_QA_REF_BUDGET=1` 在这批探针里一直开着却仍超限 —— 因为
+        # `refbudget` 只删 `<ref id="…"/>` 标签，管不到正文写法「《民法典》第577条」。
+        #
+        # 根因：`anchor.run_anchor()` 对 `extract_refs()` 抽到的每一条写法逐条 append
+        # 进 `report.ok`，**不去重**；`extract_refs()` 同时识别严格式与标签式，于是同一条
+        # 法条「正文写一次 + 标签打一次」计 2 条。提示词写的是「一条答案最多引 6 条」
+        # （6 条**不同法条**），门控数的却是写法出现次数 —— 两个量不同源，模型无论怎么删
+        # 标签都降不下来，形成「删→补→删」的原地打转。
+        #
+        # 修法：按 `ref.id`（法名+条号）保序去重后再比上限。`refs:N` 作为信息项保持原样
+        # （它记录全部写法，§3.4 已定案）；编造条号（blocking）与悬空（dangling）都在本段
+        # 之前分流，不受影响；同一法条被引多次本身也不该算「罗列式引用」。
+        if self.cfg.max_refs:
+            seen_ids: set[str] = set()
+            distinct = []
+            for chk in report.ok:
+                key = chk.ref.id or chk.ref.raw
+                if key in seen_ids:
+                    continue
+                seen_ids.add(key)
+                distinct.append(chk)
+        else:
+            distinct = list(report.ok)
+
+        if self.cfg.max_refs and len(distinct) > self.cfg.max_refs:
+            over = [c.ref.raw for c in distinct]
             excess = len(over) - self.cfg.max_refs
             res.step = "too_many_refs"
             res.checks.append(f"too_many_refs:{len(over)}")
@@ -292,6 +329,18 @@ class Verifier:
                 res.feedback = report.feedback
                 res.citations = citations
                 res.answer = (res.answer or answer).strip()
+                # 诊断必须同时登记进 checks，否则引擎会把这次打回看成「没有原因」。
+                #
+                # 实测取证（2026-11-16，T46 三次串行单题探针，v10 + 四开关 + JSON_MODE，
+                # prompt_fingerprint=8eae43e2 / 4179 字符）：两次 give_up 的 verify 序列都是
+                # attempt1/2/3 只写 refs:4 / refs:5，没有任何 chain:* —— 而链上明明算出了
+                # chain:repair 与定向反馈，只是写进了 res.chain。
+                # 引擎侧 engine.repeat_is_unrecoverable() 只读 verdict.checks：
+                # refs:N 是信息项被忽略 → 集合为空 → 判「已无任何可执行修复方向」→
+                # 走 repeated_answer 提前收口（113 字符模板），把定向反馈整段丢掉。
+                # 结论：这不是模型不会改口，是验收层打回时没登记原因（沉默打回）。
+                # 只登记 repair 一支：partial 走的是 pass 路径，登记会改动既有指标口径。
+                res.checks.extend(report.checks)
                 return res
             if report.verdict == "partial":
                 res.step = "chain_partial"

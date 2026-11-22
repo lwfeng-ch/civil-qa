@@ -93,6 +93,49 @@ def test_structure_defects():
     assert discipline.DEFECT_VAGUE_CONCLUSION not in quiet
 
 
+def test_structure_defects_ignore_system_templates():
+    """拒答/降级/范围守卫模板不是「待修复的答案」，不得产出结构缺陷。
+
+    钉住 A5 臂实测的退化形态：对降级文案判「缺要点」，随后补答指令让模型提交
+    逐字相同的答案，被 `repeated_answer` 收口（passed 11 -> 4）。
+    """
+    frame = discipline.decompose('商家说最终解释权归他们，这算不算格式条款？')
+    degraded = '抱歉，本次回答未能完成。系统在第 2 轮触发资源门控【protocol_failure】。'
+    assert discipline.is_system_template(degraded) is True
+    assert discipline.detect_structure_defects(frame, degraded, has_evidence=True) == ()
+    blocked = '本系统面向民事法律咨询，刑事案件不适合由本系统给出判断。'
+    assert discipline.detect_structure_defects(frame, blocked, has_evidence=False) == ()
+    # 空答案不归本函数管：verify 的 `empty_answer` check 已覆盖该形态，
+    # 这里不重复判定，避免出现第二套口径。
+    assert 'empty_answer' not in discipline.detect_structure_defects(
+        frame, '', has_evidence=True
+    )
+
+
+def test_long_clause_required_points_do_not_raise_blocking_defect():
+    """`required_points` 是整段子句，字面重合天然低，不得单独构成阻断缺陷。"""
+    q = '婚后一方擅自把共同房产抵押给银行，另一方主张抵押无效并要求分割财产，能否得到支持？'
+    frame = discipline.decompose(q)
+    assert frame.required_points, '本用例依赖 decompose 切出子句'
+    answer = '不能成立。依据《民法典》第1062条，婚后所得房产属于夫妻共同财产。'
+    cov = discipline.question_coverage(frame, answer)
+    # 覆盖报告本身仍如实反映「子句未覆盖」，只是不再据此触发修复
+    assert cov.status in {discipline.STATUS_UNCOVERED, discipline.STATUS_PARTIAL}
+    defects = discipline.detect_structure_defects(frame, answer, has_evidence=True, coverage=cov)
+    assert discipline.DEFECT_MISSING_POINTS not in defects
+
+
+def test_decisive_point_missing_still_blocks():
+    """收紧触发条件后，真正被问的定性对象缺失仍然必须报缺陷。"""
+    frame = discipline.decompose('商家说最终解释权归他们，这算不算格式条款？')
+    assert discipline.detect_structure_defects(
+        frame, '商家应当遵守诚实信用原则。', has_evidence=True
+    )
+    assert discipline.DEFECT_MISSING_POINTS in discipline.detect_structure_defects(
+        frame, '商家应当遵守诚实信用原则。', has_evidence=True
+    )
+
+
 def test_missing_sections_is_a_soft_signal():
     assert set(discipline.missing_sections('')) == {'legal_basis', 'exception', 'consequence'}
     assert discipline.missing_sections('依据《民法典》第577条，违约方应当承担赔偿责任，除非另有约定。') == ()

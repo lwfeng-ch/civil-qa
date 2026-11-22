@@ -178,7 +178,16 @@ def run_eval(
             status, answer, citations = "error", "", []
             rounds, tokens, elapsed, checks = 0, 0, 0.0, [f"runner_error: {type(e).__name__}"]
 
-        jr = judge(it, status=status, answer=answer, citations=citations, must_not_kind_override=kind)
+        # `checks` 只用于派生 `failure_types`（执行失败 vs 法律答案错误的分离依据），
+        # 不参与任何既有判据；旧调用方不传该参数时派生为空列表。
+        jr = judge(
+            it,
+            status=status,
+            answer=answer,
+            citations=citations,
+            must_not_kind_override=kind,
+            checks=checks,
+        )
         results.append(jr)
 
         row = {
@@ -200,6 +209,19 @@ def run_eval(
             "key_points_missing": jr.key_points_missing,
             "meta_speech": jr.meta_speech,
             "ok": jr.ok,
+            # ---- P0-1 派生字段（增量透传，旧键一个不改）----
+            "execution_status": jr.execution_status,
+            "answer_status": jr.answer_status,
+            "correctness": jr.correctness,
+            "refusal_correctness": jr.refusal_correctness,
+            "citation_correctness": jr.citation_correctness,
+            "applicability_correctness": jr.applicability_correctness,
+            "question_coverage": jr.question_coverage,
+            "failure_types": jr.failure_types,
+            "review_required": jr.review_required,
+            "partial_answer": jr.partial_answer,
+            "substantive_answer": jr.substantive_answer,
+            "execution_failure": jr.execution_failure,
             "blocked": any(c.startswith("anchor_blocking") or c == "number_anchor_failed" for c in checks),
             "checks": list(checks),
             "answer": answer,

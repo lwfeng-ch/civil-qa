@@ -232,3 +232,23 @@ def test_new_query_is_not_rejected_after_zero_round(cfg, retriever, tmp_path):
     # 关键断言：不能栽在「拒绝等价查询」这道门上
     assert res.gate != "stuck_on_search", f"全新查询被误拒，gate={res.gate}"
     assert res.rounds >= 3, f"循环过早结束，rounds={res.rounds}"
+
+
+def test_zero_citation_repeat_is_rescued_before_give_up(cfg, retriever):
+    """R-11：零引用答案被逐字重交时，必须先走 `no_citation_rescue`，不得提前判死。
+
+    回归背景（2026-11-15 A7 臂实测）：T04/T06/T08/T49/T64 五题全部 give_up 于
+    `repeated_answer`，答案被覆盖成 113 字符的引擎模板。根因是 `no_citation` 被当成
+    「泛化原因」，提前收口在 `no_citation_rescue` 之前 return，补救提示永远发不出去。
+
+    断言方式：`review_reject` 剧本逐轮交**同一个零引用答案**（正是 A7 那五题的机器复现）。
+    修复后必须出现 `no_citation_rescue` 事件；收口只能是重试耗尽（`retry_exhausted`）
+    或正常通过，不能是 `repeated_answer`。
+    """
+    from pathlib import Path
+
+    res = run(cfg, retriever, "review_reject", "定金和订金有什么区别？")
+    text = Path(res.trace_path).read_text(encoding="utf-8")
+    assert '"event": "no_citation_rescue"' in text, "补救提示没发出去，提前收口又抢跑了"
+    assert "repeated_answer" not in res.checks, f"可修缺陷被提前判死，checks={res.checks}"
+    assert res.status == "passed" or "retry_exhausted" in res.checks, res.status
