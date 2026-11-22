@@ -16,7 +16,7 @@ from pathlib import Path
 from ..config import Config
 from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever
-from ..retrieval.understanding import analyze
+from ..retrieval.understanding import analyze_with_history
 from ..verify.verdict import DISCLAIMER, Citation, Verifier, VerdictResult, is_smalltalk, out_of_scope
 from . import collapse_rescue, discipline, refbudget, refusal, repair
 from .driver import Driver, Runtime, build_driver, estimate_tokens
@@ -382,7 +382,10 @@ class Engine:
             )
 
         smalltalk = is_smalltalk(question)
-        intent = analyze(question)
+        # 指代消解接线（P1-6，Task 6.1）：多轮追问里的「那/它/上面说的」需要
+        # 把上轮先验并入本轮再检索。单轮（history 为空）与无指代词时，
+        # analyze_with_history 原样返回 analyze(question) 的结果，行为逐位不变。
+        intent = analyze_with_history(question, history)
         tracer.event("intent", **intent.to_dict())
         state = LoopState(start_ts=time.time())
         pool = EvidencePool()

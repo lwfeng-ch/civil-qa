@@ -15,7 +15,7 @@
 | 1 | app/config.py:181 / config.yaml:83 | 定义处（两处一致，实测均为 6） |
 | 2 | app/verify/verdict.py:222 | 引用门控：`len(report.ok) > max_refs` → 打回 `too_many_refs:N` |
 | 3 | app/verify/verdict.py:176 | 信息项 `refs:N` = `len(report.checks)`，**不是**门控量 |
-| 4 | app/verify/verdict.py:260 | `max_citations=8` 截断最终 citations（另一条上限） |
+| 4 | app/verify/verdict.py:260 | `max_citations=6` 截断最终 citations（另一条上限；2026-11-22 由 8 对齐为 6） |
 | 5 | app/loop/citation.py:329 / :354 | 默认 `DEFAULT_MAX_REFS=6`；补引余量 `room = max_refs - 已引` |
 | 6 | app/loop/pipeline.py:276 | 降级出口把引用上限当**展示条数**复用 |
 | 7 | app/loop/protocol.py:207 | 提示词硬编码「最多引 6 条」（与配置不同源） |
