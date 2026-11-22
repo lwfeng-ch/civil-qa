@@ -18,7 +18,7 @@ from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever
 from ..retrieval.understanding import analyze
 from ..verify.verdict import DISCLAIMER, Citation, Verifier, VerdictResult, is_smalltalk, out_of_scope
-from . import discipline, refbudget, refusal, repair
+from . import collapse_rescue, discipline, refbudget, refusal, repair
 from .driver import Driver, Runtime, build_driver, estimate_tokens
 from .evidence import Evidence, EvidencePool
 from .gates import GateEvaluator, LoopState
@@ -903,6 +903,42 @@ class Engine:
             # 平均 2.1–2.5 万 token，最终 0 引用 0 产出。
             # 正确做法是明确允许它**重新检索一次**来拿到可引用的条文。
             if "no_citation" in (verdict.checks or []):
+                # 塌缩程序化兜底（P1-1，`CIVIL_QA_COLLAPSE_RESCUE` 默认关）：
+                # 取证（P1 交付总结 §五）：`no_citation` 打回后模型连续提交
+                # byte-identical 长答案（T09 226-315 字），rescue 消息对这类失败无效。
+                # 触发三条件：开关开 + 答案 ≥ MIN_ANSWER_CHARS（长塌缩）+
+                # 本次与上次逐字相同（复用上方 `state.repeated_answers` 指纹机制，
+                # 证明模型对反馈零响应，继续打回只烧 token）。
+                # 程序在句末插入证据池高置信条文引用后重走完整验收；插不上就保持
+                # 原路径（宁可少引，不程序性编造）。关闭时本分支零执行。
+                if (
+                    collapse_rescue.switch_on()
+                    and len(decision.answer or "") >= collapse_rescue.MIN_ANSWER_CHARS
+                    and state.repeated_answers >= 1
+                ):
+                    ev_items = [
+                        (e.id, e.text)
+                        for e in sorted(pool.items.values(), key=lambda x: x.article_no)
+                    ]
+                    rescued, inserted_ids = collapse_rescue.insert_refs(
+                        decision.answer, ev_items
+                    )
+                    if inserted_ids:
+                        tracer.event(
+                            "collapse_rescue",
+                            inserted=inserted_ids,
+                            prev_chars=len(decision.answer),
+                        )
+                        re_verdict = self.verifier.verify(
+                            rescued,
+                            evidence_ids=pool.ids,
+                            ever_searched=ever_searched,
+                            question=question,
+                        )
+                        if re_verdict.passed:
+                            return self._finish(
+                                re_verdict, state, tracer, t0, pool, attempts
+                            )
                 _progressed()  # 打回本身不是空转，是系统主动要求补证
                 # 并列给出可引条文 id（取证与理由见 `no_citation_rescue_message`）。
                 # 按 `article_no` 排序而非 `pool.ids`：后者是 set，顺序不稳定，
