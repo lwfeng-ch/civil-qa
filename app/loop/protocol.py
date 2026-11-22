@@ -755,23 +755,49 @@ def _scan_depth(s: str, start: int = 0) -> tuple[int, int]:
 
 
 def _insert_missing_commas(s: str) -> str:
-    """在「结构层面缺逗号」的位置补上逗号。
+    """在「结构层缺逗号」的位置补上逗号。
 
-    ⚠ 当前为**未启用**的实验性实现，不在解码链中（见 `parse_decision` 的说明）。
+    取证（reports/eval-2688全量基线-2026-11-15.md §4.2 + FC归因-2026-11-15.md §3）：
+    41/269 次非法决策全部是 `Expecting ',' delimiter`——模型在两个 JSON 成员之间
+    只写了换行，漏了逗号（复现形态 `{"tool": "submit_answer"\\n"args": {...}}`）。
+    该形态已用离线构造跑真实 parse_decision 定死，并排除了截断/多写闭合符/缺尾括号。
 
-    实测形态（2026-11-07，T15/T64）：`Expecting ',' delimiter: line 2 column 1`，
-    即换行后直接跟下一个成员/元素，中间少了逗号。模型写多行 JSON 时常见。
-    该形态已被复现（`'{"tool": "submit_answer"\\n"args": {}}'`）。
-
-    为什么暂不启用：本语料的答案正文里大量出现真实换行，仅靠正则无法可靠区分
-    「结构文本中的换行」与「字符串内容中的换行」，误补逗号会把正常答案改坏。
-    正确做法是基于「字符串边界扫描」重建结构，再在结构层补分隔符；这超出
-    「低风险修复」范围，需专门设计与测试，故留待下一轮。此处的存在是为了
-    记录形态与复现方式，避免后人重新摸索。
-
-    只插入逗号，不删除、不改写任何字符。
+    只在结构层补（字符串字面量内部不动）：
+      - 闭引号 / `}` / `]` 之后（跳过空白）紧跟 `"` / `{` / `[` → 补 `,`
+      - `}` / `]` 之后紧跟 `}` / `]` 是合法闭合序列，不补
+    数值后缺逗号（`"a": 1 "b": 2`）不覆盖：数值没有可靠的结束锚点，
+    误补风险高于收益；若实测出现该形态再扩展（先取证，后修法）。
     """
-    return s
+    out: list[str] = []
+    in_str = False
+    esc = False
+    n = len(s)
+    for i, ch in enumerate(s):
+        out.append(ch)
+        if in_str:
+            if esc:
+                esc = False
+                continue
+            if ch == "\\":
+                esc = True
+                continue
+            if ch == '"':
+                in_str = False
+                j = i + 1
+                while j < n and s[j] in " \t\r\n":
+                    j += 1
+                if j < n and s[j] in ('"', '{', '['):
+                    out.append(",")
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in ('}', ']'):
+            j = i + 1
+            while j < n and s[j] in " \t\r\n":
+                j += 1
+            if j < n and s[j] in ('"', '{', '['):
+                out.append(",")
+    return "".join(out)
 
 
 def _close_unbalanced_braces(s: str) -> str:
@@ -882,6 +908,15 @@ def parse_decision(text: str) -> Decision:
                 closed = _close_unbalanced_braces(step2)
                 if closed and closed not in cands:
                     cands.append(closed)
+                # 结构层缺逗号补救（P0-1）：`Expecting ',' delimiter` 的实测主形态。
+                # 对转义后与补括号后的变体都尝试补逗号，复合畸形不漏。
+                for step3 in (step2, closed):
+                    commaed = _insert_missing_commas(step3)
+                    if commaed and commaed not in cands:
+                        cands.append(commaed)
+                        closed2 = _close_unbalanced_braces(commaed)
+                        if closed2 and closed2 not in cands:
+                            cands.append(closed2)
 
     obj = None
     for c in cands:

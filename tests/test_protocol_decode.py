@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.loop.protocol import parse_decision
+from app.loop.protocol import parse_decision, _insert_missing_commas
 
 
 def test_extra_data_with_trailing_prose():
@@ -188,3 +188,55 @@ def test_long_invalid_output_keeps_full_raw_for_engine_truncation():
     assert d.valid is False
     assert d.raw == text
     assert len(d.raw) > 300
+
+
+# ---------------- 结构层缺逗号补救（P0-1，2026-11-22 启用） ----------------
+
+
+class TestInsertMissingCommas:
+    """结构层缺逗号补救（P0-1）。
+
+    取证：2688 全量基线 41/269 次非法全部是 `Expecting ',' delimiter`
+    （reports/eval-2688全量基线-2026-11-15.md §4.2）；
+    FC归因 §3 已用离线构造排除截断/多闭合/缺尾括号。
+    """
+
+    def test_member_after_string_value(self):
+        # 复现形态：字符串值结束后换行直接跟下一成员，缺逗号
+        raw = '{"tool": "submit_answer"\n"args": {"answer": "结论。"}}'
+        d = parse_decision(raw)
+        assert d.valid is True
+        assert d.tool == "submit_answer"
+        assert d.answer == "结论。"
+
+    def test_member_after_brace(self):
+        raw = '{"tool": "submit_plan", "args": {"queries": ["一"]}\n"note": "x"}'
+        d = parse_decision(raw)
+        assert d.valid is True
+        assert d.queries == ["一"]
+
+    def test_element_after_string_in_array(self):
+        raw = '{"tool": "submit_plan", "args": {"queries": ["一" "二"]}}'
+        d = parse_decision(raw)
+        assert d.valid is True
+        assert d.queries == ["一", "二"]
+
+    def test_string_internal_not_touched(self):
+        # 字符串内部的裸换行由转义层负责，补逗号层不得在字符串内部插字符
+        raw = '{"tool": "submit_answer", "args": {"answer": "第一行 第二行 合同有效成立"}}'
+        d = parse_decision(raw)
+        assert d.valid is True
+        assert d.answer == "第一行 第二行 合同有效成立"
+        assert "," not in d.answer
+
+    def test_legal_json_bitwise_unchanged(self):
+        raw = '{"tool": "submit_plan", "args": {"queries": ["一", "二"]}}'
+        assert _insert_missing_commas(raw) == raw
+
+    def test_closing_sequence_no_comma(self):
+        raw = '{"tool": "submit_plan", "args": {"queries": ["一"]}}'
+        assert _insert_missing_commas(raw) == raw
+
+    def test_nested_legal_unchanged(self):
+        raw = '{"a": {"b": [1, 2]}, "c": "d"}'
+        assert _insert_missing_commas(raw) == raw
