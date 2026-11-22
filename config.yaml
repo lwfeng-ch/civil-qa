@@ -79,7 +79,7 @@ nvidia:
   max_retries: 3
   max_tokens: 1600
 verify:
-  max_citations: 8
+  max_citations: 6   # 与 max_refs 同源：展示上限=验收上限，消除 8/6 不同源（P0-3）
   max_refs: 6
   number_anchor: true
   article_anchor: true

@@ -170,7 +170,9 @@ class NvidiaConfig:
 
 @dataclass
 class VerifyConfig:
-    max_citations: int = 8
+    # 最终展示条数上限（verdict.py 截断 citations 列表用）。必须与 max_refs 同值：
+    # 8/6 不同源时第 7 条引用能过验收却在展示层被静默丢弃（P0-3，2026-11-22 对齐）。
+    max_citations: int = 6
     # 引用数量门控：罗列整章条文不是论证。0 = 不限。
     #
     # **默认值必须与 config.yaml 一致**（那里是 6）。阈值取 6 而非 5 有实测依据：

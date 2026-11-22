@@ -201,3 +201,23 @@ def test_text_form_refs_are_outside_the_trimmer_and_that_gap_is_real():
     res = v.verify(prose, evidence_ids={_eid(n) for n in NOS}, ever_searched=True)
     assert "refs:7" in res.checks
     assert res.step == "too_many_refs"
+
+
+# ---------------- F. 展示上限 = 验收上限（P0-3） ----------------
+
+
+def test_max_citations_aligned_with_max_refs():
+    """max_citations 与 max_refs 同值：最终展示条数上限 = 验收打回上限（P0-3）。
+
+    取证：verdict.py:291 用 `max_citations` 截断最终 citations 列表（前端展示的
+    引用条数），而 `max_refs` 门控的是打回上限（数 report.ok）。8/6 不同源时，
+    第 7 条引用能通过验收、却在展示层被静默丢弃——「过了验收却不给展示」。
+    对齐为 6 后两处同源；config.yaml 与 app/config.py 默认值须同步改。
+
+    注：refbudget 正文写法裁剪（E②）降级为 E4 观察项——其收益取证取自
+    R-14 之前，R-14 后 too_many_refs 是否仍打转未复测（计划 Task 5 范围收缩说明）。
+    """
+    from app.config import load_config
+
+    cfg = load_config()
+    assert cfg.verify.max_citations == cfg.verify.max_refs
