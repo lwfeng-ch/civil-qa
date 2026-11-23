@@ -82,6 +82,7 @@ def stratify_indices(
     n: int,
     seed: int = _DEFAULT_SEED,
     min_per_category: int = _MIN_PER_CATEGORY,
+    dims: tuple[str, ...] = ("category",),
 ) -> list[int]:
     """按 category 分层抽取 n 题的下标（返回原顺序，可直接 items[idx] 取题）。
 
@@ -105,7 +106,7 @@ def stratify_indices(
     # （改 `min_each=1` + `progressed` 兜底）。此前的兜底反而制造了第二套口径：
     # n=3/5/7/9 时 eval 与 bench 抽到的题不同，正是「两套实现漂移」这个历史坑。
     # 现在唯一实现就是 bench，本函数只做「对象→下标」的翻译，全档逐题一致。
-    picked = stratified_sample(items, n, seed)
+    picked = stratified_sample(items, n, seed, dims=dims)
 
     # 用对象身份映射回下标：stratified_sample 返回的是原列表里的同一批对象
     order = {id(it): i for i, it in enumerate(items)}
@@ -1126,6 +1127,12 @@ def main(argv: list[str] | None = None) -> int:
         default=0,
         help="分层抽样 N 题（每个 category 按比例配额、每类至少 2 题，配合 --seed 可复现）",
     )
+    ap.add_argument(
+        "--stratify-dims",
+        default="category",
+        dest="stratify_dims",
+        help="分层维度，逗号分隔：category（默认）或 category,level（类内再按难度分层）",
+    )
     ap.add_argument("--seed", type=int, default=_DEFAULT_SEED, help="分层抽样随机种子")
     ap.add_argument(
         "--min-per-category",
@@ -1172,7 +1179,8 @@ def main(argv: list[str] | None = None) -> int:
         items = items[: args.limit]
     elif args.stratified:
         picked = stratify_indices(
-            items, args.stratified, seed=args.seed, min_per_category=args.min_per_category
+            items, args.stratified, seed=args.seed, min_per_category=args.min_per_category,
+            dims=tuple(d.strip() for d in args.stratify_dims.split(",") if d.strip()) or ("category",),
         )
         sampling = {
             "how": "stratified",

@@ -57,7 +57,12 @@ def load_items(path: str, limit: int = 0, stratified: bool = False, seed: int = 
     return rows
 
 
-def stratified_sample(rows: list[dict], n: int, seed: int = 42) -> list[dict]:
+def stratified_sample(
+    rows: list[dict],
+    n: int,
+    seed: int = 42,
+    dims: tuple[str, ...] = ("category",),
+) -> list[dict]:
     """按 category 分层抽样：每类至少 2 题，余量按该类占比分配。
 
     直接 items[:n] 是错的——测试集按 category 顺序排列，
@@ -105,9 +110,50 @@ def stratified_sample(rows: list[dict], n: int, seed: int = 42) -> list[dict]:
             break
 
     picked: list[dict] = []
+    inner_key = dims[1] if len(dims) > 1 else ""
     for cat, items in by_cat.items():
         k = min(quota.get(cat, 0), len(items))
-        picked.extend(rng.sample(items, k) if k < len(items) else items)
+        if k >= len(items):
+            picked.extend(items)
+            continue
+        if not inner_key:
+            picked.extend(rng.sample(items, k))
+            continue
+        # 二维分层（2026-11-23 新增）：类内再按 dims[1]（通常 level）分配配额，
+        # 每层至少 1 题，余量按占比。默认 dims 只有 category 时不走这里，
+        # rng 调用序列与历史版本逐位一致（可复现性守卫）。
+        groups: dict[str, list[dict]] = defaultdict(list)
+        for r in items:
+            groups[str(r.get(inner_key, "unknown"))].append(r)
+        inner_total = len(items)
+        if len(groups) > k:
+            # 层数超过配额时不能「每层保底 1」——那样总数会超过 n
+            # （实测 n=10/12 时返回 14 题）。按层大小降序取前 k 层，各 1 题，
+            # 保证 sum == k；被略过的层是样本量最小的层，代表性损失最小。
+            order = sorted(groups, key=lambda x: -len(groups[x]))
+            inner_q: dict[str, int] = {lv: 1 for lv in order[:k]}
+        else:
+            inner_q = {
+                lv: min(len(g), max(1, round(k * len(g) / inner_total)))
+                for lv, g in groups.items()
+            }
+            while sum(inner_q.values()) > k:
+                cand = [lv for lv in sorted(inner_q, key=lambda x: -inner_q[x]) if inner_q[lv] > 1]
+                if not cand:
+                    break
+                inner_q[cand[0]] -= 1
+            while sum(inner_q.values()) < k:
+                cand = [
+                    lv
+                    for lv in sorted(groups, key=lambda x: -(len(groups[x]) - inner_q.get(x, 0)))
+                    if inner_q.get(lv, 0) < len(groups[lv])
+                ]
+                if not cand:
+                    break
+                inner_q[cand[0]] = inner_q.get(cand[0], 0) + 1
+        for lv, lq in inner_q.items():
+            pool = groups[lv]
+            picked.extend(rng.sample(pool, min(lq, len(pool))))
 
     # 按原顺序返回，便于 diff 与复现
     order = {id(r): i for i, r in enumerate(rows)}

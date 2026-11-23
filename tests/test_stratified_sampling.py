@@ -413,3 +413,67 @@ def test_overall_ok_ex_review_reports_both_scopes():
     _add_overall_ok_ex_review(all_review, [{"id": f"R{i}", "answerable": False, "ok": False,
                                            "refusal_ok": None} for i in range(3)])
     assert (all_review["overall_ok_rate_ex_review"], all_review["n_refusal_needs_review"]) == (None, 3)
+
+
+class TestTwoDimensionalStratification:
+    """二维分层（category × level）· 2026-11-23 新增。
+
+    为什么需要：只按题型分层时，类内难度分布可能偏离全集（例如 30 题里 L3 占 53%、
+    L1 只有 1 题），而难度是「答案完整度」最直接的解释变量。二维分层在类内再按
+    level 配额，保证难度覆盖；默认 dims=("category",) 时行为与历史逐位一致。
+    """
+
+    def _rows(self):
+        import json
+        from pathlib import Path
+
+        p = Path(__file__).resolve().parent.parent / "data/eval/case_testset_v1.jsonl"
+        return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+    def test_two_dim_covers_all_levels(self):
+        from scripts.retrieval_bench import stratified_sample
+        from collections import Counter
+
+        rows = self._rows()
+        picked = stratified_sample(rows, 30, seed=20261123, dims=("category", "level"))
+        assert len(picked) == 30
+        lv = Counter(r["level"] for r in picked)
+        assert set(lv) == {"L1", "L2", "L3", "L4"}, f"难度层缺失: {lv}"
+        # 每个难度层的占比与全集的偏差不超过 10 个百分点
+        total = Counter(r["level"] for r in rows)
+        for k, v in total.items():
+            full_share = v / len(rows)
+            sample_share = lv.get(k, 0) / len(picked)
+            assert abs(sample_share - full_share) <= 0.10, f"{k} 偏差过大: {sample_share:.2f} vs {full_share:.2f}"
+
+    def test_two_dim_reproducible(self):
+        from scripts.retrieval_bench import stratified_sample
+
+        rows = self._rows()
+        a = [r["id"] for r in stratified_sample(rows, 30, seed=7, dims=("category", "level"))]
+        b = [r["id"] for r in stratified_sample(rows, 30, seed=7, dims=("category", "level"))]
+        c = [r["id"] for r in stratified_sample(rows, 30, seed=8, dims=("category", "level"))]
+        assert a == b, "同 seed 必须逐题一致（可复现）"
+        assert a != c, "不同 seed 应给出不同样本"
+
+    def test_default_dims_unchanged(self):
+        """dims 缺省与显式 category 必须逐题一致——历史跑批可复现的前提。"""
+        from scripts.retrieval_bench import stratified_sample
+
+        rows = self._rows()
+        default = [r["id"] for r in stratified_sample(rows, 24, seed=42)]
+        explicit = [r["id"] for r in stratified_sample(rows, 24, seed=42, dims=("category",))]
+        assert default == explicit
+
+    def test_two_dim_exact_n_all_tiers(self):
+        """二维分层在任意 n 下必须返回恰好 n 题（回归守卫）。
+
+        实测缺陷（2026-11-23）：类内「每层保底 1」在层数 > 类配额时会超量——
+        n=10/12 时返回 14 题。修法：层数超过配额时按层大小降序取前 k 层各 1 题。
+        """
+        from scripts.retrieval_bench import stratified_sample
+
+        rows = self._rows()
+        for n in (8, 10, 12, 20, 24, 30, 48, 60):
+            picked = stratified_sample(rows, n, seed=20261123, dims=("category", "level"))
+            assert len(picked) == n, f"n={n} 返回了 {len(picked)} 题"
