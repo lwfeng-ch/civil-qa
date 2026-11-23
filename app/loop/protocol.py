@@ -754,6 +754,64 @@ def _scan_depth(s: str, start: int = 0) -> tuple[int, int]:
     return depth, last
 
 
+def _balance_closers(s: str) -> str:
+    """按栈补齐结构层漏写的闭合符（`]` / `}`），字符串内部一字不动。
+
+    取证（2026-11-23 E0 跑批逐条复盘，29/262 次非法决策的**全部**形态）：
+    真实失败形态是 **漏写数组的 `]`** ——
+        `{"tool": "submit_plan", "args": {"queries": ["a", "b", "c", "d"}}`
+    括号计数 `[` 1 个、`]` 0 个；`json.loads` 在数组上下文里期望「`,` 或 `]`」，
+    遇到 `}` 时报 `Expecting ',' delimiter` —— **报错文案只提逗号，不提 `]`**，
+    11-15 的归因因此被误导（当时"排除"了闭合符方向）。`_close_unbalanced_braces`
+    只补 `}`、`_insert_missing_commas` 只补 `,`，两者都救不到这个形态。
+
+    算法：维护开括号栈；遇到闭括号时，若与栈顶期望的闭括号不符，先补栈顶的期望
+    闭括号（说明模型漏写）再继续；栈空时遇到的闭括号视为多余、丢弃（合法 JSON
+    不会出现，丢弃可救回"正确闭合后又多写 `]`"的形态）。扫描结束后补齐剩余栈。
+    合法 JSON 是恒等映射（栈永远匹配），因此该变体对正常输出零影响。
+    """
+    out: list[str] = []
+    stack: list[str] = []
+    in_str = False
+    esc = False
+    for ch in s:
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            continue
+        if ch in "{[":
+            stack.append(ch)
+            out.append(ch)
+            continue
+        if ch in "}]":
+            while stack:
+                expected = "}" if stack[-1] == "{" else "]"
+                if expected == ch:
+                    break
+                out.append(expected)
+                stack.pop()
+            if stack:
+                stack.pop()
+                out.append(ch)
+            continue
+        out.append(ch)
+    # 刻意**不**在收尾补齐剩余的悬空开括号：`{"x": {"y": {` 这类空缺 >2 的形态
+    # 补全等于凭空构造空对象，属「真畸形」，必须保持 invalid（既有守卫
+    # `test_too_many_missing_braces_still_invalid` 锁定）。尾部缺 1-2 个 `}`
+    # 由 `_close_unbalanced_braces` 负责，本函数只处理「闭合符与栈顶不匹配」
+    # 这一实测形态（漏写 `]` 后直接写 `}}`）。
+    return "".join(out)
+
+
 def _insert_missing_commas(s: str) -> str:
     """在「结构层缺逗号」的位置补上逗号。
 
@@ -917,6 +975,13 @@ def parse_decision(text: str) -> Decision:
                         closed2 = _close_unbalanced_braces(commaed)
                         if closed2 and closed2 not in cands:
                             cands.append(closed2)
+                # 栈式闭合符补齐（2026-11-23 取证：29/262 次非法的真实形态是
+                # **漏写数组 `]`**，`Expecting ',' delimiter` 是解析器的固定报错文案）。
+                # 对 step2 及其转义/补逗号变体各生成补齐变体，复合畸形不漏。
+                for step3 in (step2, closed, _insert_missing_commas(step2)):
+                    balanced = _balance_closers(step3)
+                    if balanced and balanced not in cands:
+                        cands.append(balanced)
 
     obj = None
     for c in cands:

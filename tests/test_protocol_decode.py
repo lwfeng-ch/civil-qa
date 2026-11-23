@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.loop.protocol import parse_decision, _insert_missing_commas
+from app.loop.protocol import parse_decision, _insert_missing_commas, _balance_closers
 
 
 def test_extra_data_with_trailing_prose():
@@ -240,3 +240,56 @@ class TestInsertMissingCommas:
     def test_nested_legal_unchanged(self):
         raw = '{"a": {"b": [1, 2]}, "c": "d"}'
         assert _insert_missing_commas(raw) == raw
+
+
+class TestBalanceClosers:
+    """栈式闭合符补齐（2026-11-23 取证：`Expecting ',' delimiter` 的真实形态）。
+
+    取证：E0 跑批 29/262 次非法决策全部是「漏写数组 `]`」——
+    `{"tool": "submit_plan", "args": {"queries": ["a", "b", "c", "d"}}`
+    （`[` 1 个、`]` 0 个）。解析器在数组上下文期望「`,` 或 `]`」，
+    遇到 `}` 报 `Expecting ',' delimiter`——报错文案只提逗号，导致 11-15 归因被误导。
+    """
+
+    REAL_FAILED = (
+        '{"tool": "submit_plan", "args": {"queries": ['
+        '"羽毛球杀球致人视力受损的民事责任基础", '
+        '"侵权责任构成要件中过错的认定标准", '
+        '"体育活动中意外伤害的免责事由与例外情形", '
+        '"人身损害赔偿的范围与计算依据"}}'
+    )
+
+    def test_real_failed_sample_parses(self):
+        # 真实失败样本：漏 `]`，必须救回且四条查询完整
+        d = parse_decision(self.REAL_FAILED)
+        assert d.valid is True
+        assert d.tool == "submit_plan"
+        assert len(d.queries) == 4
+        assert d.queries[0].startswith("羽毛球杀球")
+
+    def test_balance_adds_missing_bracket(self):
+        fixed = _balance_closers(self.REAL_FAILED)
+        assert fixed.count("[") == fixed.count("]") == 1
+        assert fixed.endswith('"]}}')
+
+    def test_legal_json_identity(self):
+        raw = '{"a": {"b": [1, 2]}, "c": "d"}'
+        assert _balance_closers(raw) == raw
+
+    def test_string_internal_brackets_untouched(self):
+        raw = '{"tool": "submit_answer", "args": {"answer": "[括号内] 不该动", "x": 1}}'
+        assert _balance_closers(raw) == raw
+
+    def test_trailing_extra_bracket_dropped(self):
+        raw = '{"tool": "submit_plan", "args": {"queries": ["一"]}}\n]'
+        d = parse_decision(raw)
+        assert d.valid is True
+        assert d.queries == ["一"]
+
+    def test_missing_tail_brace_filled(self):
+        # 尾部缺 `}` 由 `_close_unbalanced_braces` 负责（净缺口 ≤2 可补），
+        # 本函数只处理「闭合符与栈顶不匹配」的漏 `]` 形态。
+        raw = '{"tool": "submit_plan", "args": {"queries": ["一"]}'
+        d = parse_decision(raw)
+        assert d.valid is True
+        assert d.queries == ["一"]
