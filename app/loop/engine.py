@@ -522,6 +522,10 @@ class Engine:
                 tool=decision.tool,
                 valid=decision.valid,
                 error=decision.error,
+                # FC 通道诊断（2026-11-24）：`native_call` 是「本轮决策来自原生
+                # tool_calls 而非 JSON 文本」的唯一字段。不落轨迹就无法事后判断
+                # fc_ok——E2 首跑只能靠耗时推断「FC 大量降级」，这是诊断缺口。
+                native_call=decision.native_call,
                 args={k: v for k, v in decision.args.items() if not k.startswith("_")},
                 # 非法决策必须留下**原始输出开头**：只记 error 时，
                 # 「连续 3 次报同一 column 值」这类确定性行为无法定位，只能猜。
