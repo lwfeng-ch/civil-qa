@@ -17,6 +17,7 @@ from ..config import Config
 from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever
 from ..retrieval.understanding import analyze_with_history
+from ..verify import subject as subject_check
 from ..verify.verdict import DISCLAIMER, Citation, Verifier, VerdictResult, is_smalltalk, out_of_scope
 from . import collapse_rescue, discipline, refbudget, refusal, repair
 from .driver import Driver, Runtime, build_driver, estimate_tokens
@@ -1012,6 +1013,22 @@ class Engine:
             res.answer_class = info.answer_class
             res.reason_code = info.reason_code
             logger.info("qa.answer_tier %s", info.log_line())
+        # 主体一致性软检查（原型，默认关）：2026-11-24 人工质检发现 T47 类缺陷
+        # （成年家长帮工受伤，答案却引用「无民事行为能力人在教育机构」的条文），
+        # 能通过全部机器验收。这里只**留痕**（追加 checks 诊断项），不改 status、
+        # 不改 answer——先统计误报率，再决定是否门控。开关关时逐位不变。
+        if subject_check.switch_on() and res.citations:
+            texts: dict[int, str] = {}
+            for c in res.citations:
+                try:
+                    art = self.retriever.get(c.article_id)
+                except Exception:  # noqa: BLE001 诊断不得让主链路崩掉
+                    art = None
+                if art is not None:
+                    texts[c.article_no] = art.text
+            diag = subject_check.check_subject(question, res.citations, texts)
+            if diag:
+                res.checks = list(res.checks) + diag
         return res
 
     def _force_answer(
