@@ -144,17 +144,22 @@ def test_unknown_version_falls_back_to_v4():
 # ------------------------------------------------------------ 默认值与优先级
 
 
-def test_default_version_is_v4(monkeypatch):
-    """不设任何环境变量时默认仍是 v4。
+def test_default_version_is_v5(monkeypatch):
+    """不设任何环境变量时默认为 v5（2026-11-24 经 E1 实验裁决）。
 
-    默认值悄悄改成 v5 会让所有历史跑批不可复现，也让「新版本是否有效」
-    失去对照组。三条断言分别钉运行时、常量与源码字面量。
+    变更依据：30 题二维分层同题配对，v5 相对 v4 的 gold_cover +0.133（+4 题、
+    丢失 0）、precision +0.055、recall +0.077、kp +0.040，代价 completion −1 题
+    （T61 引用超限）与 token +29%；见 `reports/eval-e1-2026-11-24.md`。
+
+    与原契约的关系：原测试锁「默认值不得悄悄改」，防的是无证据的顺手改动。
+    本次是**有实验证据的显式裁决**，且历史跑批的可复现性由显式
+    `CIVIL_QA_PROMPT=v4` 保证（最后一条断言仍然钉着源码字面量，防止改回）。
     """
     monkeypatch.delenv("CIVIL_QA_PROMPT", raising=False)
-    assert PROMPT_VERSION == "v4"
-    assert protocol.current_version() == "v4"
-    assert build_system_prompt() == build_system_prompt("v4")
-    assert 'os.getenv("CIVIL_QA_PROMPT", "v4")' in inspect.getsource(protocol)
+    assert PROMPT_VERSION == "v5"
+    assert protocol.current_version() == "v5"
+    assert build_system_prompt() == build_system_prompt("v5")
+    assert 'os.getenv("CIVIL_QA_PROMPT", "v5")' in inspect.getsource(protocol)
 
 
 def test_explicit_prompt_version_wins_over_fc(monkeypatch):
@@ -183,12 +188,12 @@ def test_fc_activation_makes_prompt_version_visible(monkeypatch):
 
 
 # ------------------------------------------------------ v1–v9 历史快照
-def test_fc_off_keeps_default_v4(monkeypatch):
-    """FC 关闭时不得改动默认版本——这条与上面的 FC 开用例互为反事实。"""
+def test_fc_off_keeps_default_v5(monkeypatch):
+    """FC 关闭时默认版本为 v5（2026-11-24 裁决），且不被 FC 激活逻辑改写。"""
     monkeypatch.delenv("CIVIL_QA_FC", raising=False)
     monkeypatch.delenv("CIVIL_QA_PROMPT", raising=False)
     assert fc_enabled() is False
-    assert protocol.current_version() == "v4"
+    assert protocol.current_version() == "v5"
 
 
 @pytest.mark.parametrize("version", LEGACY)

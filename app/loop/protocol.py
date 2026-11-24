@@ -246,8 +246,14 @@ PROMPT_V4 = """你是「民事法律智能问答系统」的检索规划与作�
 ## 输出格式
 {"tool": "工具名", "args": {...}}"""
 
-#: 默认 v4；实验时设 CIVIL_QA_PROMPT=v1|v2|v3|v5 可复现历史版本，不需要改代码。
-PROMPT_VERSION = os.getenv("CIVIL_QA_PROMPT", "v4").strip().lower()
+#: 默认版本（2026-11-24 由 v4 切 v5，有 E1 实验证据）：
+#: E1 提示词矩阵在 30 题二维分层同题配对下，v5 相对 v4 的 gold_cover +0.133（+4 题、丢失 0）、
+#: citation_precision +0.055、citation_recall +0.077、kp +0.040；代价 completion −1 题（T61
+#: 引用超限）、token +29%。见 `reports/eval-e1-2026-11-24.md`。
+#: **历史跑批可复现性**靠显式指定版本（`CIVIL_QA_PROMPT=v4` 逐位回到旧默认），
+#: 不靠「默认值永不变」——后者会让已验证的更优版本永远进不了默认路径。
+#: 回退方式：`CIVIL_QA_PROMPT=v4`；守卫见 `tests/test_prompt_contract.py::test_default_version_is_v5`。
+PROMPT_VERSION = os.getenv("CIVIL_QA_PROMPT", "v5").strip().lower()
 
 
 # ---------------- v5：在 v4 之上追加「要点覆盖纪律」 ----------------
@@ -353,7 +359,7 @@ PROMPT_V7 = PROMPT_V5.replace(
 #
 # 已知边界：若用户显式 CIVIL_QA_PROMPT=v8 但 CIVIL_QA_FC 未开，模型会按「优先工具调用」
 # 作答而实际仍走 JSON 解析 —— 故 v8 不允许作为 JSON 路径的默认版本，
-# 守卫见 tests/test_prompt_contract.py::test_default_version_is_v4。
+# 守卫见 tests/test_prompt_contract.py::test_default_version_is_v5。
 _FC_FIRST_CLAUSE = """1. 端点提供原生工具调用（function calling）时，**必须用工具调用提交决策**：一次只调用一个工具，参数按该工具的 JSON Schema 填写，不要用 JSON 文本代替工具调用。
 2. 端点不支持工具调用、调用被拒绝或返回无法解析时，系统会自动回退到 JSON 协议；此时按 {"tool": "工具名", "args": {...}} 输出单个 JSON 对象。
 3. 两条通道语义完全等价：无论走哪条通道，工具名与参数都必须来自「## 可用工具」那一节。"""
@@ -413,7 +419,7 @@ PROMPT_V9 = _drop_json_output_examples(PROMPT_V8)
 #   2. v10 由 **v4** 派生，不是由 v9 派生 —— v9 是为 FC 通道删掉示例的变体，
 #      两条改动线正交，叠在一起会让「v10 的效应」与「FC 通道的效应」无法归因；
 #   3. 只有显式 `CIVIL_QA_PROMPT=v10` 才生效（env 显式选择即「默认关」），
-#      守卫 `tests/test_prompt_contract.py::test_default_version_is_v4`。
+#      守卫 `tests/test_prompt_contract.py::test_default_version_is_v5`。
 #
 # 注意：本节不含任何 `{}` 形式的 JSON 示例，渲染仍只走 `{{TOOLS}}` 占位符，禁用 `str.format`。
 _V10_DISCIPLINE_CLAUSE = """
