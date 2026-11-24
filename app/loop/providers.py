@@ -76,8 +76,8 @@ PRESETS: tuple[ModelPreset, ...] = (
     ),
     ModelPreset(
         provider="nvidia",
-        model="nvidia/nemotron-3-embed-1b",
-        label="Nemotron 3 Embed（向量，勿与对话混用）",
+        model="nvidia/nemotron-3.5-embed-1b",
+        label="Nemotron 3.5 Embed（向量，勿与对话混用）",
         api_style="openai",
         base_url=NVIDIA_BASE,
         context_window_max=8_192,

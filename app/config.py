@@ -147,10 +147,10 @@ class NvidiaConfig:
     # 2026-10-23 实测（同账号、同端点、各 5 次）：
     #   nvidia/nemotron-3.5-embed-8b  query 0/5、passage 0/5  -> 恒返回 500 service inference failed
     #   nvidia/nemotron-3.5-embed-1b  query 1/5、passage 1/5  -> 间歇性 500
-    #   nvidia/nemotron-3-embed-1b    query 5/5、passage 5/5  -> 唯一稳定可用，2048 维
+    #   nvidia/nemotron-3.5-embed-1b  query/passage 均可用，2048 维（旧 3-embed-1b 已于 2026-11-23 下线）
     # 换模型必须重建向量索引（不同模型的向量空间不兼容），因此这里不做跨模型自动降级——
     # 混用两个模型的向量会得到「能算、但无意义」的相似度，比直接降级更危险。
-    embed_model: str = "nvidia/nemotron-3-embed-1b"
+    embed_model: str = "nvidia/nemotron-3.5-embed-1b"
     rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
     embed_batch: int = 32
     # 实测单批 32 条约 29 秒；1260 条串行需 20 分钟，故按批并发。
@@ -160,7 +160,7 @@ class NvidiaConfig:
     # 仅在输入里真的带图时才允许切换成 text_image。
     embed_modality: str = "text"
     embed_truncate: str = "END"
-    embed_dimensions: int = 0  # 0 = 用模型默认（nemotron-3-embed-1b 实测 2048 维）
+    embed_dimensions: int = 0  # 0 = 用模型默认（nemotron-3.5-embed-1b 实测 2048 维）
     input_type_doc: str = "passage"
     input_type_query: str = "query"
     timeout_s: float = 120.0

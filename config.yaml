@@ -27,7 +27,9 @@ retrieval:
   bm25_b: 0.75
   vector_enabled: true
   vector_backend: nvidia
-  vector_model: nvidia/nemotron-3-embed-1b
+  # 2026-11-24 迁移：旧模型 nvidia/nemotron-3-embed-1b 于 2026-11-23T09:00Z 下线（HTTP 410），
+  # 换同系列同维度继任者 nemotron-3.5-embed-1b（2048 维，接口兼容），索引已重建。
+  vector_model: nvidia/nemotron-3.5-embed-1b
   article_boost: 3
   domain_prior: true
   rerank_enabled: true
@@ -66,7 +68,7 @@ llm:
 nvidia:
   embed_base_url: https://integrate.api.nvidia.com/v1
   rerank_url: https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking
-  embed_model: nvidia/nemotron-3-embed-1b
+  embed_model: nvidia/nemotron-3.5-embed-1b
   rerank_model: nvidia/nemotron-3.5-rerank-8b
   embed_batch: 32
   embed_concurrency: 4

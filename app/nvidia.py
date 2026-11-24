@@ -11,7 +11,7 @@
 3. **rerank 返回 `{"rankings": [{"index", "logit"}]}`**，不是 OpenAI 的 `data[]` 结构，
    且分值是 logit（可负），需要单独解析。
 4. **`500 service inference failed` 是模型侧故障，不是请求体错误**。实测（2026-10-23）：
-   `nemotron-3.5-embed-8b` 恒失败、`nemotron-3.5-embed-1b` 间歇失败、`nemotron-3-embed-1b` 稳定可用。
+   `nemotron-3.5-embed-8b` 恒失败、`nemotron-3.5-embed-1b` 间歇失败、`nemotron-3.5-embed-1b` 为当前默认（旧 3-embed-1b 于 2026-11-23 下线）。
    判断依据很明确——请求体缺 `input_type` 会返回 `400` 并指明字段名，
    而 500 说明已经进到推理阶段。换模型必须重建索引：不同模型的向量空间不兼容，
    **绝不能**在查询失败时自动换成另一个模型，那会得到「能算但无意义」的相似度。
@@ -155,7 +155,7 @@ class NvidiaClient:
             return (
                 "\n  原因指向模型端不可用而非请求体：请求体缺字段会返回 400 并指明字段名，"
                 "500 说明请求已进到推理阶段。请确认 nvidia.embed_model 为当前可用模型"
-                "（实测 nvidia/nemotron-3-embed-1b 稳定），换模型后重新执行 python -m app.cli ingest。"
+                "（2026-11-24 起为 nvidia/nemotron-3.5-embed-1b），换模型后重新执行 python -m app.cli ingest。"
             )
         if "unexpected_eof_while_reading" in low or "str' object is not callable" in err:
             return (
@@ -233,7 +233,41 @@ class NvidiaClient:
 
         def _run(item: tuple[int, tuple[list[str], list[str] | None]]) -> tuple[int, list[list[float]]]:
             idx, (batch, img) = item
-            return idx, self._embed_batch(batch, input_type=input_type, mode=mode, images=img)
+            try:
+                return idx, self._embed_batch(batch, input_type=input_type, mode=mode, images=img)
+            except NvidiaError as exc:
+                # 2026-11-24：nemotron-3.5 系列带内容安全筛查，法律条文（性骚扰、虐待、
+                # 家庭暴力等条款）会被**整批**拒绝——HTTP 422 "input rejected by
+                # content safety screening"，一批 32 条全部失效，表现为「向量索引构建失败」。
+                # 处置：批大小 >1 时逐条重试，被拒条以零向量占位（检索永不命中，
+                # 该条只能靠 BM25 召回）；其余条正常入库。非内容筛查错误
+                # （429/5xx/超时）原样抛出，不得吞掉真实故障。
+                msg = str(exc)
+                if len(batch) <= 1 or ("content safety" not in msg and "HTTP 422" not in msg):
+                    raise
+                rows: list[list[float] | None] = []
+                dim = 0
+                rejected = 0
+                for i, text in enumerate(batch):
+                    sub_img = [img[i]] if img else None
+                    try:
+                        one = self._embed_batch(
+                            [text], input_type=input_type, mode=mode, images=sub_img
+                        )
+                        dim = len(one[0])
+                        rows.append(one[0])
+                    except NvidiaError:
+                        rows.append(None)
+                        rejected += 1
+                if not dim:
+                    # 整批都被拒：这不是「个别敏感条」，是模型/端点不可用，必须显式失败
+                    raise
+                print(
+                    f"[!] embed 内容安全筛查跳过 {rejected}/{len(batch)} 条（零向量占位，仅 BM25 可召回）",
+                    flush=True,
+                )
+                zero = [0.0] * dim
+                return idx, [r if r is not None else zero for r in rows]
 
         if workers == 1:
             results = [_run(x) for x in enumerate(batches)]

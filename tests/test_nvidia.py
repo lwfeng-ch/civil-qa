@@ -46,7 +46,8 @@ def test_embed_payload_uses_top_level_fields(monkeypatch):
     assert payload["input_type"] == "passage"
     assert payload["modality"] == ["text"]
     assert payload["truncate"] == "END"
-    assert payload["model"] == "nvidia/nemotron-3-embed-1b"
+    # 2026-11-24 迁移：旧 3-embed-1b 已下线（HTTP 410），默认换同维度继任者
+    assert payload["model"] == "nvidia/nemotron-3.5-embed-1b"
     assert seen[0]["url"].endswith("/embeddings")
 
 
@@ -184,5 +185,56 @@ def test_server_side_500_is_distinguished_from_bad_payload(monkeypatch):
 
     hint = NvidiaClient._hint("HTTP 500: service inference failed")
     assert "模型端不可用" in hint
-    assert "nemotron-3-embed-1b" in hint
+    assert "nemotron-3.5-embed-1b" in hint
     assert NvidiaClient._hint("HTTP 400: unknown field") == ""
+
+
+class TestContentSafetyFallback:
+    """内容安全筛查的批级降级（2026-11-24）。
+
+    背景：nemotron-3.5 系列带内容安全筛查，法律条文（性骚扰、虐待、家庭暴力等）
+    会让**整批** 32 条一起返回 HTTP 422 "input rejected by content safety screening"，
+    在 ingest 侧表现为「向量索引构建失败」。处置是批失败→逐条重试→被拒条零向量占位。
+    """
+
+    def test_batch_422_falls_back_to_per_item(self, monkeypatch, capsys):
+        client = _client()
+        client.cfg.embed_batch = 3  # 一批 3 条，中间一条被拒
+
+        def fake_post(url, payload, timeout=None):
+            texts = payload["input"]
+            if len(texts) > 1:
+                raise NvidiaError('HTTP 422: {"error": {"message": "input rejected by content safety screening"}}')
+            if "敏感条文" in texts[0]:
+                raise NvidiaError('HTTP 422: {"error": {"message": "input rejected by content safety screening"}}')
+            return {"data": [{"index": 0, "embedding": [1.0, 0.0]}]}
+
+        monkeypatch.setattr(client, "_post", fake_post)
+        arr = client.embed(["条文甲", "敏感条文", "条文丙"], input_type="passage")
+        assert arr.shape == (3, 2), "被拒条也要占一行，保持行序与输入一致"
+        assert np.allclose(arr[0], [1.0, 0.0])
+        assert np.allclose(arr[1], [0.0, 0.0]), "被拒条必须是零向量（检索不命中）"
+        assert np.allclose(arr[2], [1.0, 0.0])
+        assert "内容安全筛查跳过 1/3" in capsys.readouterr().out
+
+    def test_non_safety_error_propagates(self, monkeypatch):
+        """429/5xx 等真实故障不得被降级逻辑吞掉。"""
+        client = _client()
+
+        def fake_post(url, payload, timeout=None):
+            raise NvidiaError("HTTP 500: internal error")
+
+        monkeypatch.setattr(client, "_post", fake_post)
+        with pytest.raises(NvidiaError, match="HTTP 500"):
+            client.embed(["a", "b"], input_type="passage")
+
+    def test_all_rejected_raises(self, monkeypatch):
+        """整批全被拒 = 模型不可用，必须显式失败，不得产出全零索引。"""
+        client = _client()
+
+        def fake_post(url, payload, timeout=None):
+            raise NvidiaError('HTTP 422: content safety screening')
+
+        monkeypatch.setattr(client, "_post", fake_post)
+        with pytest.raises(NvidiaError):
+            client.embed(["a", "b"], input_type="passage")

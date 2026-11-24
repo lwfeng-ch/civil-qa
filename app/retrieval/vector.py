@@ -1,7 +1,7 @@
 """向量检索（可选组件）。
 
 两种后端，接口一致：
-  - `nvidia`：调用 NVIDIA NIM `nvidia/nemotron-3-embed-1b`（默认，2048 维），
+  - `nvidia`：调用 NVIDIA NIM `nvidia/nemotron-3.5-embed-1b`（默认，2048 维），
     文档入库用 `input_type=passage`，查询用 `input_type=query`；
   - `local`：sentence-transformers 本地模型，离线可用（原实现，保留不动）。
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:  # pragma: no cover
 class VectorIndex:
     def __init__(
         self,
-        model_name: str = "nvidia/nemotron-3-embed-1b",
+        model_name: str = "nvidia/nemotron-3.5-embed-1b",
         backend: str = "local",
         client: "NvidiaClient | None" = None,
     ) -> None:

@@ -111,9 +111,9 @@ def test_chat_presets_excludes_embedding() -> None:
     for p in P.chat_presets():
         assert "embedding" not in p.tags
     names = [p.model for p in P.chat_presets()]
-    assert "nvidia/nemotron-3-embed-1b" not in names
+    assert "nvidia/nemotron-3.5-embed-1b" not in names
     # 但它在完整 PRESETS 里（便于说明「不可直接切」）
-    assert any(p.model == "nvidia/nemotron-3-embed-1b" for p in P.PRESETS)
+    assert any(p.model == "nvidia/nemotron-3.5-embed-1b" for p in P.PRESETS)
 
 
 def test_default_production_model_is_first_chat_preset() -> None:
