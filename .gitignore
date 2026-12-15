@@ -27,6 +27,11 @@ data/cases/cases.db
 # 论文引用的定稿报告请放 docs/ 而不是这里
 reports/
 
+# 文档与规格：按用户要求「docs 非必要不上传」，整体移出版本控制。
+# 注意 docs/specs/ 含交接文档、优化方案、内部口径讨论，
+# 对公开仓库属非必要信息。本地文件保留不动，仅不再跟踪。
+docs/
+
 # schema 迁移前自动备份（含用户数据，绝不入库）
 data/backups/
 data/sessions.db
