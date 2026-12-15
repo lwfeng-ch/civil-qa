@@ -116,10 +116,13 @@ jobs:
             [ "$code" = "200" ] && { echo "HEALTH_OK after ${i}s"; break; }
             sleep 1
           done
+          echo "=== 容器状态（诊断用：健康检查失败时最需要的是它为什么没起来）==="
+          docker ps -a --format 'status={{.Status}} ports={{.Ports}}'
+          echo "=== 容器完整日志 ==="
+          docker logs smoke 2>&1 | tail -40 || true
           curl -s http://127.0.0.1:8000/api/health | head -c 300
           echo
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/ready)
           echo "ready=$code"
-          docker logs smoke 2>&1 | tail -15
           docker rm -f smoke
           [ "$code" = "200" ] || { echo "::error::/api/ready 未就绪"; exit 1; }
