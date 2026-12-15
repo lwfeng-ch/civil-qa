@@ -1,0 +1,97 @@
+name: Build & Push Image
+
+# 为什么需要这个工作流：
+#   本机 Docker Desktop 的守护进程需要管理员权限（sc start com.docker.service
+#   → Access denied），无法本地构建镜像校验 Dockerfile；而 Render 一侧的
+#   GitHub App 未授权访问本组织私有仓库，无法走「连接仓库」这条部署路径
+#   （2026-12-15 实测：公开仓库 POST /v1/services 返回 201，本仓库同一请求
+#   返回 400 "repository URL is invalid or unfetchable"）。
+#   故改为「GitHub Actions 构建镜像 → 推 GHCR → Render 拉取镜像部署」，
+#   一举解决「构建不可验证」与「仓库未授权」两个阻塞。
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "reports/**"
+      - "**.md"
+  workflow_dispatch:
+
+env:
+  IMAGE_NAME: civil-qa
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write        # 推送 GHCR 必需
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 构建前端产物
+        # 镜像里直接拷 web/dist，所以必须在 CI 里先构建，不能依赖仓库里的旧产物。
+        # 用官方 node 镜像自带的 npm ci，避开 scripts/build_web.py 的 Windows
+        # 中文路径 workaround（那个 workaround 只为本地 Windows 服务）。
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -f dist/index.html
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./deploy/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:latest
+            ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 镜像内不得含密钥（构建后自检）
+        # 这是「.dockerignore 在真实 Docker 实现下是否生效」的唯一可信验证：
+        # 前面所有校验都是 fnmatch 近似模拟，只有真镜像里的文件清单才算数。
+        run: |
+          IMG="ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          docker pull "$IMG" >/dev/null
+          echo "--- 镜像内敏感文件扫描 ---"
+          if docker run --rm --entrypoint sh "$IMG" -c \
+             'find / -xdev \( -name ".env" -o -name "*.db" -o -name "bootstrap_admin.txt" -o -name "*.pem" -o -name "*.key" \) 2>/dev/null | grep -v site-packages | head -20' \
+             | tee /tmp/found.txt; then :; fi
+          if [ -s /tmp/found.txt ]; then
+            echo "::error::镜像中包含敏感文件"; cat /tmp/found.txt; exit 1
+          fi
+          echo "OK：镜像内无 .env / *.db / 密钥文件"
+
+      - name: 镜像可启动性冒烟
+        run: |
+          IMG="ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          # -p 必须显式映射：不加的话容器内 8000 端口在宿主 curl 不到，
+          # 会被误判成「服务起不来」（这是容器冒烟最常见的假阴性）。
+          docker run -d --name smoke -p 8000:8000 -e PORT=8000 \
+            -e CIVIL_QA_PROVIDER=fake -e CIVIL_QA_OBS=0 "$IMG"
+          for i in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/health || true)
+            [ "$code" = "200" ] && { echo "HEALTH_OK after ${i}s"; break; }
+            sleep 1
+          done
+          curl -s http://127.0.0.1:8000/api/health | head -c 300
+          echo
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/ready)
+          echo "ready=$code"
+          docker logs smoke 2>&1 | tail -15
+          docker rm -f smoke
+          [ "$code" = "200" ] || { echo "::error::/api/ready 未就绪"; exit 1; }
