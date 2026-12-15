@@ -91,9 +91,14 @@ jobs:
           docker run --rm --entrypoint sh "$IMG" -c '
             fail=0
             for f in /app/app/api/server.py /app/config.yaml /app/requirements.txt \
-                     /app/web/dist/index.html /app/data/raw/minfadian /app/deploy/docker-entrypoint.sh; do
+                     /app/web/dist/index.html /app/data/raw/minfadian \
+                     /usr/local/bin/docker-entrypoint.sh; do
               if [ -e "$f" ]; then echo "  有 $f"; else echo "::error::缺少 $f"; fail=1; fi
             done
+            echo "--- 入口脚本可执行位 ---"
+            test -x /usr/local/bin/docker-entrypoint.sh && echo "  可执行" || { echo "::error::入口脚本不可执行"; fail=1; }
+            echo "--- 运行用户（应为非 root 1000）---"
+            id -u
             echo "--- web/dist 产物数 ---"; find /app/web/dist -type f | wc -l
             echo "--- data/raw 文件数 ---"; find /app/data/raw -type f | wc -l
             exit $fail
