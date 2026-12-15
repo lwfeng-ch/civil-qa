@@ -182,7 +182,7 @@ def check_ref(ref: Ref, retriever, evidence_ids: set[str]) -> RefCheck:
 
 # ------------------------- L1 数值锚定 -------------------------
 
-NUM_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(万元|元|个月|月|日|天|年|%|％|倍|周岁)")
+NUM_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(万元|元|个月|月|日|天|年|%|％|倍|周岁|岁|块|万)")
 
 _UNIT_BASE = {
     "元": ("money", 1.0),
@@ -196,6 +196,11 @@ _UNIT_BASE = {
     "月": ("day", 30.0),
     "年": ("day", 365.0),
     "周岁": ("age", 1.0),
+    "岁": ("age", 1.0),
+    "块": ("money", 1.0),
+    # `万` 必须排在 `万元` 之后：正则交替是 leftmost-first，若在前，
+    # `100万元` 会先匹配成 `100万` 再残留一个「元」。
+    "万": ("money", 10000.0),
 }
 
 
@@ -219,10 +224,53 @@ def extract_numbers(text: str) -> list[tuple[str, tuple[str, float]]]:
     return out
 
 
-def check_numbers(answer: str, cited_texts: list[str], rel_tol: float = 0.01) -> list[str]:
-    """返回未能在被引条文中找到出处的数值（原始写法）。"""
+#: 题面数字豁免开关（P-3，默认关）。
+#:
+#: 背景（2026-12-13 复算，见 `docs/specs/2026-12-13-系统优化升级执行计划.md` 的 M5）：
+#: 对抗题 T93「诉讼时效不是两年吗？我这笔 2019 年的借款…」的正确答案必须否定题面数字，
+#: 而题面数字不在任何条文里，于是被判 `number_anchor_failed` 打回一次。
+#: **但根因与文档假设不同**：当时 `NUM_RE` 的单位表有「周岁」却没有「岁」「块」，
+#: 题面写「13 岁」「6000 块」抽不出数值；模型在答案里改写成「13 周岁」「6000 元」
+#: 后抽取成功，而条文正文用中文数字（「八周岁」）→ 判无出处。
+#: 2026-12-15 已补「岁」「块」「万」到单位表；开关与单位表修正组合后可覆盖
+#: T01/T58 类。单独开本开关仍只覆盖 T93 类，且默认关。
+NUMBER_EXEMPT_ENV = "CIVIL_QA_NUMBER_QUESTION_EXEMPT"
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def question_number_exempt_on(env=None) -> bool:
+    """题面数字豁免开关是否打开。默认关，只认显式真值字符串。"""
+    if env is None:
+        import os
+
+        env = os.environ
+    return str(env.get(NUMBER_EXEMPT_ENV, "")).strip().lower() in _TRUTHY
+
+
+def check_numbers(
+    answer: str,
+    cited_texts: list[str],
+    rel_tol: float = 0.01,
+    question: str = "",
+    exempt_question_numbers: bool | None = None,
+) -> list[str]:
+    """返回未能在被引条文中找到出处的数值（原始写法）。
+
+    P-3（2026-12-13，默认关）：`exempt_question_numbers` 为真时，**同时出现在
+    question 里、且量纲与数值都一致**的数值不参与锚定——它们来自用户输入，
+    不是模型编造。默认值取环境开关 `CIVIL_QA_NUMBER_QUESTION_EXEMPT`，
+    未设即关闭，关闭态行为与改动前逐位相同。
+
+    豁免范围刻意收窄到「题面也存在同一数值」这一个条件：
+    只看单位不看数值会放过「题面说两年、答案编个三年」的真编造。
+    """
     corpus = "".join(cited_texts)
     available = [c for _, c in extract_numbers(corpus)]
+    exempt: list[tuple[str, float]] = []
+    if exempt_question_numbers is None:
+        exempt_question_numbers = question_number_exempt_on()
+    if exempt_question_numbers and question:
+        exempt = [c for _, c in extract_numbers(question)]
     missing: list[str] = []
     for raw, (unit, val) in extract_numbers(answer):
         ok = False
@@ -232,6 +280,22 @@ def check_numbers(answer: str, cited_texts: list[str], rel_tol: float = 0.01) ->
             if abs(v - val) <= max(rel_tol * max(abs(val), 1e-9), 1e-9):
                 ok = True
                 break
+        if not ok and exempt:
+            # 题面里存在同量纲、**严格同值** → 判定为「引用用户输入」，不记缺失。
+            #
+            # 为什么这里用严格相等、不复用 `rel_tol`（2026-12-13 实施实测）：
+            # `_canon` 把「年」按 ×365 折算成「日」，于是 2019年 = 736935 日，
+            # `rel_tol=0.01` 的容差 = ±7369 日 ≈ **±20 年**——「题面 2019年、
+            # 答案 2025年」会被判为同值。若豁免沿用它，A3 假设（豁免不放过真编造）
+            # 立刻失守。故豁免一律按规范值严格相等比对。
+            # ⚠️ 既有 `available` 那一路的容差口径**不动**：那是改动前就存在的
+            # 行为（「年」量纲上 ±20 年同值），属方案外问题，已单列报告。
+            for u, v in exempt:
+                if u != unit:
+                    continue
+                if v == val:
+                    ok = True
+                    break
         if not ok:
             missing.append(raw)
     return missing
@@ -252,6 +316,7 @@ def run_anchor(
     evidence_ids: set[str],
     cited_ids: list[str] | None = None,
     number_anchor: bool = True,
+    question: str = "",
 ) -> AnchorReport:
     report = AnchorReport()
     for ref in extract_refs(answer):
@@ -271,5 +336,7 @@ def run_anchor(
             art = retriever.get(i) if i else None
             if art is not None:
                 texts.append(art.text)
-        report.missing_numbers = check_numbers(answer, texts)
+        # P-3：题面文本必须传下来，否则「题面数字豁免」无从判定。
+        # `question` 默认空串 ⇒ 豁免条件不成立 ⇒ 关闭态与改动前逐位相同。
+        report.missing_numbers = check_numbers(answer, texts, question=question)
     return report

@@ -1,15 +1,28 @@
 <script setup>
+/**
+ * 会话与问答记录。
+ *
+ * 改造点：
+ *   1. 左栏列表项补上 .meter（消息数 / 链路数的相对占比）——改造前只有一行「12 条消息 · 9 链路」，
+ *      在一屏 20 个会话里看不出哪几个是主要来源；
+ *   2. 当前项改为左侧朱砂竖线（inset box-shadow）而不是整块背景色：
+ *      长列表里整块填色会和 hover 混淆，竖线更像「书签」；
+ *   3. 本会话链路复用 components/TraceRow.vue，与另外两个页面同口径。
+ */
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { monitor, statusMeta, fmtMs, fmtTime, shortId, fmtInt, renderAnswer } from '../api'
+import { useRoute, useRouter } from 'vue-router'
+import { fmtInt, fmtMs, fmtTime, monitor, renderAnswer, statusMeta } from '../api'
+import TraceRow from '../components/TraceRow.vue'
 
 const route = useRoute()
+const router = useRouter()
 const list = ref([])
 const keyword = ref('')
 const current = ref('')
 const detail = ref(null)
 const err = ref('')
 const loading = ref(false)
+const detailErr = ref('')
 const detailLoading = ref(false)
 
 const filtered = computed(() => {
@@ -18,8 +31,16 @@ const filtered = computed(() => {
   return list.value.filter(s => (s.title || '').toLowerCase().includes(k) || s.id.includes(k))
 })
 
+// 相对占比的分母取「当前列表的最大值」，不是固定上限：
+// 会话量级在演示/真实之间差两个数量级，固定分母会让条永远贴底或永远满格。
+const maxMessages = computed(() => Math.max(1, ...filtered.value.map(s => s.n || 0)))
+const maxTraces = computed(() => Math.max(1, ...filtered.value.map(s => s.traces || 0)))
+
+const traceMaxLatency = computed(() => Math.max(1, ...(detail.value?.traces || []).map(t => t.latency_ms || 0)))
+
 async function loadList() {
   loading.value = true
+  err.value = ''
   try {
     const d = await monitor.sessions({ limit: 100 })
     list.value = d.items || []
@@ -36,11 +57,12 @@ async function loadList() {
 async function open(sid) {
   current.value = sid
   detailLoading.value = true
+  detailErr.value = ''
   try {
     detail.value = await monitor.session(sid)
   } catch (e) {
     detail.value = null
-    err.value = e.message
+    detailErr.value = e.message
   } finally {
     detailLoading.value = false
   }
@@ -50,39 +72,74 @@ function metaOf(m) {
   return m.meta || {}
 }
 
+// 键盘也能切会话：列表项是 button 语义，Enter/Space 由浏览器原生触发
+function pick(sid) {
+  if (current.value === sid) return
+  open(sid)
+}
+
+function openTrace(row) {
+  router.push(`/obs/traces/${row.id}`)
+}
+
 watch(() => route.query.session, (v) => { if (v) open(String(v)) })
 
 onMounted(loadList)
 </script>
 
 <template>
-  <div v-if="err" class="card" style="margin-bottom: 14px"><div class="empty">{{ err }}</div></div>
+  <div v-if="err" class="card">
+    <div class="state-err" role="alert">
+      <span>会话列表加载失败：{{ err }}</span>
+      <span class="spacer"></span>
+      <button class="btn sm" @click="loadList">重试</button>
+    </div>
+  </div>
 
-  <div class="split" style="grid-template-columns: 330px minmax(0, 1fr)">
+  <div class="split sidebar">
     <div class="card tight">
-      <div class="card-head">会话 <span class="hint">{{ filtered.length }}</span></div>
-      <div style="padding: 10px 12px">
-        <input v-model="keyword" class="input" placeholder="搜索标题或会话号" />
+      <div class="card-head">会话 <span class="hint">{{ filtered.length }} / {{ list.length }}</span></div>
+      <div class="list-search">
+        <label class="sr-only" for="sess-q">搜索会话</label>
+        <input id="sess-q" v-model="keyword" class="input" placeholder="搜索标题或会话号" />
       </div>
-      <div style="max-height: 640px; overflow: auto">
-        <div v-if="loading && !list.length" class="empty">加载中…</div>
-        <div v-else-if="!filtered.length" class="empty">还没有会话</div>
-        <div
+
+      <div v-if="loading && !list.length" class="list-body" aria-busy="true" aria-live="polite">
+        <div class="sk-line skeleton" aria-hidden="true"></div>
+        <div class="sk-line skeleton" aria-hidden="true"></div>
+        <div class="sk-line skeleton" aria-hidden="true"></div>
+        <div class="empty sm">正在读取会话库…</div>
+      </div>
+      <div v-else-if="!filtered.length" class="empty sm">
+        <template v-if="list.length">没有匹配「{{ keyword }}」的会话。</template>
+        <template v-else>还没有会话，去 <router-link to="/">问答页</router-link> 提一个问题。</template>
+      </div>
+
+      <div v-else class="list-body" role="group" aria-label="会话列表">
+        <button
           v-for="s in filtered"
           :key="s.id"
-          style="padding: 10px 14px; border-top: 1px solid var(--line-soft); cursor: pointer"
-          :style="current === s.id ? 'background: var(--accent-soft)' : ''"
-          @click="open(s.id)"
+          type="button"
+          class="sess-item"
+          :class="{ on: current === s.id }"
+          :aria-pressed="current === s.id"
+          :aria-current="current === s.id ? 'true' : undefined"
+          @click="pick(s.id)"
         >
-          <div class="row" style="justify-content: space-between; gap: 8px">
-            <span class="mono small dim">{{ s.id }}</span>
+          <span class="row between sess-head">
+            <span class="mono xsmall dim clip">{{ s.id }}</span>
             <span v-if="s.last_status" class="tag" :class="statusMeta(s.last_status).cls">{{ statusMeta(s.last_status).text }}</span>
-          </div>
-          <div class="small" style="color: var(--text); margin-top: 3px">{{ s.title || '（未命名）' }}</div>
-          <div class="small dim">
-            {{ s.n }} 条消息 · {{ s.traces || 0 }} 链路 · {{ fmtTime(s.updated_at) }}
-          </div>
-        </div>
+          </span>
+          <span class="sess-title">{{ s.title || '（未命名）' }}</span>
+          <!-- 这里原来画了两条「消息 / 链路」相对占比条。实际数据里消息数只有 2、
+               链路数为 0，条形要么铺满全宽、要么空着，读不出任何东西，
+               却把每项撑到 120px 高、挤压了真正有用的标题。
+               改成一行紧凑元信息：数量本身已经是最有信息量的表示。 -->
+          <span class="xsmall dim sess-meta">
+            {{ s.n }} 条消息<template v-if="s.traces"> · {{ s.traces }} 条链路</template>
+            · {{ fmtTime(s.updated_at) }}
+          </span>
+        </button>
       </div>
     </div>
 
@@ -91,28 +148,43 @@ onMounted(loadList)
         问答记录
         <span class="hint" v-if="detail">{{ detail.session_id }} · {{ detail.stats.messages }} 条消息</span>
       </div>
-      <div v-if="detailLoading" class="empty">加载中…</div>
-      <div v-else-if="!detail" class="empty">选择左侧会话</div>
+
+      <div v-if="detailLoading" class="card-body" aria-busy="true" aria-live="polite">
+        <div class="sk-line skeleton" aria-hidden="true"></div>
+        <div class="sk-line skeleton" aria-hidden="true"></div>
+        <div class="empty sm">正在读取会话正文…</div>
+      </div>
+
+      <div v-else-if="detailErr" class="card-body">
+        <div class="state-err" role="alert">
+          <span>会话正文加载失败：{{ detailErr }}</span>
+          <span class="spacer"></span>
+          <button class="btn sm" @click="open(current)">重试</button>
+        </div>
+      </div>
+
+      <div v-else-if="!detail" class="empty">选择左侧会话查看问答记录</div>
+
       <div v-else class="card-body">
-        <div class="grid grid-3" style="margin-bottom: 16px">
-          <div class="stat" style="padding: 12px 14px">
+        <div class="grid grid-3 detail-stats">
+          <div class="stat">
             <div class="label">链路数</div>
-            <div class="value" style="font-size: 20px">{{ detail.stats.traces }}</div>
+            <div class="value sm">{{ detail.stats.traces }}</div>
             <div class="foot">累计 {{ fmtMs(detail.stats.latency_ms) }}</div>
           </div>
-          <div class="stat" style="padding: 12px 14px">
+          <div class="stat">
             <div class="label">Token 输入</div>
-            <div class="value" style="font-size: 20px">{{ fmtInt(detail.stats.tokens_in) }}</div>
+            <div class="value sm">{{ fmtInt(detail.stats.tokens_in) }}</div>
             <div class="foot">来自接口 usage</div>
           </div>
-          <div class="stat" style="padding: 12px 14px">
+          <div class="stat">
             <div class="label">Token 输出</div>
-            <div class="value" style="font-size: 20px">{{ fmtInt(detail.stats.tokens_out) }}</div>
+            <div class="value sm">{{ fmtInt(detail.stats.tokens_out) }}</div>
             <div class="foot">来自接口 usage</div>
           </div>
         </div>
 
-        <div v-if="!detail.messages.length" class="empty">该会话没有消息</div>
+        <div v-if="!detail.messages.length" class="empty sm">该会话没有消息</div>
         <div v-for="(m, i) in detail.messages" :key="i" class="bubble" :class="m.role">
           <div class="bubble-head">
             <span class="tag" :class="m.role === 'user' ? 'info' : 'accent'">{{ m.role === 'user' ? '用户' : '助手' }}</span>
@@ -120,32 +192,91 @@ onMounted(loadList)
             <span v-if="metaOf(m).status" class="tag" :class="statusMeta(metaOf(m).status).cls">{{ statusMeta(metaOf(m).status).text }}</span>
             <span v-if="metaOf(m).rounds" class="small dim">{{ metaOf(m).rounds }} 轮</span>
             <span v-if="metaOf(m).tokens" class="small dim">{{ metaOf(m).tokens }} token</span>
-            <div class="spacer"></div>
+            <span class="spacer"></span>
             <router-link v-if="metaOf(m).trace_id" :to="`/obs/traces/${metaOf(m).trace_id}`" class="small mono">查看链路 →</router-link>
           </div>
           <div class="bubble-body rich" v-html="renderAnswer(m.content)"></div>
-          <div v-if="m.citations && m.citations.length" class="chip-list" style="margin-top: 8px">
-            <span v-for="c in m.citations" :key="c.article_id" class="chip" :title="c.snippet">{{ c.article_id }}</span>
+          <div v-if="m.citations && m.citations.length" class="chip-list citation-row">
+            <span v-for="c in m.citations" :key="c.article_id" class="chip static" :title="c.snippet">{{ c.article_id }}</span>
           </div>
         </div>
 
         <div class="divider"></div>
-        <div class="card-head" style="padding: 0 0 10px; border: 0">本会话链路</div>
-        <table class="table" v-if="detail.traces.length">
-          <thead><tr><th>链路</th><th>状态</th><th class="num">轮次</th><th class="num">调用</th><th class="num">耗时</th><th>时间</th></tr></thead>
-          <tbody>
-            <tr v-for="t in detail.traces" :key="t.id">
-              <td><router-link :to="`/obs/traces/${t.id}`" class="mono">{{ shortId(t.id) }}</router-link></td>
-              <td><span class="tag" :class="statusMeta(t.status).cls">{{ statusMeta(t.status).text }}</span></td>
-              <td class="num">{{ t.rounds }}</td>
-              <td class="num">{{ t.external_calls }}</td>
-              <td class="num">{{ fmtMs(t.latency_ms) }}</td>
-              <td class="mono small dim">{{ fmtTime(t.started_at) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-else class="empty">该会话暂无观测链路（可能产生于监控平台启用之前）</div>
+        <div class="card-sub">本会话链路</div>
+        <div v-if="detail.traces.length" class="table-scroll">
+          <table class="table">
+            <caption class="sr-only">本会话链路，点击行或按回车进入链路详情</caption>
+            <thead>
+              <tr>
+                <th>链路</th><th>类型</th><th>问题</th><th>状态</th>
+                <th class="num">轮次</th><th class="num">外部调用</th><th class="num">Token</th>
+                <th class="num">耗时</th><th>开始时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <TraceRow
+                v-for="t in detail.traces"
+                :key="t.id"
+                :t="t"
+                :max-latency="traceMaxLatency"
+                @open="openTrace"
+              />
+            </tbody>
+          </table>
+        </div>
+        <div v-else class="empty sm">该会话暂无观测链路（可能产生于监控平台启用之前）</div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 列表项是 button（原生键盘语义），但视觉上必须是「一行条目」而不是按钮：
+   去掉默认外观，只留发丝分隔线与左侧朱砂竖线表示当前项。全部走令牌。 */
+.list-search { padding: var(--sp-2) var(--sp-3); }
+.list-body { max-height: 620px; overflow: auto; }
+.sk-line { height: 16px; margin: 0 var(--sp-3) var(--sp-2); }
+
+.sess-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  border-left: 2px solid transparent;
+  padding: 9px var(--sp-3) 11px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease-out, border-left-color var(--dur-fast) ease-out;
+}
+.sess-item:hover { background: var(--row-hover); }
+.sess-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* 当前项：左侧朱砂竖线定位，不整块填色 —— 长列表里填色会和 hover 撞在一起 */
+.sess-item.on {
+  border-left-color: var(--accent);
+  background: linear-gradient(90deg, var(--accent-soft), transparent 60%);
+}
+
+.sess-head { gap: var(--sp-2); }
+.sess-title {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-meter { margin-top: 5px; margin-bottom: 3px; }
+.sess-meter .meter-head { margin-bottom: 2px; }
+/* .meter 本身是 flex（viz.css），不用改；但列表项里为了能嵌进 <button> 用了 span，
+   .bar-fill 是内联元素会忽略 height，必须显式块级化，否则条是空白的。 */
+.sess-item .bar-track,
+.sess-item .bar-fill { display: block; }
+.sess-time { display: block; margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+.detail-stats { margin-bottom: var(--sp-4); }
+.citation-row { margin-top: var(--sp-2); }
+</style>

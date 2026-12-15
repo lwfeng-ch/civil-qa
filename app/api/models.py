@@ -22,11 +22,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..auth import keystore as K
-from ..auth.deps import auth_store, require_admin
+from ..auth.deps import auth_store, require_admin, require_permission
 from ..loop import providers as P
 from .runtime import cfg as _cfg
 
-router = APIRouter(prefix="/api", tags=["models"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix="/api", tags=["models"], dependencies=[Depends(require_permission("admin.models"))]
+)
 
 
 # ---------------------------------------------------------------- 依赖装配

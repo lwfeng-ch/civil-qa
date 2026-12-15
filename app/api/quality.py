@@ -17,7 +17,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from ..auth.deps import auth_store, require_admin, require_owner
+from ..auth.deps import auth_store, require_owner, require_permission
 from .runtime import ROOT, cfg
 
 router = APIRouter(prefix="/api", tags=["quality"])
@@ -51,7 +51,10 @@ def _pct(values: list[int], p: float) -> int:
 
 
 @router.get("/monitor/quality")
-def quality(hours: float = Query(24, gt=0, le=720), _admin: dict = Depends(require_admin)) -> dict:
+def quality(
+    hours: float = Query(24, gt=0, le=720),
+    _admin: dict = Depends(require_permission("monitor.read")),
+) -> dict:
     conn = _obs_conn()
     if conn is None:
         return {"available": False, "window_hours": hours}
@@ -104,7 +107,10 @@ def quality(hours: float = Query(24, gt=0, le=720), _admin: dict = Depends(requi
 
 
 @router.get("/monitor/cost")
-def cost(hours: float = Query(24, gt=0, le=720), _admin: dict = Depends(require_admin)) -> dict:
+def cost(
+    hours: float = Query(24, gt=0, le=720),
+    _admin: dict = Depends(require_permission("monitor.read")),
+) -> dict:
     from ..guard.cost import estimate, priced
 
     conn = _obs_conn()

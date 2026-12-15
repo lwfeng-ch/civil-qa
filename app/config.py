@@ -38,12 +38,15 @@ class RetrievalConfig:
     rerank_backend: str = "nvidia"   # nvidia | local
     rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
 
-    # ---- 精排（2026-11-06 判据来自实测，不是拍脑袋） ----
-    # 只把最多的 rerank_candidates 条送远端精排：1260 条逐对打分既慢又贵。
-    # 30 是实测拐点：把候选从 20 扩到 30 时 30 题分层 R@10 由 0.6450 升到 0.6763，
-    # 说明确实有 gold 落在 RRF 第 21–30 名，旧实现根本没把它们送去精排。
-    # 再往上（40/60）无增益，只是白付延迟与额度。
-    rerank_candidates: int = 30
+    # ---- 精排候选池（两段实测并列，别只读一段就改） ----
+    # 只把最多的 rerank_candidates 条送远端精排：逐对打分既慢又贵。
+    # 2026-11-06（语料 1260 条）：候选 20→30 时 30 题分层 R@10 由 0.6450 升到 0.6763，
+    #   说明确有 gold 落在 RRF 第 21–30 名；当时再往上（40/60）未见增益。
+    # 2026-11-24 复测（语料已扩到 3154 条，旧结论不再适用）：全量 100 题（n=88 带 gold）
+    #   30→50 → R@5 +3.64pt、R@10 +4.20pt、full_cover@10 +2.27pt、MRR −0.92pt（噪声量级），
+    #   端点耗时无明显恶化，rerank 429 未增加。见 reports/F2-候选池A-B-2026-11-24.md。
+    # 故默认取 50；回退到旧行为：`CIVIL_QA_RERANK_CANDIDATES=30`。
+    rerank_candidates: int = 50
     # 分数融合权重。**实测 logit 绝对值本身带信息**：30 题分层上扫
     # 0.0/0.35/0.6/1.0 → R@10 0.5865/0.6186/0.6859/0.6891、MRR 0.608/0.6542/0.726/0.8333。
     # 纯 RRF 明显最差，权重越大越好，故取 0.7（兼顾「logit 单调可加」与保留少量 RRF 名次信息；
@@ -118,6 +121,18 @@ class LLMConfig:
     max_tokens_cap: int = 65536
     timeout_s: float = 120.0
     reasoning: bool = False
+    # 关闭服务端「思考」模式（`chat_template_kwargs={"enable_thinking": false}`）。
+    #
+    # 为什么需要（2026-12-14 实测）：nemotron-3.x 系列是推理型模型，返回体里除
+    # `content` 外还有一大段 `reasoning_content`，而这段推理**同样消耗 wall clock**。
+    # 本项目的循环每轮只要一个几十字符的 JSON decision，推理却动辄 200–1700 字符，
+    # 于是 3 轮问答被拖到 295s，直接贴着 `loop.wall_time_s=300` 的门控线，
+    # 再慢一点就触发 gate=wall_time 降级（实测 370.9s 已发生过一次）。
+    # 同一请求加该字段后：content 完全一致，reasoning 归零，耗时 2.5s→1.2s。
+    #
+    # 默认 False（不发该字段）：请求体与改动前逐位一致，非推理端点不受影响。
+    # 只对接受 chat_template_kwargs 的 OpenAI 兼容端点有意义，其他端点应保持关闭。
+    disable_thinking: bool = False
     referer: str = ""
     app_name: str = ""
     max_retries: int = 3
@@ -209,6 +224,25 @@ class AuthConfig:
     session_ttl_s: int = 28800
     bootstrap_user: str = "admin"
     bootstrap_password: str = ""
+    # 自助注册总开关。默认开，因为「普通用户能注册」是身份系统的基本能力；
+    # 但私有化部署常常只要一个管理员，所以必须能不重启地关掉（env 亦可覆盖）。
+    # 关掉时 POST /api/auth/register 直接 403，且**不消耗**任何限流桶。
+    allow_register: bool = True
+    # 注册时的默认角色。只允许 REGISTERABLE_ROLES 里的非管理角色：
+    # 一个开放注册的实例，config 写错一个词就等于把管理台交出去。
+    register_role: str = "user"
+    password_min_len: int = 8
+    # 并发会话上限：超出时踢掉**最旧**的一条。0 在这里不表示「不限」——
+    # 那会让一台被撞库的实例无限累积会话行；要「不限」请设一个很大的值。
+    max_sessions_per_user: int = 10
+    # 闲置超时（秒）：0 = 不启用（保持旧行为：只看绝对过期时间）。
+    # >0 时 now - last_seen_at 超过该值即视为过期，绝对过期时间仍然有效。
+    session_idle_timeout_s: int = 0
+    # 登录/匿名 Cookie 是否带 Secure（仅 HTTPS 下发送）。
+    # 默认 False = 与改动前行为逐位一致，因为本地开发跑 http://127.0.0.1，
+    # 带 Secure 的 Cookie 会被浏览器丢弃，登录会当场失效。
+    # 线上（Render 等强制 HTTPS 的平台）必须置 1，见 deploy/render.yaml。
+    cookie_secure: bool = False
 
 
 @dataclass
@@ -427,6 +461,30 @@ def validate_config(cfg: Config) -> None:
             f"({cfg.llm.max_tokens_cap})，服务端会直接拒绝该请求"
         )
 
+    # 身份层：这些值写错的表现是「注册永远失败」「会话立刻失效」或「一登录就踢掉自己」，
+    # 都属于「照常运行但行为不是你要的」，必须在启动期暴露。
+    if cfg.auth.password_min_len < 6:
+        raise ConfigError(f"auth.password_min_len 必须 >= 6，当前为 {cfg.auth.password_min_len}")
+    if cfg.auth.max_sessions_per_user < 1:
+        raise ConfigError(
+            f"auth.max_sessions_per_user 必须 >= 1，当前为 {cfg.auth.max_sessions_per_user}"
+        )
+    if cfg.auth.session_idle_timeout_s < 0:
+        raise ConfigError(
+            f"auth.session_idle_timeout_s 必须 >= 0（0 表示不启用），当前为 {cfg.auth.session_idle_timeout_s}"
+        )
+    if cfg.auth.session_ttl_s <= 0:
+        raise ConfigError(f"auth.session_ttl_s 必须 > 0，当前为 {cfg.auth.session_ttl_s}")
+    # 注册默认角色必须是可注册集合内的非管理角色。放在启动期而不是注册请求里，
+    # 是因为写错时「打不开注册页」比「某个时刻才发现注册出来的账号是管理员」安全得多。
+    from .auth.rbac import REGISTERABLE_ROLES
+
+    if cfg.auth.register_role not in REGISTERABLE_ROLES:
+        raise ConfigError(
+            f"auth.register_role 只能是 {sorted(REGISTERABLE_ROLES)} 之一，"
+            f"当前为 {cfg.auth.register_role!r}"
+        )
+
 
 def load_config(path: str | Path | None = None) -> Config:
     _load_dotenv()
@@ -500,6 +558,9 @@ def load_config(path: str | Path | None = None) -> Config:
     reasoning = os.getenv("CIVIL_QA_REASONING")
     if reasoning is not None:
         cfg.llm.reasoning = reasoning.strip().lower() in {"1", "true", "yes", "on"}
+    disable_thinking = os.getenv("CIVIL_QA_DISABLE_THINKING")
+    if disable_thinking is not None:
+        cfg.llm.disable_thinking = disable_thinking.strip().lower() in {"1", "true", "yes", "on"}
 
     # embed / rerank 独立开关：无网络或无额度时可退回 BM25-only，不影响主链路
     for env, attr in (("CIVIL_QA_VECTOR", "vector_enabled"), ("CIVIL_QA_RERANK", "rerank_enabled")):
@@ -510,6 +571,16 @@ def load_config(path: str | Path | None = None) -> Config:
         cfg.nvidia.embed_model = os.environ["CIVIL_QA_EMBED_MODEL"]
     if os.getenv("CIVIL_QA_RERANK_MODEL"):
         cfg.nvidia.rerank_model = os.environ["CIVIL_QA_RERANK_MODEL"]
+
+    # F2（加深重排）env 覆盖：**默认仍是 30**。
+    # 依据 `app/config.py:41-46` 的实测记录：候选 20→30 时 30 题分层 R@10 由 0.6450
+    # 升到 0.6763（确有 gold 落在 RRF 第 21–30 名），再往上 40/60 无增益、只白付
+    # 延迟与额度。加开覆盖的目的是让「30 vs 50」的对照走配置而非改代码，
+    # 见 `docs/specs/优化方案与优先级-2026-11-24.md` 的 F2 与
+    # `scripts/rerank_candidates_ab.py`；收益必须由 R@10/MRR 前后对比证明。
+    cfg.retrieval.rerank_candidates = _env_number(
+        "CIVIL_QA_RERANK_CANDIDATES", int, cfg.retrieval.rerank_candidates
+    )
 
     # 离线开关：测试与 demo 不依赖任何外部端点（pytest 由 conftest 注入）
     if (os.getenv("CIVIL_QA_OFFLINE") or "").strip().lower() in {"1", "true", "yes", "on"}:
@@ -531,6 +602,24 @@ def load_config(path: str | Path | None = None) -> Config:
     auth_switch = os.getenv("CIVIL_QA_AUTH")
     if auth_switch is not None:
         cfg.auth.enabled = auth_switch.strip().lower() not in {"0", "false", "no", "off"}
+    # 注册开关：只有显式设置才改变默认（默认开）。
+    register_switch = os.getenv("CIVIL_QA_AUTH_ALLOW_REGISTER")
+    if register_switch is not None:
+        cfg.auth.allow_register = register_switch.strip().lower() not in {"0", "false", "no", "off"}
+    if os.getenv("CIVIL_QA_AUTH_REGISTER_ROLE"):
+        cfg.auth.register_role = os.environ["CIVIL_QA_AUTH_REGISTER_ROLE"].strip()
+    cfg.auth.password_min_len = _env_number(
+        "CIVIL_QA_AUTH_PASSWORD_MIN_LEN", int, cfg.auth.password_min_len
+    )
+    cfg.auth.max_sessions_per_user = _env_number(
+        "CIVIL_QA_AUTH_MAX_SESSIONS", int, cfg.auth.max_sessions_per_user
+    )
+    cfg.auth.session_idle_timeout_s = _env_number(
+        "CIVIL_QA_AUTH_IDLE_TIMEOUT", int, cfg.auth.session_idle_timeout_s
+    )
+    cookie_switch = os.getenv("CIVIL_QA_COOKIE_SECURE")
+    if cookie_switch is not None:
+        cfg.auth.cookie_secure = cookie_switch.strip().lower() not in {"0", "false", "no", "off"}
     pii_switch = os.getenv("CIVIL_QA_MASK_PII")
     if pii_switch is not None:
         cfg.security.mask_pii = pii_switch.strip().lower() not in {"0", "false", "no", "off"}

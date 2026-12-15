@@ -1,0 +1,229 @@
+/* ════════════════════════════════════════════════════════════════════
+   第 0 层 · 设计令牌（design tokens）
+   ────────────────────────────────────────────────────────────────────
+   方向（2026-12-13 重做，取代此前「法典纸墨」复古方向）：
+     参照当代 AI 产品（ChatGPT / Claude / Gemini）的界面语言，而不是
+     「复古法律工具」。区别在这几条，且每条都有代价被显式接受过：
+
+     1. **中性底色，不染色**：以前是暖棕墨（#0c0b0a），现在浅色 #faf9f5
+        （温白，不刺眼）、深色 #1f1e1d（中性炭，不是纯黑）。染色底会让
+        整个界面显得旧，且和任何插画/图表都对不上。
+     2. **大圆角**：卡片 14px、输入框 12px、按钮 10px、标签全圆。
+        此前 5px/3px 的「工业直角」是「廉价」感的主要来源。
+     3. **不用 1px 边框分层**：浅色主题用「白面 + 极淡阴影」，深色主题用
+        「提亮面板」，边框只在真正需要分隔时出现。此前每张卡都描边，
+        11 张卡一样重，视线无处落地。
+     4. **字号放大**：正文 15px（此前 14px），元信息 12px 起（此前 10.5px）。
+        10.5px 的中文在 1080p 屏上基本不可读，是「像旧工具」的直接原因。
+     5. **中文不加 letter-spacing**：汉字有天然字面间隙，加字距只会散。
+        字距只留给拉丁字母的等宽小标签（`--ls-caps`）。
+     6. **一个强调色，只给主操作**：terracotta #c96442（近似 Claude 的
+        accent），不是满屏朱砂。语义色只做状态标记，不做装饰。
+
+   保留：浅/深两套主题（同一组语义名）、断网零远程字体、WCAG AA。
+   ════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* —— 字体族 ——
+     UI 一律无衬线；**宋体只给法条原文**（`--font-serif` 仅用于 `.law-text`）。
+     这是唯一保留「法典气质」的地方：内容是法律文本时，衬线是对的；
+     界面 chrome 用衬线是错的。 */
+  --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Source Han Sans SC",
+               "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STZhongsong", "SimSun", serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+
+  /* 兼容旧名：视图里还有 `var(--font-display)` 的引用，指向无衬线，
+     避免出现「改了令牌但视图还在用宋体」的断层。 */
+  --font-display: var(--font-sans);
+  --font-body: var(--font-sans);
+  --sans: var(--font-sans);
+  --mono: var(--font-mono);
+
+  /* —— 字阶（1.25）—— 最小值 12px，不再出现 10.5px —— */
+  --fs-2xs: 11px;   /* 仅用于等宽编号，读屏不依赖它 */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 15px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 26px;
+  --fs-2xl: 32px;
+  --fs-3xl: 42px;
+
+  --lh-tight: 1.3;
+  --lh-base: 1.6;
+  --lh-loose: 1.85;
+
+  /* 字距：中文一律 0；只给拉丁大写小标签 */
+  --ls-caps: 0.06em;
+
+  /* —— 间距（4 的倍数）—— */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+  --sp-8: 64px;
+
+  /* —— 圆角 —— */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 999px;
+
+  /* —— 动效 —— */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 420ms;
+
+  /* —— 布局 —— */
+  --side-w: 248px;
+  --head-h: 56px;
+  --main-pad-x: 32px;
+  --main-max: 1400px;
+  --prose-max: 720px;
+
+  /* —— 层级 —— */
+  --z-bg: 0;
+  --z-content: 1;
+  --z-sticky: 20;
+  --z-mask: 40;
+  --z-drawer: 41;
+  --z-toast: 60;
+}
+
+/* ── 浅色主题（默认）：温白纸面 + 中性墨字 + terracotta ── */
+:root,
+[data-theme="light"],
+[data-theme="mo"] {
+  color-scheme: light;
+
+  --bg: #faf9f5;
+  --bg-deep: #f3f1ea;
+  --panel: #ffffff;
+  --panel-2: #f7f5ef;
+  --panel-3: #eeece4;
+  --line: #e7e4da;
+  --line-soft: #f0ede4;
+  --line-strong: #d5d1c4;
+
+  --text: #1f1e1d;
+  --muted: #605c54;
+  --dim: #6b6659;
+  --on-accent: #ffffff;
+
+  /* 控件边框：识别控件边界需 ≥3:1（WCAG 1.4.11）。
+     它必须同时对「输入框自身的白面」与「页面底」都过线：
+     #8d8776 → 白面 3.58 / 页面底 3.40，两处都够。装饰线 --line 不参与这条。 */
+  --border-ctl: #8d8776;
+
+  /* terracotta：主操作色。对 #ffffff = 4.55:1，对 #faf9f5 = 4.42:1（白字达标） */
+  --accent: #b04a2d;
+  --accent-fill: #b04a2d;
+  --accent-hi: #9c3f25;
+  --accent-soft: rgba(176, 74, 45, 0.08);
+  --accent-line: rgba(176, 74, 45, 0.24);
+  --accent-on-soft: #1f1e1d;
+
+  --ok: #2f6b47;
+  --ok-soft: rgba(47, 107, 71, 0.09);
+  --ok-line: rgba(47, 107, 71, 0.22);
+  --warn: #7a5a10;
+  --warn-soft: rgba(122, 90, 16, 0.09);
+  --warn-line: rgba(122, 90, 16, 0.22);
+  --bad: #a03427;
+  --bad-soft: rgba(160, 52, 39, 0.08);
+  --bad-line: rgba(160, 52, 39, 0.22);
+  --info: #2b5c8a;
+  --info-soft: rgba(43, 92, 138, 0.08);
+  --info-line: rgba(43, 92, 138, 0.22);
+
+  --focus-ring: #b04a2d;
+  --scroll-thumb: #d5d1c4;
+  --scroll-thumb-hover: #bdb7a7;
+
+  /* 阴影：低透明 + 大模糊。浅色主题靠「面更白」，阴影只做极轻的托举 */
+  --shadow-1: 0 1px 2px rgba(28, 25, 20, 0.04);
+  --shadow-2: 0 4px 16px rgba(28, 25, 20, 0.06);
+  --shadow-3: 0 16px 48px rgba(28, 25, 20, 0.12);
+  --mask: rgba(28, 25, 20, 0.32);
+
+  --ambient-accent: 0;
+  --ambient-cool: 0;
+  --ambient-grid: 0;
+  --ambient-grain: 0;
+  --table-head-bg: transparent;
+  --row-hover: rgba(28, 25, 20, 0.035);
+  --surface-tint: transparent;
+}
+
+/* ── 深色主题：中性炭（不是暖棕墨） ── */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #1f1e1d;
+  --bg-deep: #191918;
+  --panel: #262625;
+  --panel-2: #2e2e2c;
+  --panel-3: #383836;
+  --line: #3a3a38;
+  --line-soft: #31312f;
+  --line-strong: #4b4b48;
+
+  --text: #f2f0ec;
+  --muted: #b3aea4;
+  /* --dim 承载三级正文（元信息、空态说明）。深色主题里它同时出现在
+     --panel-2(#2e2e2c) 与 --panel-3(#383836) 上，必须对最亮的 p3 也过 4.5：
+     #a6a197 → p3=4.57 / p2=5.29 / panel=5.89 */
+  --dim: #a6a197;
+  --on-accent: #ffffff;
+
+  --border-ctl: #6e6a61;
+
+  /* 文本用的强调色要对 --panel-3 过 4.5：原 #e07854 只有 3.91，提到 #e98c6a(4.71)。
+     实心按钮底则反向压深：白字 on #c96442 只有 3.90，压到 #b85432 得 4.83。 */
+  --accent: #e98c6a;
+  --accent-fill: #b85432;
+  --accent-hi: #c05b3a;
+  --accent-soft: rgba(233, 140, 106, 0.13);
+  --accent-line: rgba(233, 140, 106, 0.30);
+  --accent-on-soft: #f2f0ec;
+
+  --ok: #7fb894;
+  --ok-soft: rgba(127, 184, 148, 0.12);
+  --ok-line: rgba(127, 184, 148, 0.26);
+  --warn: #d8b062;
+  --warn-soft: rgba(216, 176, 98, 0.12);
+  --warn-line: rgba(216, 176, 98, 0.26);
+  /* 对 --panel-3 需要 4.5：原 #e08478 只有 4.33，提到 #e58f84(4.81) */
+  --bad: #e58f84;
+  --bad-soft: rgba(229, 143, 132, 0.13);
+  --bad-line: rgba(229, 143, 132, 0.28);
+  --info: #8bb4dd;
+  --info-soft: rgba(139, 180, 221, 0.12);
+  --info-line: rgba(139, 180, 221, 0.26);
+
+  --focus-ring: #e98c6a;
+  --scroll-thumb: #45443f;
+  --scroll-thumb-hover: #57554f;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-2: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-3: 0 16px 48px rgba(0, 0, 0, 0.44);
+  --mask: rgba(12, 12, 11, 0.6);
+
+  --ambient-accent: 0;
+  --ambient-cool: 0;
+  --ambient-grid: 0;
+  --ambient-grain: 0;
+  --table-head-bg: transparent;
+  --row-hover: rgba(242, 240, 236, 0.04);
+  --surface-tint: transparent;
+}

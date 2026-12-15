@@ -148,6 +148,47 @@ def test_schema_follows_tools_changes() -> None:
     assert schema["properties"]["tool"]["enum"] == ["only_one"]
 
 
+# ---------------------------------------------------------------- args 必填守卫
+
+
+def test_args_require_tool_specific_fields() -> None:
+    """每个工具都必须声明自己的必填参数，不许交空 args。
+
+    回归背景（2026-12-13 真实 API 实测）：旧 schema 把 args 写成宽松的
+    `{"type": "object"}`、无任何 required，托管端点遵守其最低要求，
+    于是 `gemini-4-hydrogen` 稳定返回 `{"tool":"submit_plan","args":{}}`。
+    工具名对、JSON 合法、parse_decision 判 valid，但 queries 为空 ——
+    引擎判空计划走 `_idle()`，连续 3 轮后 `gate=idle_loop` 降级：
+    24.7s 给出「系统未能完成」，而同一题关掉 schema 后 79.7s passed。
+
+    反事实：把 decision_schema 里的 args 改回 `{"type": "object"}`，本用例变红。
+    """
+    schema = G.decision_schema()
+    variants = schema["properties"]["args"]["anyOf"]
+    required_by_variant = {tuple(sorted(v["required"])) for v in variants}
+    assert ("queries",) in required_by_variant, "submit_plan 必须要求 queries"
+    assert ("query",) in required_by_variant, "search_knowledge 必须要求 query"
+    assert ("answer",) in required_by_variant, "submit_answer 必须要求 answer"
+
+
+def test_optional_dimensions_not_required() -> None:
+    """submit_answer 的 dimensions 是可选字段（TOOLS 里明写「可选」），不得进 required。"""
+    schema = G.decision_schema()
+    for v in schema["properties"]["args"]["anyOf"]:
+        assert "dimensions" not in (v.get("required") or []), v
+
+
+def test_top_level_required_unchanged() -> None:
+    """顶层 required 仍是 ["tool", "args"]——既有契约不变（增强只在 args 内部）。"""
+    assert G.decision_schema()["required"] == ["tool", "args"]
+
+
+def test_schema_with_no_known_args_falls_back_to_loose_object() -> None:
+    """派生源里没有任何可识别参数时，args 退回宽松 object，不产出非法 schema。"""
+    schema = G.decision_schema({"weird": {"args": {"whatever": "x"}, "desc": "d"}})
+    assert schema["properties"]["args"] == {"type": "object"}
+
+
 def test_payload_carries_response_format_by_default(monkeypatch) -> None:
     drv, seen = _driver(monkeypatch, [_resp('{"tool":"submit_plan","args":{"queries":["a"]}}')])
     drv.decide([{"role": "user", "content": "hi"}])
@@ -179,6 +220,63 @@ def test_no_key_leak_in_decision_error(monkeypatch) -> None:
     drv = G.GeminiDriver(base_url="https://x/v1beta", model="m", api_key="SECRET-KEY-XYZ", transport=boom)
     dec = drv.decide([{"role": "user", "content": "hi"}])
     assert "SECRET-KEY-XYZ" not in (dec.error or "")
+
+
+# ---------------------------------------------------------------- 传输层归因
+
+
+def test_429_is_marked_as_transport_error() -> None:
+    """429 必须标 transport_error=True，否则会被引擎记成 protocol_failure。
+
+    回归背景（2026-12-13 真实 API 实测）：Gemini 免费层 5 requests/min，
+    一题 Agent Loop 要 3–5 次调用，必然撞 429。旧 GeminiDriver 从不设置
+    transport_error，引擎于是按「模型连续 2 次写非法 JSON」处理，
+    写出 `gate=protocol_failure` 并把整题判死 —— 归因落在错误的一层，
+    真因（限流）在 checks 里完全看不见。
+
+    反事实：删掉 decide 里那段 is_transport 计算，本用例变红。
+    """
+    def limited(payload):
+        raise G.GeminiError(
+            'HTTP 429: {"error":{"message":"Rate limit exceeded (limit: 5 requests per minute)"}}',
+            status_code=429,
+        )
+
+    drv = G.GeminiDriver(base_url="https://x/v1beta", model="m", api_key="k", transport=limited)
+    dec = drv.decide([{"role": "user", "content": "hi"}])
+    assert dec.valid is False
+    assert dec.transport_error is True, "429 必须被识别为传输层失败"
+    assert "429" in dec.error and "Rate limit" in dec.error
+
+
+def test_4xx_non_retryable_is_not_transport_error() -> None:
+    """400/401/403 是请求本身的问题，不得算传输层——否则会骗引擎「等一等就好」。"""
+    for code in (400, 401, 403, 404):
+        def bad(payload, _code=code):
+            raise G.GeminiError(f"HTTP {_code}: bad request", status_code=_code)
+
+        drv = G.GeminiDriver(base_url="https://x/v1beta", model="m", api_key="k", transport=bad)
+        dec = drv.decide([{"role": "user", "content": "hi"}])
+        assert dec.valid is False
+        assert dec.transport_error is False, f"HTTP {code} 不应被当成传输层失败"
+
+
+def test_timeout_is_transport_error() -> None:
+    """超时/连接重置同属传输层（模型根本没被问到，纠偏无效）。"""
+    def slow(payload):
+        raise TimeoutError("read timed out")
+
+    drv = G.GeminiDriver(base_url="https://x/v1beta", model="m", api_key="k", transport=slow)
+    dec = drv.decide([{"role": "user", "content": "hi"}])
+    assert dec.valid is False
+    assert dec.transport_error is True
+
+
+def test_gemini_error_carries_status_code() -> None:
+    """GeminiError 必须能携带状态码，否则 decide 无法分层归因。"""
+    e = G.GeminiError("x", status_code=429)
+    assert e.status_code == 429
+    assert G.GeminiError("y").status_code is None
 
 
 # ---------------------------------------------------------------- incomplete 语义

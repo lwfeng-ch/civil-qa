@@ -75,9 +75,17 @@ def test_prompt_v5_is_untouched_snapshot():
 
 
 def test_prompt_version_default_unchanged():
+    """默认版本守卫：口径以 `tests/test_prompt_contract.py::test_default_version_is_v5` 为准。
+
+    历史：本用例原断言 v4，但 `app/loop/protocol.py:249-256` 已于 2026-11-24 依据 E1
+    实验证据（v5 相对 v4：gold_cover +0.133、citation_precision +0.055、citation_recall
+    +0.077、kp +0.040，completion −1 题）把默认切到 v5，并保留 `CIVIL_QA_PROMPT=v4`
+    逐位回退。两处守卫一个断言 v4、一个断言 v5 会互相打架，故此处对齐 v5。
+    断言强度不降：仍然禁止默认版本被无声改动。
+    """
     from app.loop.protocol import PROMPT_VERSION
 
-    assert PROMPT_VERSION == "v4", "默认版本不许改（改了就污染所有历史对照）"
+    assert PROMPT_VERSION == "v5", "默认版本改动必须同步 test_prompt_contract 与本用例"
 
 
 # ---------------- 3. Decision.dimensions 容错 ----------------

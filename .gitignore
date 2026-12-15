@@ -63,5 +63,24 @@ tmp/
 
 # pytest 临时目录（含 session 级 tmp，不入库）
 .pytest-tmp/
+# 密钥备份：必须覆盖**三种**命名习惯，否则一次 `git add .` 就会把真 key 推上去。
+# 实测 2026-12-15：工作区存在 `.env.bak-20261214-114032`（连字符），
+# 旧规则只有 `.env.bak.*`（点号），漏网；该文件含 NVIDIA_API_KEY 真值。
 .env.bak.*
+.env.bak-*
 .env.*.bak
+.env.*-bak
+*.env.bak*
+
+# 数据库备份：含真实用户会话、问答正文与密码哈希。
+# 实测 2026-12-15：`data/auth.db.bak-*-shm`、`data/sessions.db.bak-*` 均未被
+# 任何既有规则覆盖（旧规则只排除了 `data/auth.db` 这种精确名）。
+**/*.db.bak*
+**/*.db-*
+data/*.db.*
+
+# data/ 下的整目录快照（实测 56MB，含 corpus.db 等派生产物）。
+# 既有规则只排除了 `data/backup-2026-11-24/` 这一个精确名，
+# 一旦新增日期就漏网，故改为通配。
+data/backup-*/
+data/backups/

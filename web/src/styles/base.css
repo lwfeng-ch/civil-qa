@@ -1,0 +1,136 @@
+/* ════════════════════════════════════════════════════════════════════
+   第 1 层 · base —— 元素默认样式
+   ════════════════════════════════════════════════════════════════════ */
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; }
+
+html {
+  scroll-padding-top: calc(var(--head-h) + var(--sp-4));
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  /* 中文正文 1.6：比 1.75 更接近当代产品的密度，又不像 1.5 那样憋 */
+  line-height: var(--lh-base);
+  /* 关键：中文不加字距。0.012em 累积到 20 个字就是半个字的空隙 */
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  transition: background-color var(--dur-base) var(--ease-in-out), color var(--dur-base) var(--ease-in-out);
+}
+
+/* 氛围层已整体移除（旧版的径向光 / 网格 / 纸颗粒是「旧工具」观感的主要来源之一）。
+   保留这两个伪元素是为了不改变既有 HTML 结构，但不再绘制任何东西。 */
+body::before,
+body::after { content: none; }
+
+::selection { background: var(--accent-soft); color: var(--text); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: var(--radius-full);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+a {
+  color: var(--info);
+  text-decoration: none;
+  transition: color var(--dur-fast) ease-out;
+}
+a:hover { color: var(--text); }
+
+/* 标题一律无衬线。宋体只留给法条原文（.law-text） */
+h1, h2, h3, h4 {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.011em;
+  line-height: var(--lh-tight);
+}
+h1 { font-size: var(--fs-2xl); }
+h2 { font-size: var(--fs-xl); }
+h3 { font-size: var(--fs-lg); }
+
+p { margin: 0; }
+ul, ol { margin: 0; padding: 0; }
+
+code, pre, kbd, samp, .mono {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* 法条原文：全站唯一使用衬线的地方 */
+.law-text {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 1.9;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+/* 焦点：2px 实心环 + 2px 偏移。圆角跟随控件，不再统一 6px */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+:focus:not(:focus-visible) { outline: none; }
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: var(--z-toast);
+  padding: 8px 14px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  transition: top var(--dur-fast) var(--ease-out);
+}
+.skip-link:focus { top: 12px; color: var(--on-accent); }
+
+/* 入场：只做极轻的位移 + 淡入，且只作用于内容块的第一层。
+   旧版 620ms/70ms 错峰在长列表页会让「页面一直在动」，是廉价的来源之一 */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .rise, .main > * { animation: none !important; opacity: 1 !important; transform: none !important; }
+}

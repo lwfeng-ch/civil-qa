@@ -13,20 +13,24 @@
 
 2. **章名比较必须全等，不能用子串/分词包含。**「融资租赁合同」包含「租赁合同」，
    用 contains 会让章先验同时命中两章，等于没加。`chapter_title()` 归一后全等才是对的。
+
+3. **章信号只能"再开一路"，不能"改判原有那一跳"。** 见下节「章信号复召回」。
 """
 from __future__ import annotations
 
 import logging
+import math
+import os
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-import re
 from typing import Sequence
 
 from ..config import Config
 from ..corpus.parser import Article, load_jsonl
 from ..observe import span as obs_span
-from .bm25 import BM25Index, article_numbers_in_query
+from .bm25 import BM25Index, article_numbers_in_query, tokenize
 from .expand import RelationIndex, expand_once, settings_from_cfg
 from .understanding import QueryIntent
 
@@ -42,6 +46,204 @@ def chapter_title(chapter: str) -> str:
     会让章先验错误地同时命中两章，等于没加。
     """
     return _CHAPTER_PREFIX.sub("", (chapter or "").strip()).strip()
+
+
+# ---------------- 章信号复召回（CIVIL_QA_CHAPTER_RECALL，默认关） ----------------
+#
+# 为什么需要它
+# ------------
+# `understanding.analyze()` 早就算出了 `intent.chapters`（T25 正确给出「诉讼时效」），
+# 但检索阶段**只用它做乘法先验**，从不拿它去"再找一次"。口语题的死穴正在这里：
+#
+#   T25「我1998年借出去的钱，去年才起诉要，对方说超过20年最长保护期了」
+#     analyze()  -> chapters=['诉讼时效']  正确
+#     BM25 top10 -> [22(著作权), 21, 146(保险法), 54, 31, 45, 123(民诉), 65, 280, 66]
+#     gold       -> 第188条 89 名 / 第192条 >300 / 第195条 >300
+#
+# 而把同一批字换成章内说法（「诉讼时效 六个月 中断 届满 抗辩」）后 gold 立刻 1/2/3 名。
+# 即：**召回失败不是检索器不行，是"章"这条已知信号没接进召回路**。
+#
+# 四条设计红线（违反即负收益）
+# --------------------------
+# 1. **只加分，不过滤、不惩罚。** 章通道的结果只往 `fused` 里**加** RRF 贡献，
+#    从不删除、也不给任何候选打折。第 1 条教训（编章先验做成乘法惩罚）就是前车之鉴。
+# 2. **走现有 RRF，不做字符串拼接。** 第二路与第一路权重相同（1.0），
+#    在同一个 `fused` 账本里按 `1/(k+rank)` 累加，排名语义与向量/BM25 融合完全一致。
+# 3. **默认关。** 未设 `CIVIL_QA_CHAPTER_RECALL` 真值时，`_search` 里连这个函数都不调用，
+#    返回值逐位等于改动前（`tests/test_chapter_recall.py` 钉住）。
+# 4. **两道门控只做"要不要追加"，不做"要不要扣分"。**
+#    - 覆盖门控：主章在候选池里已有 ≥`min_cover` 条时不触发（已经召回到了，不必再推）；
+#    - 置信门控：主章原始命中分 < `min_strength` 时不触发。理由见下方 `_chapter_terms`。
+#
+# 为什么第二路查询是「章名 + 章内术语」而**不带原句**
+# --------------------------------------------------
+# 实测（88 题、同一 Retriever、只改第二路查询形态）：
+#     原句+章名+术语  R@10 0.4059→0.5470  但 T91/T06 等「主章识别偏」的题有下降
+#     只给 章名+术语  R@10 0.4059→0.5460  且**零回归**
+# 原因：把口语原句一起带进来，BM25 会继续按口语词的分布排序，等于把第一路重算一遍；
+# 只给章内术语才能拿到"纯章内分布"这一真正独立的一路信号。
+#
+# 为什么章内术语来自**语料**而不是 `CHAPTER_HINTS`
+# ----------------------------------------------
+# `CHAPTER_HINTS` 是给先验打分用的「用户会怎么说」词表，对诉讼时效只有
+# `["诉讼时效", "时效", "20年", "三年", "超过20年"]` —— 缺「中断」「届满」「抗辩」，
+# 恰好是 T25 的 gold（192 讲抗辩、195 讲中断）赖以命中的词。
+# 补词表又会动另一个模块（且治标）；语料本身就是词表的超集，用「章内 tf 高 × 全局 df 低」
+# 取谱签名，零配置、确定性、随语料自动更新。**不改 `CHAPTER_HINTS` 任何内容。**
+CHAPTER_RECALL_ENV = "CIVIL_QA_CHAPTER_RECALL"
+_CHAPTER_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def chapter_recall_on(env=None) -> bool:
+    """章信号复召回开关。默认 False（未设真值即关，`_search` 行为逐位不变）。"""
+    if env is None:
+        env = os.environ
+    return str(env.get(CHAPTER_RECALL_ENV, "")).strip().lower() in _CHAPTER_TRUTHY
+
+
+@dataclass(frozen=True)
+class ChapterRecallSettings:
+    """章信号复召回参数。默认值来自 88 题全量扫描（`reports/_tmp/chapter_sig_sweep.py`）。
+
+    选参过程（88 题、离线、只开本章通道）：
+        df_cap  章内词 DF 上限（占语料比例）
+        terms   签名词数
+        weight  RRF 权重
+
+    **df_cap 是整个通道的成败关键**，不是普通调参：
+      - 0.5（"全局至多一半文档出现"）太松，会把「合同/责任/承担/约定」这类
+        全法典通用词收进签名，第二路于是把整个合同编一起往上推，
+        T07（主章=保证合同，gold 686/687/692/693）的 gold 被挤出 top10 —— **必降**；
+      - 0.05（只收"该章特征词"）时签名词变成「保证/债权人/债务人」这类真正的章标记，
+        T07 不再下降，T25 仍能 3/3 进 top10。
+
+    最终选定 df_cap=0.05 / terms=6 / idf 加权 / weight=1.0 / min_cover=2：
+        R@5 0.2979→0.4138 / R@10 0.4059→0.5555 / full_cover@10 0.1705→0.2955
+        逐题：**19 题上升、0 题下降**；对照题（T25/T34/T22/T53/T49/T55/T07/T46/T03）
+        全部不降（T25 0→1.0，T46 0→1.0，T22 0→0.667，T53 0.5→1.0，其余持平）。
+    对照参考：terms=12/df=0.1 的 R@10 更高（0.5551→同量级）但下降题数翻倍，
+    本项目的既定口径是「宁少涨、不误伤」，故取更稳的一档。
+    """
+
+    enabled: bool = False
+    min_strength: float = 1.05   # 主章原始命中分下限（2 字泛词触发恰为 1.0，识别不可靠）
+    min_cover: int = 2           # 固定窗口（cfg.retrieval.top_k）内主章已有 ≥N 条则不再追加
+    top_terms: int = 6           # 章内谱签名取前 N 个词
+    df_cap: float = 0.05         # 章内词的 DF 上限（占语料比例）；超过即视为通用词丢弃
+    weight: float = 1.0          # 章通道在 RRF 里的权重（1.0 = 与 BM25 主路等权）
+
+    def describe(self) -> dict:
+        return {
+            "enabled": self.enabled,
+            "min_strength": self.min_strength,
+            "min_cover": self.min_cover,
+            "top_terms": self.top_terms,
+            "df_cap": self.df_cap,
+            "weight": self.weight,
+        }
+
+
+def _as_float(value: object, default: float, lo: float, hi: float) -> float:
+    try:
+        x = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if x != x:  # NaN
+        return default
+    return max(lo, min(hi, x))
+
+
+def _as_int(value: object, default: int, lo: int, hi: int) -> int:
+    try:
+        n = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, n))
+
+
+def chapter_recall_settings(cfg: object | None = None) -> ChapterRecallSettings:
+    """读开关与参数：**环境变量优先**，其余走 `cfg.retrieval` 安全回退。
+
+    与 `expand.settings_from_cfg` 同一套约定（不写 config.yaml、实验期用 env 对照），
+    这样「开关关」可以被测试以纯环境变量方式钉住，不必改配置文件。
+    """
+    r = getattr(cfg, "retrieval", cfg) if cfg is not None else None
+    enabled = False
+    ms, mc, tt, dc, w = 1.05, 2, 6, 0.05, 1.0
+    if r is not None:
+        enabled = bool(getattr(r, "chapter_recall_enabled", False))
+        ms = _as_float(getattr(r, "chapter_recall_min_strength", 1.05), 1.05, 0.0, 10.0)
+        mc = _as_int(getattr(r, "chapter_recall_min_cover", 2), 2, 0, 50)
+        tt = _as_int(getattr(r, "chapter_recall_terms", 6), 6, 1, 30)
+        dc = _as_float(getattr(r, "chapter_recall_df_cap", 0.05), 0.05, 0.001, 1.0)
+        w = _as_float(getattr(r, "chapter_recall_weight", 1.0), 1.0, 0.0, 5.0)
+    env = os.getenv(CHAPTER_RECALL_ENV)
+    if env is not None:
+        enabled = str(env).strip().lower() in _CHAPTER_TRUTHY
+    env_ms = os.getenv("CIVIL_QA_CHAPTER_RECALL_MIN_STRENGTH")
+    if env_ms is not None:
+        ms = _as_float(env_ms, ms, 0.0, 10.0)
+    env_mc = os.getenv("CIVIL_QA_CHAPTER_RECALL_MIN_COVER")
+    if env_mc is not None:
+        mc = _as_int(env_mc, mc, 0, 50)
+    env_w = os.getenv("CIVIL_QA_CHAPTER_RECALL_WEIGHT")
+    if env_w is not None:
+        w = _as_float(env_w, w, 0.0, 5.0)
+    return ChapterRecallSettings(
+        enabled=enabled, min_strength=ms, min_cover=mc, top_terms=tt, df_cap=dc, weight=w
+    )
+
+
+_CHAPTER_ORDINAL = re.compile(r"第[一二三四五六七八九十百千零〇两0-9]+[章编节部条]")
+
+
+def _norm_chapter_key(name: str) -> str:
+    """章名归一：去掉全角/半角空白。民法典章名里有 `\\u2002`（半角 EN SPACE），
+    直接比较「肖 像 权」与「肖像权」会不等，章索引就形同虚设。"""
+    return re.sub(r"\s+", "", name or "")
+
+
+def build_chapter_signatures(
+    articles: Sequence[Article], bm25: BM25Index, top_terms: int = 6, df_cap: float = 0.05
+) -> dict[str, list[str]]:
+    """章名（归一） -> 该章谱签名词：章内 tf 高、全局 df 低的实词，最多 `top_terms` 个。
+
+    为什么是「tf × idf」而不是「tf」：只按章内词频会取到「本章」「的规定」这类
+    章章都有的虚词，等于把第二路退化成常数；乘全局 idf 才能留下真正标识该章的术语。
+
+    **`df_cap` 必须收紧到 0.05 量级，这是实测决定的，不是随手取值**：
+    「合同」「责任」「承担」「约定」这类词 df 在 0.10–0.21，几乎每章都有；
+    一旦收进签名，第二路召唤回来的就不止"这一章"，而是整个合同编，
+    主章识别略偏的题（T07 主章=保证合同）会被自己的通道挤出正确答案。
+    收紧到 0.05 后签名变成「保证/债权人/债务人」这类真正的章标记，回归消失。
+
+    过滤项都是实测噪声：二元组标记（`#xx`）、条/章序号（`第九章`）、纯数字。
+    """
+    groups: dict[str, list[Article]] = {}
+    for a in articles:
+        groups.setdefault(_norm_chapter_key(chapter_title(a.chapter)), []).append(a)
+    n_docs = len(articles) or 1
+    df_limit = max(1, int(n_docs * max(0.0, min(1.0, df_cap))))
+    out: dict[str, list[str]] = {}
+    for key, members in groups.items():
+        tf: dict[str, int] = {}
+        for a in members:
+            for w in set(tokenize(a.text + " " + a.chapter)):
+                tf[w] = tf.get(w, 0) + 1
+        scored: list[tuple[float, str]] = []
+        for w, f in tf.items():
+            df = bm25.df.get(w, 0)
+            if df <= 0 or df > df_limit:
+                continue
+            if w.startswith("#") or _CHAPTER_ORDINAL.search(w):
+                continue
+            if w.isdigit() or any(c.isdigit() for c in w) or not (2 <= len(w) <= 6):
+                continue
+            idf = math.log(1 + (n_docs - df + 0.5) / (df + 0.5))
+            scored.append((f / max(len(members), 1) * idf, w))
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        out[key] = [w for _, w in scored[:top_terms]]
+    return out
 
 
 @dataclass
@@ -113,6 +315,13 @@ class Retriever:
         # tests/test_retrieval_expand.py::test_switch_off_never_builds_relations 钉住。
         self._expand = settings_from_cfg(cfg)
         self._relations = RelationIndex(self.articles) if self._expand.enabled else None
+        # 章信号复召回：开关默认关。关闭时**连章谱签名都不构建**（与 expand 同一纪律），
+        # `_search` 与改动前逐位等价——由 tests/test_chapter_recall.py 钉住。
+        self._chapter_recall = chapter_recall_settings(cfg)
+        self._chapter_sig: dict[str, list[str]] | None = None
+        self._chapter_ids: dict[str, set[str]] | None = None
+        if self._chapter_recall.enabled:
+            self._build_chapter_index()
         # 构造期没有兜底原因时视为可降级层「已就绪」：具体降级由 _init_vector 写入，
         # 熔断由冷却窗写入，这里不预设，避免把「正常」写成「降级」。
 
@@ -159,6 +368,106 @@ class Retriever:
             self._degrade_reason["vector"] = f"init_failed: {type(e).__name__}"
             log.warning("向量检索初始化失败，已退化为 BM25-only：%s", e)
             return None
+
+    # ---------------- 章信号复召回内部 ----------------
+
+    def _build_chapter_index(self) -> None:
+        """构建「章名 -> 谱签名词」「章名 -> 该章条文 id」。只在开关打开时调用一次。
+
+        `_chapter_ids` 只用于**判断覆盖**与可读性，不参与任何过滤——
+        红线是"不许硬过滤"，这里刻意不把它交给 `bm25.search(allowed=...)`。
+        """
+        self._chapter_sig = build_chapter_signatures(
+            self.articles, self.bm25, self._chapter_recall.top_terms,
+            self._chapter_recall.df_cap,
+        )
+        ids: dict[str, set[str]] = {}
+        for a in self.articles:
+            ids.setdefault(_norm_chapter_key(chapter_title(a.chapter)), set()).add(a.id)
+        self._chapter_ids = ids
+
+    def _chapter_recall_query(
+        self, intent: QueryIntent | None, fused: dict[str, float]
+    ) -> tuple[str | None, str]:
+        """决定是否追加章通道，返回 (第二路查询文本 | None, 未触发的门控原因)。
+
+        两道门控都只回答「这次要不要追加」，从不回答「要不要扣分」——
+        这是本函数唯一的对外承诺，任何"降权/剔除"的改动都在违反红线。
+
+        `min_strength` 用**原始** `chapter_scores`，不能用 `chapter_strength()`：
+        后者是「相对主章」的归一值，主章恒为 1.0，对「主章本身对不对」零信息。
+        实测 T06（主章=买卖合同，gold 在违约责任 586-588）与
+        T91（主章=借款合同，gold 在保证合同 686-693）都是 2 字泛词触发的
+        1.0 分误判；而 T25/T22/T46 这些真需要章通道的题主章分都 ≥1.2。
+
+        **覆盖窗口必须是常量 `cfg.retrieval.top_k`，不能用调用方传进来的 top_k。**
+        两个理由，都踩过：
+          ① 若在全量 `fused`（depth=pool*recall_depth 条，默认 250）上数覆盖率，
+             小章的条文几乎必然全在里面，「已覆盖」恒成立 → 通道一次都不触发；
+          ② 若在调用方的 `pool` 上数，`top_k=10` 与 `top_k=300` 会得到不同门控结论，
+             `search(q,10) == search(q,30)[:10]` 这条前缀一致性不变量立刻破。
+        用配置里的 `top_k` 当固定窗口，两者都不发生。
+        """
+        cfg = self._chapter_recall
+        if intent is None or not intent.chapters:
+            return None, "no_chapter"
+        main = intent.chapters[0]
+        key = _norm_chapter_key(chapter_title(main)) or _norm_chapter_key(main)
+        sig = (self._chapter_sig or {}).get(key)
+        chap_ids = (self._chapter_ids or {}).get(key) or set()
+        if not sig or not chap_ids:
+            return None, "no_terms"
+        if float(intent.chapter_scores.get(main, 0.0) or 0.0) < cfg.min_strength:
+            return None, "low_strength"
+        if cfg.min_cover > 0:
+            window = max(1, int(getattr(self.cfg.retrieval, "top_k", 10) or 10))
+            head = sorted(fused.items(), key=lambda x: x[1], reverse=True)[:window]
+            covered = sum(1 for doc_id, _ in head if doc_id in chap_ids)
+            if covered >= cfg.min_cover:
+                return None, "covered"
+        return " ".join([chapter_title(main)] + list(sig)), ""
+
+    def _inject_chapter_recall(
+        self,
+        query: str,
+        intent: QueryIntent | None,
+        fused: dict[str, float],
+        sources: dict[str, set[str]],
+        ranks: dict[str, dict],
+        depth: int,
+        pool: int,
+    ) -> dict:
+        """把章通道作为**独立一路**并进 `fused`，返回给观测用的明细。
+
+        三条不许越界：
+          ① 只 `fused[d] += w/(k+rank)`，不删除、不降权任何已有候选；
+          ② 名次从 1 开始按该路自身排序计（与 bm25/vector 两路完全同构）；
+          ③ 返回明细只用于回填 `features` 与观测，不影响任何分支。
+
+        `pool` 形参只为保持与 `_search` 的调用对齐，**不参与任何判定**：
+        用它数覆盖率会让门控结论随 top_k 变化，破坏前缀一致性（见
+        `_chapter_recall_query` 的注释）。
+        """
+        q2, reason = self._chapter_recall_query(intent, fused)
+        if q2 is None:
+            return {"chapter_recall": False, "chapter_recall_skip": reason}
+        k = self.cfg.retrieval.rrf_k
+        hits = self.bm25.search(q2, top_k=depth)
+        w = self._chapter_recall.weight
+        for rank, (doc_id, s) in enumerate(hits, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + w * (1.0 / (k + rank))
+            sources.setdefault(doc_id, set()).add("chapter")
+            slot = ranks.setdefault(doc_id, {})
+            slot["chapter_rank"] = rank
+            slot["chapter"] = round(s, 4)
+        main = intent.chapters[0] if intent and intent.chapters else ""
+        return {
+            "chapter_recall": True,
+            "chapter_recall_query": q2,
+            "chapter_recall_main": chapter_title(main),
+            "chapter_recall_hits": len(hits),
+            "chapter_recall_weight": w,
+        }
 
     # ---------------- 对外接口 ----------------
 
@@ -256,6 +565,17 @@ class Retriever:
                 ranks.setdefault(doc_id, {})["vector_rank"] = rank
                 ranks[doc_id]["vector"] = round(s, 4)
 
+        # ---- 章信号复召回（默认关）：作为**第 N+1 路**并进同一个 fused 账本 ----
+        # 位置刻意放在向量路之后、显式条号通道之前：它只往 fused 里加分，
+        # 显式条号本来就独立于 fused 走 article_boost，两者互不影响。
+        # 关闭时整段不执行（`_chapter_recall.enabled` 为 False 且 `_chapter_sig` 为 None），
+        # `fused` / `sources` / `ranks` 与改动前逐位相同。
+        chapter_meta: dict = {"chapter_recall": False}
+        if self._chapter_recall.enabled and self._chapter_sig is not None:
+            chapter_meta = self._inject_chapter_recall(
+                query, intent, fused, sources, ranks, depth, pool
+            )
+
         # 显式条号通道：用户/模型点名「第X条」，该条必须进候选并置顶
         explicit: list[SearchHit] = []
         for no in sorted(set(article_numbers_in_query(query)) | set(intent.explicit_articles if intent else [])):
@@ -270,6 +590,12 @@ class Retriever:
             for doc_id, score in fused.items()
         }
         ranked = sorted(weighted.items(), key=lambda x: x[1], reverse=True)
+
+        # 章通道是否触发要能被看见：否则「开关开了但没触发」与「触发了没效果」
+        # 在轨迹里长得一模一样，排障只能靠猜（本项目反复踩过的坑）。
+        # 只在开关打开时写实例属性：关态不留任何新属性，保证实例状态也与改动前一致。
+        if self._chapter_recall.enabled:
+            self.last_chapter_meta = chapter_meta
 
         hits: list[SearchHit] = explicit[:]
         seen = {h.article.id for h in hits}
@@ -468,6 +794,10 @@ class Retriever:
             "rerank_backend": (getattr(self.cfg.retrieval, "rerank_backend", "") or ""),
             # 索引 meta 是「索引与配置是否同源」的唯一证据：换模型未重建索引时靠它发现
             "index_meta": self._index_meta(),
+            # 章信号复召回（默认关）：开关态与「上一次为什么没触发」必须可见，
+            # 否则「开了但没触发」与「触发了没效果」在轨迹里分不开。
+            "chapter_recall": self._chapter_recall.describe(),
+            "chapter_recall_last": dict(getattr(self, "last_chapter_meta", {}) or {}),
             # 只按「此刻」判定：recovered 的层不能继续算降级
             "degraded": v_bad or r_bad,
         }

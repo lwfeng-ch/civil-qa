@@ -2,6 +2,10 @@
 
 与 QA 接口共用同一个 FastAPI 进程（同端口启动），因此不存在跨服务鉴权与时钟偏差问题；
 数据源只有两个：观测库 data/observability.db（运行事实）与 data/sessions.db（会话事实）。
+
+权限：只读端点要求 `monitor.read`（auditor 也有），`POST /prune` 要求 `monitor.admin`
+（不可逆操作，只给管理员）。router 级不再挂粗粒度 `require_admin`——那会让 auditor
+这个「只读追溯」角色无法使用监控平台，而它正是该角色的主要用途。
 """
 from __future__ import annotations
 
@@ -9,8 +13,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..auth.deps import require_permission
 from ..chat.store import ChatStore
 from ..observe import get_store
 from ..observe.store import ObsStore
@@ -18,7 +23,26 @@ from ..observe.store import ObsStore
 ROOT = Path(__file__).resolve().parent.parent.parent
 router = APIRouter(prefix="/api/monitor", tags=["monitor"])
 
-_sessions = ChatStore(ROOT / "data" / "sessions.db")
+_read = Depends(require_permission("monitor.read"))
+_admin = Depends(require_permission("monitor.admin"))
+
+_sessions: ChatStore | None = None
+
+
+def _session_store() -> ChatStore:
+    """会话库**惰性**打开。
+
+    模块导入期就 `ChatStore(ROOT/"data"/"sessions.db")` 会在 `CIVIL_QA_SESSIONS_DB`
+    已设置（测试隔离）时仍然去建真实库，正是 2026-12-13 那次「测试污染生产库」的
+    同型缺陷。改为首次调用时走 `app.api.runtime.store()`，与问答链路用同一个实例与
+    同一个路径来源，两条链路的口径不会再分叉。
+    """
+    global _sessions
+    if _sessions is None:
+        from .runtime import store as _runtime_store
+
+        _sessions = _runtime_store()
+    return _sessions
 
 
 def _obs() -> ObsStore:
@@ -49,11 +73,11 @@ def _decode_span(span: dict) -> dict:
 # ---------------- 状态 ----------------
 
 @router.get("/status")
-def obs_status() -> dict:
+def obs_status(_: dict = _read) -> dict:
     store = get_store()
     base = {
         "enabled": store is not None,
-        "sessions": len(_sessions.recent(500)),
+        "sessions": len(_session_store().recent(500)),
     }
     if store is None:
         base["hint"] = "观测层被关闭；把 config.yaml 的 observability.enabled 改回 true 即可"
@@ -65,12 +89,16 @@ def obs_status() -> dict:
 # ---------------- 指标看板 ----------------
 
 @router.get("/overview")
-def overview(hours: float = Query(24, gt=0, le=24 * 90)) -> dict:
+def overview(hours: float = Query(24, gt=0, le=24 * 90), _: dict = _read) -> dict:
     return _obs().overview(hours)
 
 
 @router.get("/timeseries")
-def timeseries(hours: float = Query(24, gt=0, le=24 * 90), buckets: int = Query(24, ge=4, le=96)) -> dict:
+def timeseries(
+    hours: float = Query(24, gt=0, le=24 * 90),
+    buckets: int = Query(24, ge=4, le=96),
+    _: dict = _read,
+) -> dict:
     return _obs().timeseries(hours, buckets)
 
 
@@ -84,6 +112,7 @@ def list_traces(
     hours: float = Query(0, ge=0, le=24 * 365),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    _: dict = _read,
 ) -> dict:
     import time
 
@@ -92,7 +121,7 @@ def list_traces(
 
 
 @router.get("/trace/{trace_id}")
-def get_trace(trace_id: str) -> dict:
+def get_trace(trace_id: str, _: dict = _read) -> dict:
     data = _obs().get_trace(trace_id)
     if data is None:
         raise HTTPException(404, "链路不存在")
@@ -111,6 +140,7 @@ def list_calls(
     hours: float = Query(0, ge=0, le=24 * 365),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    _: dict = _read,
 ) -> dict:
     import time
 
@@ -119,7 +149,7 @@ def list_calls(
 
 
 @router.get("/call/{span_id}")
-def get_call(span_id: str) -> dict:
+def get_call(span_id: str, _: dict = _read) -> dict:
     data = _obs().get_call(span_id)
     if data is None:
         raise HTTPException(404, "调用记录不存在")
@@ -129,9 +159,11 @@ def get_call(span_id: str) -> dict:
 # ---------------- 会话与问答记录 ----------------
 
 @router.get("/sessions")
-def list_sessions(limit: int = Query(50, ge=1, le=200), q: str = "") -> dict:
+def list_sessions(
+    limit: int = Query(50, ge=1, le=200), q: str = "", _: dict = _read
+) -> dict:
     """会话列表：标题与消息数来自业务库，状态与耗时来自观测库。"""
-    items = _sessions.recent(max(limit, 200))
+    items = _session_store().recent(max(limit, 200))
     display = []
     for s in items:
         title = s.get("title") or ""
@@ -155,10 +187,11 @@ def list_sessions(limit: int = Query(50, ge=1, le=200), q: str = "") -> dict:
 
 
 @router.get("/session/{session_id}")
-def get_session(session_id: str) -> dict:
-    if not _sessions.exists(session_id):
+def get_session(session_id: str, _: dict = _read) -> dict:
+    st = _session_store()
+    if not st.exists(session_id):
         raise HTTPException(404, "会话不存在")
-    messages = _sessions.messages(session_id)
+    messages = st.messages(session_id)
     store = get_store()
     rows = store.traces_for_session(session_id) if store is not None else []
     return {
@@ -178,6 +211,8 @@ def get_session(session_id: str) -> dict:
 # ---------------- 维护 ----------------
 
 @router.post("/prune")
-def prune(days: float = Query(30, ge=0), vacuum: bool = False) -> dict:
+def prune(
+    days: float = Query(30, ge=0), vacuum: bool = False, _: dict = _admin
+) -> dict:
     """清理过期观测数据。业务会话库不受影响。"""
     return _obs().prune(days=days, vacuum=vacuum)

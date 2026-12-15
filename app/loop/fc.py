@@ -158,22 +158,32 @@ class FCDriver:
 
     def decide(self, messages: list[dict], runtime: Any) -> Decision:
         self.last_fallback_reason = ""
+        import time
+
+        deadline_ts = float(getattr(runtime, "deadline_ts", 0.0) or 0.0)
+        if deadline_ts and time.time() >= deadline_ts:
+            return Decision(
+                "", {}, "", valid=False,
+                error="deadline_exceeded: 总耗时超过 wall_time 上限",
+                transport_error=True,
+            )
         try:
-            return decision_from_response(self._send(messages))
+            return decision_from_response(self._send(messages, deadline_ts=deadline_ts))
         except FCFallback as e:
             self.last_fallback_reason = str(e)
         except Exception as e:  # noqa: BLE001 - 传输层任何异常都只能降级，不能让主流程崩
             self.last_fallback_reason = f"{type(e).__name__}: {e}"
         return self.inner.decide(messages, runtime)
 
-    def _send(self, messages: list[dict]) -> Any:
+    def _send(self, messages: list[dict], deadline_ts: float = 0.0) -> Any:
         if self.transport is not None:
             return self.transport(messages, tools_schema())
-        return self._http_send(messages)
+        return self._http_send(messages, deadline_ts=deadline_ts)
 
-    def _http_send(self, messages: list[dict]) -> Any:
+    def _http_send(self, messages: list[dict], deadline_ts: float = 0.0) -> Any:
         """真实 FC 请求。本轮范围不触网，测试一律注入 transport。"""
         from ..net import new_client
+        import time
 
         inner = self.inner
         base_url = getattr(inner, "base_url", "")
@@ -190,7 +200,13 @@ class FCDriver:
         }
         url = f"{base_url.rstrip('/')}/chat/completions"
         headers = inner._headers() if hasattr(inner, "_headers") else {}
-        with new_client(getattr(inner, "timeout_s", 120.0)) as client:
+        timeout_s = float(getattr(inner, "timeout_s", 120.0))
+        if deadline_ts:
+            remaining = deadline_ts - time.time()
+            if remaining <= 0:
+                raise FCFallback("deadline_exceeded: 总耗时超过 wall_time 上限")
+            timeout_s = max(0.5, min(timeout_s, remaining))
+        with new_client(timeout_s) as client:
             r = client.post(url, headers=headers, json=payload)
         if r.status_code >= 400:
             raise FCFallback(f"HTTP {r.status_code}: {(r.text or '')[:200]}")

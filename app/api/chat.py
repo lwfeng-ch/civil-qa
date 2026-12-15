@@ -9,7 +9,14 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from ..auth.deps import auth_store, require_owner
-from ..guard import ServiceDegraded, limiter, semaphore
+from ..guard import (
+    ServiceDegraded,
+    backend_configured,
+    guard_allow,
+    guard_usage_on,
+    semaphore,
+    usage_backend,
+)
 from ..guard.quota import exceeded, retry_after_s
 from ..loop.engine import RunResult
 from ..observe.context import trace as observe_trace
@@ -100,12 +107,26 @@ def _ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _bump_usage(owner: str, requests: int = 0, tokens: int = 0) -> None:
+    """用度累加入口：后端开启写共享库（异常已在后端内吃掉），否则原 auth.db 路径。"""
+    if backend_configured():
+        backend = usage_backend()
+        if backend is not None:
+            backend.bump(owner, requests=requests, tokens=tokens)
+            return
+    auth_store().bump_usage(owner, requests=requests, tokens=tokens)
+
+
 def _rate_block(owner: str, ip: str) -> bool:
-    """owner 与 IP 两个桶都要通过：匿名 owner 删 Cookie 就是新身份。"""
+    """owner 与 IP 两个桶都要通过：匿名 owner 删 Cookie 就是新身份。
+
+    跨进程桶是可选后端（`CIVIL_QA_GUARD_BACKEND=sqlite`）：开关关时 guard_allow
+    直接落回进程内 Limiter，与引入后端之前是同一条路径。
+    """
     g = cfg().guard
     if not g.enabled:
         return False
-    ok, _scope = limiter().allow(owner, ip)
+    ok, _scope = guard_allow(owner, ip, g)
     return not ok
 
 
@@ -113,7 +134,7 @@ def _quota_block(owner: str) -> tuple[str, int] | None:
     g = cfg().guard
     if not g.enabled:
         return None
-    scope = exceeded(auth_store().usage_on(owner), g)
+    scope = exceeded(guard_usage_on(owner), g)
     if scope:
         return scope, retry_after_s()
     return None
@@ -310,7 +331,7 @@ def chat(req: ChatReq, request: Request) -> dict:
             return {"session_id": sid, "message_id": message_id, "result": res.to_dict()}
 
         if g.enabled:
-            auth_store().bump_usage(owner, requests=1)
+            _bump_usage(owner, requests=1)
 
         try:
             res = make_engine(req.mode).run(question, session_id=sid, history=history)
@@ -318,7 +339,7 @@ def chat(req: ChatReq, request: Request) -> dict:
             res = _degraded_traced(question, sid)
 
         if g.enabled:
-            auth_store().bump_usage(owner, tokens=res.tokens)
+            _bump_usage(owner, tokens=res.tokens)
 
         # 先脱敏再检查：输出检查看的是实际会落库、会展示的文本
         answer, _ = _mask(res.answer)
@@ -385,13 +406,13 @@ def chat_stream(question: str, request: Request, session_id: str = "", mode: str
             try:
                 store().append(sid, "user", q_text)
                 if cfg().guard.enabled:
-                    auth_store().bump_usage(owner, requests=1)
+                    _bump_usage(owner, requests=1)
                 try:
                     res = make_engine(mode).run(q_text, session_id=sid, history=history, on_event=sink)
                 except ServiceDegraded:
                     res = _degraded_traced(q_text, sid)
                 if cfg().guard.enabled:
-                    auth_store().bump_usage(owner, tokens=res.tokens)
+                    _bump_usage(owner, tokens=res.tokens)
                 answer, _ = _mask(res.answer)
                 answer, out_rule = _finalize_answer(q_text, answer, cfg().safety.warn_suffix, v)
                 # 只有原本通过的答案才被降级为 blocked：degraded/error 的诊断信息不能被覆盖

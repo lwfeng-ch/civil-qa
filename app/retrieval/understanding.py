@@ -28,6 +28,7 @@ T03 = 租赁合同 + 离婚 + 遗嘱）。早期 `_prior()` 对「任一命中�
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -168,6 +169,48 @@ CHAPTER_HINTS: list[tuple[str, list[str]]] = [
     ("遗产的处理", ["丧偶儿媳", "丧偶女婿", "遗赠扶养", "扶养协议", "遗产分割"]),
 ]
 
+# ---------------- C3 场景词降权（默认关，2026-11-24） ----------------
+#
+# 为什么需要它：`DOMAIN_KEYWORDS` / `CHAPTER_HINTS` 里混进了一批**场景词**——
+# 它们只说明「事情发生在哪」，不说明「争议属于哪个法律部门」。而 `_prior()`
+# (hybrid.py:543-583) 只做「编/章命中就加分」，于是场景词一旦命中就直接抬升
+# 编先验，把检索带偏。这正是 `docs/specs/优化方案与优先级-2026-11-24.md` 的
+# P3「法域跑偏」：T02 被「保险公司」带向保险法、T34 被「录音制品」带向著作权法、
+# T22 好意同乘召回消保法/个保法。
+#
+# 实测证据（本轮，关闭态）：
+#   analyze("保险公司拒赔怎么办") -> top_domain=侵权责任编（被「保险」带动）
+#   analyze("录音制品被侵权")     -> chapters=['肖 像 权']（被「录音」带动）
+#
+# 边界（刻意保守）：
+#   1. **默认关**：未设 `CIVIL_QA_SCENE_DOWNWEIGHT` 真值时，analyze() 输出逐位不变；
+#   2. 只影响**先验加分**，不影响 BM25 词法召回（治跑偏不能顺手把召回路掐死）；
+#   3. 词表只收**已核实在 DOMAIN_KEYWORDS / CHAPTER_HINTS 中真实存在**的场景词，
+#      不凭想象扩张——多收一个词就会无声改变一次分析结果。
+SCENE_WORDS = frozenset({
+    "保险",        # 侵权责任编:99（T02 被「保险公司」带向保险法；`w in q` 子串匹配已覆盖「保险公司」）
+    "平台",        # 合同编:68 / 责任主体的特殊规定:154
+    "社交平台",    # 人格权编:76 / 名誉权和荣誉权:140
+    "商家",        # 合同编:68
+    "录音",        # 人格权编:77 / 肖 像 权:141（T34 被「录音制品」带向著作权法；子串匹配已覆盖「录音制品」）
+    "快递",        # 侵权责任编:98 / 责任主体的特殊规定:154
+    "外卖",        # 侵权责任编:98 / 责任主体的特殊规定:154
+    "骑手",        # 侵权责任编:98 / 责任主体的特殊规定:154
+    "医院",        # 侵权责任编:103 / 医疗损害责任:136
+})
+
+SCENE_DOWNWEIGHT_ENV = "CIVIL_QA_SCENE_DOWNWEIGHT"
+
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def scene_downweight_on(env=None) -> bool:
+    """场景词降权开关是否打开。默认 False（未设真值即关，行为逐位不变）。"""
+    if env is None:
+        env = os.environ
+    return str(env.get(SCENE_DOWNWEIGHT_ENV, "")).strip().lower() in _TRUTHY_ENV_VALUES
+
+
 # 章触发词的权重口径：长词比短词更具判别力，泛词（"合同""事故"）几乎不提供定位信息。
 # 2 字词给 1.0 是基准；每多 1 字 +0.2；超过 8 字的极长词封顶，避免一个长句短语压过所有线索。
 def _hint_weight(word: str) -> float:
@@ -177,6 +220,35 @@ def _hint_weight(word: str) -> float:
 PROCEDURAL_HINTS = ["起诉", "立案", "管辖", "上诉", "执行", "仲裁", "证据", "举证"]
 
 _ARTICLE_RE = re.compile(r"第\s*([0-9]+|[一二三四五六七八九十百千零〇两]+)\s*条")
+
+#: 「争点法域可判定」的占比阈值。**唯一事实源**：`domain_routing.DOMAIN_RATIO_THRESHOLD`
+#: 从这里 re-export，不再各写一个 0.5（两处各写一个常量，改一处就会静默漂移）。
+DOMAIN_RATIO_THRESHOLD = 0.5
+
+
+def focus_domain(intent: "QueryIntent | None") -> str | None:
+    """争点法域可判定时返回编名，否则 None。
+
+    判据（与改造前的 `domain_routing.focus_part` 逐条相同）：编先验非空、
+    top 得分占比 ≥ `DOMAIN_RATIO_THRESHOLD`、且没有并列最高。
+
+    放在 `understanding` 而不是 `domain_routing`：模块依赖方向是
+    `loop → retrieval`，反过来 import 会在 `understanding` 被检索层单独
+    引入时造成环。`domain_routing.focus_part` 保留为薄包装（纯转发），
+    既有 import 与测试全部照旧。
+    """
+    if intent is None:
+        return None
+    domains = list(getattr(intent, "domains", []) or [])
+    if not domains:
+        return None
+    top_name, top_score = domains[0]
+    total = sum(s for _, s in domains) or 1.0
+    if top_score / total < DOMAIN_RATIO_THRESHOLD:
+        return None
+    if len(domains) > 1 and domains[1][1] == top_score:
+        return None
+    return str(top_name)
 
 
 @dataclass
@@ -220,6 +292,38 @@ class QueryIntent:
         volume = min(1.0, hits / 3.0)
         return round(concentration * (0.5 + 0.5 * volume), 3)
 
+    @property
+    def route(self) -> str:
+        """检索路由的**确定性**取值，供检索层、路由层与用户文案共用。
+
+        为什么必须只有一个来源（2026-12-15 定位到的缺陷）：
+        「这次有没有识别出明确案由」这件事原先被**三处各自推断**：
+
+          1. `hybrid._prior`：`intent.domains` 非空即加编先验；
+          2. `domain_routing.focus_part`：另用 `top_score/total ≥ 0.5` 且不并列；
+          3. 前端 `Chat.vue` 的 `describe()`：只看 `domains` 是否为空。
+
+        三者口径不同，于是出现自相矛盾的界面：题面「楼上装修噪音扰民」的
+        `domains` 为空、`chapters=['相邻关系']`，章先验**实际生效**（检索确实
+        按相邻关系加权了），但界面照样打印「未识别出明确案由，按通用检索处理」。
+        这不是文案小瑕疵——它让「系统到底凭什幺检索」这件事无法从界面复核，
+        而本项目的立论正是「每一步判定都可复算」。
+
+        取值与 `_prior` 的真实行为一一对应，不是另立一套阈值：
+
+          - `focused`      ：编先验生效（`demains` 非空、top 占比 ≥ 阈值且不并列）
+          - `chapter_only` ：编先验不生效、章先验生效（只有章线索）
+          - `generic`      ：两者都不生效，纯 BM25/向量检索
+
+        注意 `focused` 的判据与 `domain_routing.focus_part` 共用同一个函数
+        （`focus_domain`），不在这里重算一遍阈值。
+        """
+        if focus_domain(self) is not None:
+            return "focused"
+        if getattr(self, "chapter_scores", None):
+            return "chapter_only"
+        return "generic"
+
     def to_dict(self) -> dict:
         return {
             "question": self.question,
@@ -228,6 +332,9 @@ class QueryIntent:
             "chapter_scores": {k: round(v, 2) for k, v in self.chapter_scores.items()},
             "top_domain": self.top_domain,
             "confidence": self.confidence,
+            # 路由结论与「案由是否明确」的唯一事实源：前端文案、trace 归因、
+            # domain_routing 的过滤判定都读它，避免三处各算一遍（见 property 注释）。
+            "route": self.route,
             "explicit_articles": self.explicit_articles,
             "procedural": self.procedural,
             "matched_terms": self.matched_terms,
@@ -239,9 +346,13 @@ def analyze(question: str) -> QueryIntent:
     scores: dict[str, float] = {}
     matched: dict[str, list[str]] = {}
 
+    scene_off = scene_downweight_on()
     for domain, words in DOMAIN_KEYWORDS.items():
         for w in words:
             if w in q:
+                # C3：场景词不参与编先验打分（默认关，关闭时此分支恒不触发）
+                if scene_off and w in SCENE_WORDS:
+                    continue
                 # 长词更具判别力：「建筑物区分所有权」比「合同」更能定位
                 scores[domain] = scores.get(domain, 0.0) + (1.0 + 0.15 * (len(w) - 2))
                 matched.setdefault(domain, []).append(w)
@@ -255,6 +366,9 @@ def analyze(question: str) -> QueryIntent:
         best = 0.0
         for w in words:
             if w in q:
+                # C3：场景词不参与章先验打分（默认关，关闭时此分支恒不触发）
+                if scene_off and w in SCENE_WORDS:
+                    continue
                 best = max(best, _hint_weight(w))
         if best > 0:
             chapter_scores[name] = round(best, 2)

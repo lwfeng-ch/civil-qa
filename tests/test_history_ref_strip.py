@@ -9,8 +9,6 @@ citations 字段，不受剥离影响。
 """
 from __future__ import annotations
 
-import pytest
-
 from app.verify.verdict import strip_ref_tags
 
 

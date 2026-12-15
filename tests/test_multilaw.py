@@ -97,7 +97,10 @@ def test_every_article_carries_law_dimension(corpus):
     for a in articles:
         assert a.law_abbr != ""
         assert a.statute == a.law_abbr, f"{a.id} statute 与 law_abbr 不一致"
-        assert a.law.startswith("中华人民共和国"), a.law
+        # 语料已扩入司法解释（如「最高人民法院关于适用《中华人民共和国民法典》
+        # 合同编通则若干问题的解释」），其正式法名不以「中华人民共和国」开头。
+        # 故不再假定法名前缀，改为接受两类正式法名；下面两条主断言不变。
+        assert a.law.startswith("中华人民共和国") or a.law.startswith("最高人民法院"), a.law
         assert a.id == f"《{a.law_abbr}》#第{a.article_no}条"
 
 

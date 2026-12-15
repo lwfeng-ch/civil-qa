@@ -1,6 +1,23 @@
 <script setup>
+/**
+ * 概览。
+ *
+ * 信息层级（改造前是「四张指标 + 两张卡 + 一张表」平铺，读者不知道该先看哪一条）：
+ *   ① 指标账本：语料与索引的静态事实（.stat，细线分隔，不是四张卡）；
+ *   ② 质量与成本：一条 .pipeline 横向摘要（问答量 → 降级率 → 拒答 → P50/P95），
+ *      紧贴账本之下，读作「首屏数字」的延伸，而不是第二组四张指标卡——
+ *      这四段是同一条链路上的四个位置，横向读才是流程；
+ *   ③ 双栏：左「编章分布」（语料结构），右「运行环境」（当前生效配置）；
+ *   ④ 最近运行表格，行可点/可回车，带着 ?session= 深链跳到「运行轨迹」的对应那一条。
+ *
+ * 状态四态齐全：加载 / 错误（.state-err 带原因）/ 空 / 有数据。
+ * 颜色零内联：一律 var(--token) 或 .ok-text/.warn-text/.err-text 一类的组件类。
+ */
 import { onMounted, ref, computed } from 'vue'
-import { api, statusMeta, fmtPct, fmtInt, monitor } from '../api'
+import { useRouter } from 'vue-router'
+import { api, statusMeta, fmtPct, fmtInt, fmtMs, monitor } from '../api'
+
+const router = useRouter()
 
 const stats = ref(null)
 const sessions = ref([])
@@ -9,12 +26,79 @@ const cost = ref(null)
 const usage = ref(null)
 const err = ref('')
 const loading = ref(true)
+// 质量/成本是旁路数据源：观测层没开时它必然是空的，不能让整页变成错误态
+const qualityErr = ref('')
 
 const parts = computed(() => {
   if (!stats.value) return []
   const entries = Object.entries(stats.value.by_part || {})
   const max = Math.max(1, ...entries.map(([, v]) => v))
-  return entries.map(([name, count]) => ({ name, count, pct: (count / max) * 100 }))
+  // 后端的 by_part 对「没有编」的语料（20+ 部单行法与司法解释）给空串分组；
+  // 直接渲染会得到一个无名条形。这里给显示名，不改数据本身。
+  return entries.map(([name, count]) => ({
+    name: name || '未分编（单行法与司法解释）',
+    count,
+    pct: (count / max) * 100
+  }))
+})
+
+// 占总量比例：total 为 0 时给 0，避免 0/0 = NaN 在条形与百分比里扩散
+function shareOf(count) {
+  const total = Number(stats.value?.total || 0)
+  return total > 0 ? count / total : 0
+}
+
+// 民法典七编 + 附则这一组是「按编」语义的；其余分组是单行法 / 司法解释（part 为空或整部法名）。
+// 用编名白名单判定，避免把某部恰好叫「总则」的单行法算进民法典。
+const CODE_PARTS = ['总则', '物权编', '合同编', '人格权编', '婚姻家庭编', '继承编', '侵权责任编', '附则']
+
+const civilCodeCount = computed(() =>
+  parts.value.filter(p => CODE_PARTS.includes(p.name)).reduce((a, p) => a + p.count, 0)
+)
+const singleLawCount = computed(() =>
+  Math.max(0, Number(stats.value?.total || 0) - civilCodeCount.value)
+)
+
+// 「质量与成本」横向摘要：四段来自同一个观测窗口，用 pipeline 读成一条链路
+const flow = computed(() => {
+  const q = quality.value
+  if (!q || q.available === false) return []
+  return [
+    { label: '问答量', value: fmtInt(q.total), foot: '近 24 小时已结束', hot: true },
+    { label: '降级率', value: fmtPct(q.degrade_rate), foot: `重试率 ${fmtPct(q.retry_rate)}` },
+    { label: '拒答率', value: fmtPct(q.refusal_rate), foot: `错误 ${fmtPct(q.error_rate)}` },
+    {
+      label: 'P50 / P95',
+      value: `${fmtMs(q.latency_ms.p50)} / ${fmtMs(q.latency_ms.p95)}`,
+      foot: `tokens ${fmtInt(q.tokens.in)} 入 / ${fmtInt(q.tokens.out)} 出`
+    }
+  ]
+})
+
+const statusLine = computed(() => {
+  if (!stats.value) return '—'
+  const entries = Object.entries(stats.value.by_status || {})
+  if (!entries.length) return '未标注'
+  return entries.map(([k, v]) => `${k} ${v}`).join(' · ')
+})
+
+const longestLine = computed(() => {
+  const list = stats.value?.longest || []
+  if (!list.length) return '—'
+  return list
+    .map(x => `${String(x.id).replace('《民法典》#', '第')} 条（${x.char_len} 字）`)
+    .join('，')
+})
+
+function openTrace(s) {
+  router.push(`/admin/traces?session=${encodeURIComponent(s.session)}`)
+}
+
+// 成本两态：priced=null 表示计价表里没有该模型；total 缺失时不能直接 toFixed
+const costLine = computed(() => {
+  const c = cost.value
+  if (!c || !c.priced || typeof c.total !== 'number') return '未计价'
+  return `¥${c.total.toFixed(2)}`
 })
 
 onMounted(async () => {
@@ -27,100 +111,183 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-  // 质量卡与主信息解耦：观测层没开时只显示占位，不阻塞页面
+  // 质量卡与主信息解耦：观测层没开时只是这一段空着，不阻塞上面已经拿到的语料事实
   try {
     const [q, c, u] = await Promise.all([monitor.quality(24), monitor.cost(24), api.usage()])
     quality.value = q
     cost.value = c
     usage.value = u
-  } catch (e) { /* ignore */ }
+  } catch (e) {
+    qualityErr.value = e.message
+  }
 })
+
+async function retry() {
+  loading.value = true
+  err.value = ''
+  qualityErr.value = ''
+  try {
+    const [s, t] = await Promise.all([api.stats(), api.traces()])
+    stats.value = s
+    sessions.value = (t.sessions || []).slice(0, 6)
+    try {
+      const [q, c, u] = await Promise.all([monitor.quality(24), monitor.cost(24), api.usage()])
+      quality.value = q
+      cost.value = c
+      usage.value = u
+    } catch (e) {
+      qualityErr.value = e.message
+    }
+  } catch (e) {
+    err.value = e.message
+  } finally {
+    loading.value = false
+  }
+}
 </script>
 
 <template>
-  <div v-if="err" class="card"><div class="empty">加载失败：{{ err }}</div></div>
-  <div v-else-if="loading" class="card"><div class="empty">加载中…</div></div>
+  <!-- 错误态：带原因 + 下一步动作，而不是一个空白页 -->
+  <div v-if="err" class="card">
+    <div class="state-err" role="alert">
+      <span class="strong">概览加载失败</span>
+      <span class="small">{{ err }}</span>
+    </div>
+    <div class="empty">
+      语料库或轨迹文件不可读时会出现这个错误。若提示「语料库不存在」，先执行
+      <span class="mono">python -m app.cli ingest</span> 建库。
+      <div style="margin-top: var(--sp-2)">
+        <button class="btn sm" @click="retry">重试</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 加载态：骨架 + 说明，比「加载中…」更能说明马上有什么 -->
+  <div v-else-if="loading" class="card">
+    <div class="card-body">
+      <span class="skeleton" style="display: block; width: 38%"></span>
+      <span class="skeleton" style="display: block; width: 64%; margin-top: var(--sp-3)"></span>
+      <span class="skeleton" style="display: block; width: 51%; margin-top: var(--sp-3)"></span>
+    </div>
+    <div class="empty sm">正在读取语料统计与最近运行…</div>
+  </div>
 
   <template v-else>
-    <div class="grid grid-4" style="margin-bottom: 14px">
+    <!-- ① 指标账本：静态事实。细线分隔，无卡片 -->
+    <div class="grid grid-4" style="margin-bottom: var(--sp-4)">
       <div class="stat accent">
         <div class="label">条文总数</div>
-        <div class="value">{{ stats.total }}</div>
-        <div class="foot">{{ stats.meta.effective_date }} 施行 · 现行有效</div>
+        <div class="value">{{ fmtInt(stats.total) }}</div>
+        <div class="foot">{{ stats.meta?.effective_date || '施行日期未记录' }} · 现行有效</div>
       </div>
       <div class="stat">
-        <div class="label">编章覆盖</div>
+        <div class="label">语料分组</div>
         <div class="value">{{ parts.length }}</div>
-        <div class="foot">{{ parts.map(p => p.name).filter(n => n !== '附则').length }} 编 + 附则</div>
+        <div class="foot">
+          民法典 {{ civilCodeCount }} 条
+          <template v-if="singleLawCount"> · 单行法与解释 {{ fmtInt(singleLawCount) }} 条</template>
+        </div>
       </div>
       <div class="stat">
         <div class="label">检索索引</div>
-        <div class="value">{{ stats.index.bm25_size_kb }} KB</div>
+        <div class="value sm">{{ stats.index.bm25_size_kb }} KB</div>
         <div class="foot">BM25 + 条号通道 · DB {{ stats.index.db_size_kb }} KB</div>
       </div>
       <div class="stat">
         <div class="label">增强检索</div>
-        <div class="value" style="font-size: 20px; padding-top: 4px">
-          <span class="tag" :class="stats.index.vector_enabled ? 'ok' : 'neutral'">向量 {{ stats.index.vector_enabled ? '开' : '关' }}</span>
-          <span class="tag" :class="stats.index.rerank_enabled ? 'ok' : 'neutral'" style="margin-left: 6px">精排 {{ stats.index.rerank_enabled ? '开' : '关' }}</span>
+        <div class="value xs" style="padding-top: var(--sp-1)">
+          <span class="tag" :class="stats.index.vector_enabled ? 'ok' : 'neutral'">
+            向量 {{ stats.index.vector_enabled ? '开' : '关' }}
+          </span>
+          <span class="tag" :class="stats.index.rerank_enabled ? 'ok' : 'neutral'" style="margin-left: var(--sp-2)">
+            精排 {{ stats.index.rerank_enabled ? '开' : '关' }}
+          </span>
         </div>
         <div class="foot">可在参数配置中启用</div>
       </div>
     </div>
 
-    <div class="card" style="margin-bottom: 14px">
-      <div class="card-head">质量与成本 <span class="hint">近 24 小时 · 来自观测库</span></div>
-      <div v-if="!quality" class="empty">加载中…</div>
-      <div v-else-if="quality.available === false" class="empty">观测层未启用，启用后这里显示降级率、拒答率与延迟分位</div>
-      <div v-else class="grid grid-4">
-        <div class="stat">
-          <div class="label">问答量</div>
-          <div class="value">{{ fmtInt(quality.total) }}</div>
-          <div class="foot">拒答 {{ fmtPct(quality.refusal_rate) }} · 错误 {{ fmtPct(quality.error_rate) }}</div>
+    <!-- ② 质量与成本：一条横向链路，紧跟账本，读作首屏数字的延伸 -->
+    <div class="card tight" style="margin-bottom: var(--sp-3)">
+      <div class="card-head">
+        质量与成本
+        <span class="hint">近 24 小时 · 来自观测库</span>
+      </div>
+      <div class="card-body">
+        <div v-if="qualityErr" class="state-err" role="alert">
+          <span class="strong">观测数据读取失败</span>
+          <span class="small">{{ qualityErr }}</span>
         </div>
-        <div class="stat">
-          <div class="label">降级率</div>
-          <div class="value">{{ fmtPct(quality.degrade_rate) }}</div>
-          <div class="foot">重试率 {{ fmtPct(quality.retry_rate) }} · 均轮 {{ quality.avg_rounds }}</div>
+        <div v-else-if="!quality" class="empty sm">正在读取观测库…</div>
+        <div v-else-if="quality.available === false" class="empty">
+          观测层未启用。启用后这里显示降级率、拒答率与延迟分位；
+          开关在 <span class="mono">config.yaml</span> 的
+          <span class="mono">observability.enabled</span>，或环境变量
+          <span class="mono">CIVIL_QA_OBS</span>。
         </div>
-        <div class="stat">
-          <div class="label">延迟 P50 / P95</div>
-          <div class="value" style="font-size: 18px">{{ (quality.latency_ms.p50 / 1000).toFixed(1) }}s / {{ (quality.latency_ms.p95 / 1000).toFixed(1) }}s</div>
-          <div class="foot">token {{ fmtInt(quality.tokens.in) }} 入 / {{ fmtInt(quality.tokens.out) }} 出</div>
-        </div>
-        <div class="stat">
-          <div class="label">今日成本（估算）</div>
-          <div class="value">{{ cost && cost.priced ? `¥${cost.total.toFixed(2)}` : '未计价' }}</div>
-          <div class="foot">今日调用 {{ fmtInt(usage?.requests || 0) }} 次 · {{ fmtInt(usage?.tokens || 0) }} tokens</div>
-        </div>
+        <template v-else>
+          <div
+            class="pipeline"
+            role="group"
+            :aria-label="`近 24 小时：问答量 ${quality.total}，降级率 ${fmtPct(quality.degrade_rate)}，拒答率 ${fmtPct(quality.refusal_rate)}，P50 ${fmtMs(quality.latency_ms.p50)}，P95 ${fmtMs(quality.latency_ms.p95)}`"
+          >
+            <div v-for="s in flow" :key="s.label" class="stage" :class="{ hot: s.hot }">
+              <div class="s-label">{{ s.label }}</div>
+              <div class="s-value">{{ s.value }}</div>
+              <div class="small dim">{{ s.foot }}</div>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <div class="row wrap between">
+            <span class="small dim">
+              均 {{ quality.avg_rounds }} 轮 · 今日调用 {{ fmtInt(usage?.requests || 0) }} 次 ·
+              {{ fmtInt(usage?.tokens || 0) }} tokens
+            </span>
+            <span class="small">
+              <span class="dim">今日成本（估算）</span>
+              <span class="mono strong" style="margin-left: var(--sp-2)">{{ costLine }}</span>
+            </span>
+          </div>
+        </template>
       </div>
     </div>
 
-    <div class="split">
+    <!-- ③ 双栏：语料结构（左） + 运行环境（右） -->
+    <div class="split" style="margin-bottom: var(--sp-3)">
       <div class="card tight">
-        <div class="card-head">编章分布 <span class="hint">按条数</span></div>
+        <div class="card-head">
+          编章分布
+          <span class="hint">条形按最大值归一 · 右侧为占总量比例</span>
+        </div>
         <div class="card-body">
-          <div v-for="p in parts" :key="p.name" style="margin-bottom: 13px">
-            <div class="row" style="justify-content: space-between; margin-bottom: 4px">
-              <span class="small" style="color: var(--text)">{{ p.name }}</span>
-              <span class="small mono dim">{{ p.count }}</span>
+          <div v-if="!parts.length" class="empty sm">语料库为空，先执行 ingest 建库</div>
+          <div v-for="p in parts" :key="p.name" class="meter-row">
+            <div class="meter-head">
+              <!-- 司法解释全名可达 50+ 字，整段铺开会把行高撑到三行、把条形压成一条缝。
+                   收成单行省略 + title 全文：条形要表达的是「相对多少」，
+                   读全名是点开之后的动作，不是扫一眼时的动作。 -->
+              <span class="small strong part-name" :title="p.name">{{ p.name }}</span>
+              <span class="small mono dim nowrap">{{ p.count }}</span>
             </div>
-            <div class="bar-track"><div class="bar-fill" :style="{ width: p.pct + '%' }"></div></div>
+            <div class="meter">
+              <div class="bar-track">
+                <div class="bar-fill" :style="{ width: p.pct + '%' }"></div>
+              </div>
+              <span class="val">{{ fmtPct(shareOf(p.count)) }}</span>
+            </div>
           </div>
         </div>
       </div>
 
       <div class="card tight">
-        <div class="card-head">运行环境</div>
+        <div class="card-head">运行环境 <span class="hint">当前进程生效值</span></div>
         <div class="card-body">
           <div class="kv">
             <span class="k">模型端点</span><span class="v">{{ stats.provider.provider }}</span>
             <span class="k">模型</span><span class="v mono">{{ stats.provider.model }}</span>
-            <span class="k">索引目录</span><span class="v mono">{{ stats.index.dir }}</span>
-            <span class="k">时效状态</span>
-            <span class="v">{{ Object.entries(stats.by_status).map(([k, v]) => `${k} ${v}`).join(' · ') }}</span>
-            <span class="k">最长条文</span>
-            <span class="v small">{{ stats.longest.map(x => `${x.id.replace('《民法典》#', '')}（${x.char_len}字）`).join('，') }}</span>
+            <span class="k">索引目录</span><span class="v mono small">{{ stats.index.dir }}</span>
+            <span class="k">时效状态</span><span class="v small">{{ statusLine }}</span>
+            <span class="k">最长条文</span><span class="v small">{{ longestLine }}</span>
           </div>
           <div class="divider"></div>
           <div class="row wrap">
@@ -132,23 +299,56 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="card tight" style="margin-top: 14px">
-      <div class="card-head">最近运行 <span class="hint">取自 logs/traces.jsonl</span></div>
-      <div v-if="!sessions.length" class="empty">还没有运行记录，去问答测试台跑一次</div>
-      <table v-else class="table">
-        <thead>
-          <tr><th>会话</th><th>问题</th><th>状态</th><th class="num">轮次</th><th class="num">事件</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="s in sessions" :key="s.session">
-            <td class="mono dim">{{ s.session }}</td>
-            <td class="strong">{{ s.question || '—' }}</td>
-            <td><span class="tag" :class="statusMeta(s.status).cls">{{ statusMeta(s.status).text }}</span></td>
-            <td class="num">{{ s.rounds }}</td>
-            <td class="num">{{ s.events }}</td>
-          </tr>
-        </tbody>
-      </table>
+    <!-- ④ 最近运行 -->
+    <div class="card tight">
+      <div class="card-head">
+        最近运行
+        <span class="hint">取自 logs/traces.jsonl · 行可回车进入</span>
+      </div>
+      <div v-if="!sessions.length" class="empty">
+        还没有运行记录。
+        <router-link to="/admin/bench">去问答测试台跑一次</router-link>，
+        或直接在 <router-link to="/">问答页</router-link> 提一个问题。
+      </div>
+      <div v-else class="table-scroll">
+        <table class="table">
+          <caption>最近 6 次运行（按最后事件时间倒序）</caption>
+          <thead>
+            <tr>
+              <th>会话</th><th>问题</th><th>状态</th>
+              <th class="num">轮次</th><th class="num">事件</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="s in sessions"
+              :key="s.session"
+              class="rowlink"
+              tabindex="0"
+              @click="openTrace(s)"
+              @keydown.enter="openTrace(s)"
+            >
+              <td class="mono dim">{{ s.session }}</td>
+              <td class="strong">{{ s.question || '—' }}</td>
+              <td><span class="tag" :class="statusMeta(s.status).cls">{{ statusMeta(s.status).text }}</span></td>
+              <td class="num">{{ s.rounds }}</td>
+              <td class="num">{{ s.events }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </template>
 </template>
+
+<style scoped>
+/* 编章分布的名称列：允许收缩 + 单行省略，否则超长司法解释名会把整行撑高。
+   min-width:0 是 flex 子项能真正收缩的前提（默认 min-width:auto 会拒绝收缩）。 */
+.part-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meter-head { min-width: 0; }
+</style>

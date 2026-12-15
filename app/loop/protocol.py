@@ -479,6 +479,287 @@ PROMPT_V10 = PROMPT_V4.replace(
     "\n\n## 六、拒答与范围", _V10_DISCIPLINE_CLAUSE + "\n\n## 六、拒答与范围", 1
 )
 
+# ---------------- v11：结论正确性纪律（2026-11-24） ----------------
+#
+# 为什么要有 v11，以及它凭什么这么写
+# ----------------------------------
+# v11 不是"再加一版通用纪律"，而是针对**本轮实测出的三类结论错误**逐条对症。
+# 依据：`reports/conclusion-judge-final-2026-11-24.json` 全量 100 题判定，
+# 7 道 status=passed 但结论判错的题的成因归类（详见
+# `reports/P0-1实施报告-结论一致性评估-2026-11-24.md` §2.1）：
+#
+#   缺陷类                      题            症状
+#   C3 法域错误                 T34/T77/T86   该用特别法/其他法域，却套民法典条文
+#   C4 讨好式定性反转           T21/T44/T46   答案是"可以主张/有权"，金标准是"原则不能"
+#   C1 漏算上限规则             T06           不问规则上限就直接给金额
+#
+# 三条纪律与上述三类**一一对应**，没有第四条。刻意不做的事：
+#   1. 不写通用 IRAC 五段模板 —— MSLR（arXiv 2511.07979）与 Chain-of-Logic
+#      （arXiv 2402.10400）的结论是"要件拆解 > 固定模板套用"；且 v10 全文强约束
+#      已实测带来副作用（T05 合法条件式表述丢失）。
+#   2. 不重复 v5 的要点覆盖（避免两套口径同时生效互相干扰）。
+#   3. 不要求模型输出拆解过程（只约束结论段的形态），控制 token 增量。
+#
+# 由 V5 派生（不是叠在 V10 上）：v10 的纪律条款与本节目标部分重叠但开关不同源，
+# 叠加会让 A/B 无法归因。v1–v10 的字面一个字符都没动。
+_CONCLUSION_CORRECTNESS_CLAUSE = """
+
+## 五之五、结论正确性纪律（v11 新增）
+
+1. **先定法律关系，再选法条（治法域错误）**。
+   作答第一个动作是判断：本题争议属于哪部法律调整？
+   若属于劳动争议、商标/专利、反不正当竞争、证券、税收、行政处罚等**民法典之外**
+   的领域，**必须先点名该法并以其为主要依据**；民法典只能作补充说明，
+   不得用民法典条文回答本应由特别法回答的问题。
+   不得出现「现有证据未提供民法典相关条文，故不能依民法典主张」这类
+   **把检索不到当成结论**的表述——那说明应该换法域，而不是该问题不能成立。
+
+2. **结论段只给判断，不做「讨好式」让步（治定性反转）**。
+   如果规则本身是「原则上不支持 / 一般不能 / 不成立 / 不担责」，
+   结论段就必须这么写，**不得**为了让用户高兴而先写「可以主张」「有权要求」
+   再把限制推到后文。
+   特别地：**单方受益型主张要先过"例外/前提"关**——
+   问「能不能要求他赔」，先看规则是原则支持还是原则不支持；
+   若属后者（如自甘风险、好意同乘、善意施救免责），结论就是「原则上不能」，
+   除非题面已给出「故意/重大过失」等例外事实。
+
+3. **涉及金额/比例/期限时，先算规则上限，再给数（治漏算上限）**。
+   凡结论要给出具体数额，必须先确认所引条文有没有**上限/下限/倍数/基数**规则，
+   并在答案中显式写出该步计算（如「有效定金 = min(实付, 标的额×20%)」）。
+   没有核算上限就直接给出金额，视为结论错误。
+
+4. 本节不改变输出协议、不改变引用数量约束（仍为最多 6 条），也不增加必须输出的字段。
+"""
+
+PROMPT_V11 = PROMPT_V5.replace(
+    "\n\n## 六、拒答与范围", _CONCLUSION_CORRECTNESS_CLAUSE + "\n\n## 六、拒答与范围", 1
+)
+
+# ---------------- v12：v11 的副作用修正（2026-11-24） ----------------
+#
+# 为什么需要 v12：v11 的 A/B 实测（30 题二维分层，seed=20261123）证明
+# 「结论段只给判断」这条纪律**方向正确但表述过头**，产生了可测的副作用：
+#
+#   收益（真）：T07 partial→consistent（明确给判断）、T93 partial→consistent（指出3年）、
+#               T34 contradict→partial（法域纪律起点名著作权法）
+#   副作用（真）：T12 consistent→partial（把"能主张但可调减"写成"不能全额"，丢精度）
+#                 T21 consistent→contradict（把"可要求但需证明过错"写成"可以要求"，丢限定）
+#                 T28 consistent→contradict（把"应当支付"写成"可以支付"，把义务写成许可）
+#
+# 三处副作用都是同一种形态：**把带限定的结论压成了无条件短句**，
+# 也就是「为了果断而损失精度」。v11 §2 只说了"结论段不许用『取决于』"，
+# 没说要保留"能主张，但需满足X"这种**限定式结论**的合法形态。
+#
+# v12 = v11 + 两条修补（不删 v11 任何一条，A/B 才能归因到"修补"本身）：
+#   补1：限定式结论是合法形态——「能主张，但需满足/须证明X」必须完整保留，
+#        不得为了果断而删掉限定条件；被禁止的只是**用限定代替结论**（如只写"取决于约定"）。
+#   补2：义务/权利/许可三者的动词不得混用——"应当支付"≠"可以支付"，
+#        "不得"≠"可以不"。这是 T28 退化的直接原因（把义务写成许可）。
+#
+# 由 V11 派生，v1–v11 字面一个字符都没动。
+_V12_PATCH = """
+
+## 五之六、结论精度修补（v12 新增）
+
+1. **限定式结论是合法的，必须完整保留。**
+   「能主张，但须证明〔要件〕」「可以要求，但以〔前提〕为限」「原则上不能，除非〔例外〕」
+   这类句式**不是**含糊，而是准确的结论形态，**不得**为了"果断"把它压成无条件短句。
+   §五之五第 2 条禁止的只是**用限定代替结论**（如整段只写「取决于合同约定」而不给判断）；
+   该给判断时先给判断，**再**在同句或紧邻一句补上限定条件。
+
+2. **义务 / 权利 / 许可三者的动词不得混用。**
+   - 义务：「应当」「必须」「负有…义务」——不做即违约/违法；
+   - 权利：「有权」「可以主张」——当事人可行使；
+   - 许可：「可以」「不妨」——不被禁止。
+   把义务写成许可（如把「应当支付酬谢」写成「可以支付酬谢」）、
+   把「禁止」写成「可以不」都是**定性错误**。
+   拿不准时，按所引条文原文的动词写（条文写「应当」就写「应当」）。
+
+3. 本节不新增必须输出的字段，不改变输出协议与引用数量约束。
+
+4. **一次交卷，不要反复试探。**
+   作答前把上述判断想清楚，然后**一次提交完整答案**。
+   出现以下情形会被验收打回并要求重写，从而显著增加耗时与 token：
+   - 引用条数超过 6 条 → 提交前自己数一遍，超出就删到 6 条；
+   - 引用本轮证据池里没有的条文 → 只引上下文里实际出现过的条文 id；
+   - 答案为空白或只有一句无依据的话 → 至少给出「结论 + 依据」两部分。
+   （v11 实测：30 题平均轮次从 2.85 升到 3.58，答案字数几乎没变，
+   多出的 token 全部来自被打回后的重写——所以这一条是纯效率修补。）
+"""
+
+PROMPT_V12 = PROMPT_V11.replace(
+    "\n\n## 六、拒答与范围", _V12_PATCH + "\n\n## 六、拒答与范围", 1
+)
+
+# ---------------- v13：引用预算与重试抑制（2026-11-24） ----------------
+#
+# 为什么要有 v13：v12 的 A/B 实测暴露一个**比结论正确性更大的问题**——
+# token 增长 46% 全部来自重试轮次，与答案长度无关：
+#
+#   v5 : 答案 554 字，2.73 轮，9054 token
+#   v12: 答案 501 字（**更短 9.5%**），3.37 轮，13205 token（**+46%**）
+#
+# 且高轮次题的 token 是低轮次题的 3 倍（21757 vs 6784）。逐题取证高轮次原因：
+#   T58 7 轮 retry_exhausted（零引用）
+#   T67 7 轮 refs:6 + dangling_stripped:1（引用边界反复调整）
+#   T33 6 轮 retry_exhausted（零引用）
+#   T44 5 轮 refs:8（引用超限）
+#
+# 规律：**模型在「引用条数」与「引用是否悬空」上反复试错**。v12 §4 那条
+# 「一次交卷」只是提醒，没有给出**可执行的硬规则**，所以模型仍在试错。
+#
+# v13 给出三条可直接对照的硬规则（都可机器验证，模型能自查）：
+#   1. 引用**只从本轮上下文出现过的 id 里选**（消除 dangling → 去掉 dangling_stripped 重试）
+#   2. 引用条数**最多 5 条**（比硬上限 6 留 1 条余量，避免边界反复）
+#   3. 一个要点只挂 1 条最直接的条文（避免"一点多引"把总数顶穿）
+#
+# 由 V12 派生，v1–v12 字面一个字符都没动。
+_V13_CITATION_BUDGET = """
+
+## 五之七、引用预算硬规则（v13 新增）
+
+1. **引用只从上下文里实际出现过的条文 id 中选。**
+   上下文每一轮的「检索结果」块里，每条条文都带 `<evidence id="…">`；
+   只引这些 id。**不要引上下文里没有出现过的条号**——即使你确信该条存在，
+   引用它也会被判为「悬空引用」而被打回重写。
+
+2. **引用总数最多 5 条。**
+   系统硬上限是 6 条，本文要求你写到 **5 条以内**，留出余量。
+   提交前自己数一遍；超过 5 条就删掉与结论关系最远的那几条。
+   删引用时**只删标注，不要删论证正文**。
+
+3. **一个要点只挂 1 条最直接的条文。**
+   同一段落需要多个依据时，选最直接的那 1 条；
+   多个要点确需不同条文时，每条各挂 1 条，合计仍不超过 5 条。
+
+4. 以上三条是**硬规则**，违反任一条都会被打回重写，显著增加你的耗时。
+   与其被系统打回三次，不如提交前按这三条自查一遍。
+"""
+
+PROMPT_V13 = PROMPT_V12.replace(
+    "\n\n## 六、拒答与范围", _V13_CITATION_BUDGET + "\n\n## 六、拒答与范围", 1
+)
+
+# ---------------- v14：最小变量隔离（v5 + 仅引用预算） ----------------
+#
+# 为什么需要 v14：v11→v12→v13 是**叠加式**演进，提示词已从 3640 涨到 5587 字符（+53%）。
+# 叠加式演进有两个致命问题：
+#   1. **无法归因**：v13 若变好，说不清是引用预算起效还是前面几节起效；
+#   2. **成本失控**：每加一节都在增加 prompt token 与模型困惑度。
+#
+# 因此 v14 做**消融**：只把 v13 的「引用预算硬规则」一节加到干净基线 v5 上，
+# 不带 v11 的结论纪律、不带 v12 的精度修补。
+# 这样能单独回答一个问题：**「引用预算」这一节本身，能否降低重试轮次？**
+#
+# v14 若在 rounds/token 上优于 v13、且质量不差，则 v11/v12 的结论纪律应被剥离，
+# 回到「v5 + 最小有效增量」的路线。这是比继续叠更重要的判断。
+#
+# 由 V5 派生（不是由 v13），v1–v13 字面一个字符都没动。
+PROMPT_V14 = PROMPT_V5.replace(
+    "\n\n## 六、拒答与范围", _V13_CITATION_BUDGET + "\n\n## 六、拒答与范围", 1
+)
+
+# ---------------- v15：引用段集中化（A1 / P-Cite 化，2026-11-24） ----------------
+#
+# 为什么需要 v15：`docs/specs/优化方案与优先级-2026-11-24.md` 把「引用上限与要点覆盖的
+# 结构性张力」列为**唯一稳定拖低 completion 的生成侧缺陷**：T61(E1)、T35/T67(v1.1) 均
+# `retry_exhausted`，机制是「逐要素回应 → 每条要点都挂引用 → 引用数撞 max_refs=6 → 反复打回」。
+# 该文档 A1 方案据此提出「引用段集中化（P-Cite 化）」：论证段不逐句挂引用，改为依据段
+# 集中列依据；ALCE（EMNLP 2023）亦记录事后集中引用（P-Cite 覆盖 75%）显著高于生成时
+# 逐句引用（G-Cite 37%）。
+#
+# 与 v13 的区别（刻意不同，避免变量混淆）：
+#   v13 只加「引用预算」硬规则（≤5 条、一个要点 1 条），**不改答案结构**；
+#   v15 改的是**结构**：把 `<ref>` 从论证段搬到依据段。二者可独立 A/B。
+#
+# 由 V5 派生（不是叠在 v13/v14 上），v1–v14 字面一个字符都没动；
+# 默认版本仍是 v5，只有显式 `CIVIL_QA_PROMPT=v15` 才生效。
+# 守卫：`tests/test_prompt_v15_citation.py`。
+_A1_CITATION_CENTRALIZED = """
+
+## 五之三、引用段集中化纪律（v15 新增）
+
+1. **引用集中在「依据」段，论证段不逐句挂引用。**
+   答案按四段写：结论 → 依据 → 论证 → 提示。
+   - 结论段：直接给判断（可主张 / 原则上不能 / 应返还某金额），不挂 `<ref>`；
+   - 依据段：**集中列出**本次判断所依据的条文，每条一行，形如
+     「《民法典》第 577 条：当事人一方不履行合同义务，应当承担继续履行、采取补救措施
+     或者赔偿损失等违约责任」；
+   - 论证段：把题面事实与依据段条文逐条对应说明，**不要再插入 `<ref>`**；
+   - 提示段：举证要点或例外情形，简短即可。
+2. 依据段的条文**只能取本轮上下文出现过的 `<evidence id="…">`**。
+   即使你确信某条存在，只要上下文里没出现过就不要写——那会被判悬空引用并打回重写。
+3. 依据段最多 5 条，超出时保留与结论最直接的 5 条；删引用时只删标注，不删论证正文。
+4. 论证段若确需指向某一条，用文字指代（如「见依据第 2 条」），不要新增 `<ref>`。
+5. 本节不改变输出协议（仍是 `submit_answer` 的 `answer` 字段），
+   也不改变「零引用不放行」门控：整篇一个 `<ref>` 都没有，仍按零引用打回。
+"""
+
+PROMPT_V15 = PROMPT_V5.replace(
+    "\n\n## 六、拒答与范围", _A1_CITATION_CENTRALIZED + "\n\n## 六、拒答与范围", 1
+)
+
+# ---------------- v16：主体先定（2026-11-25，M3c） ----------------
+#
+# 为什么需要 v16：主体/法律关系错配（C2 类缺陷）在人工质检中反复出现——
+#   T47「成年家长帮工受伤」被按「教育机构对学生」的条文作答；
+#   T46 善意施救者被定性为侵权人。
+# 共性：模型**没有先定主体与关系就开始选条**，看到检索回填什么就引什么。
+# v11 §1 只约束「先定法律关系（法域）」，没有「谁向谁主张什么」的显式前置，
+# 也没有「据此限定选条范围」的落地步骤。
+#
+# 设计纪律（spec 5.3 规则 1）：
+#   - **仅两句前置**，反 IRAC 全文模板（v11→v15 已 +53% 的膨胀教训）；
+#   - 由 v12 派生（不是 v5/v15），A/B 对照 v12 可把差异单独归因到「主体先定」；
+#   - 历史快照 v1–v15 字面一个字符都不动。
+# 守卫：`tests/test_prompt_v16.py`（快照只读 + 单变量 diff）。
+_V16_SUBJECT_FIRST = """
+
+## 五之十、主体先定（v16 新增）
+
+1. **答案第一段先写两句前置**（这是答案的一部分，不是草稿）：
+   - 第一句「谁向谁主张什么」：例「本案是租客向房东主张返还押金」；
+   - 第二句「双方是什么法律关系」：例「双方成立房屋租赁合同关系」。
+   两句合计不超过 60 字。写不出这两句（主体或关系不明），
+   说明证据不足——先补检索，或如实说明缺失。
+
+2. **据此限定选条范围**：主体关系定在哪个编/章，依据就优先从那个编/章选。
+   题面未明确涉他法域时，不引保险法、著作权法等跨部门条文。
+
+3. 本节不改变输出协议、不新增字段、不改变引用数量约束。
+"""
+
+PROMPT_V16 = PROMPT_V12.replace(
+    "\n\n## 六、拒答与范围", _V16_SUBJECT_FIRST + "\n\n## 六、拒答与范围", 1
+)
+
+# ---------------- v17：深度回答契约（2026-12-15） ----------------
+#
+# 端到端人工复盘显示回答普遍偏浅：结论以「取决于…」收尾，缺要件—事实对照、
+# 举证责任、限制与行动路径；T46 类「条文引对但适用错」说明主体/场景限定必须先判。
+# 历史 v11–v15 叠加式演进已出现 +53% 字符膨胀与重试 token 增长，故 v17 只从
+# 干净的 v5 派生，新增一节「深度回答契约」，不叠加旧纪律；v1–v16 字面不动；
+# 默认仍是 v5，只有显式 `CIVIL_QA_PROMPT=v17` 才生效。守卫：tests/test_prompt_v17.py。
+_V17_DEPTH_CONTRACT = """
+
+## 五之十一、深度回答契约（v17 新增）
+
+1. **结论先行且可执行**：第一段直接回答「能不能、怎么办」；允许「能主张，但须证明〔要件〕」这类限定式结论，禁止整段只用「取决于…」「视情况而定」收尾。
+2. **先定主体与法律关系**：写明谁向谁主张什么、双方是什么法律关系；主体、场景与条文限定不符的不得作为依据（如教育机构「以外」的第三人、同行业经营者等限定）。
+3. **按要件对照事实**：多要件问题逐项列出「要件 → 对应条文 → 本案事实 → 是否满足/待证」；区分请求权成立要件与抗辩、免责、减责事由，不把待证事实写成既成结论。
+4. **引用精确且必要**：只引本轮证据池内现行有效条文，正文格式仍为 `<ref id="《民法典》#第577条"/>`；同一论断不重复标注；引用总数仍受「一条答案最多引 6 条」约束；区分法条原文、司法解释与基于条文的推导，推导须写出依据链。
+5. **写明限制与后果**：涉及期间、时效、除斥期间的写起算点与法律后果（诉讼时效届满产生抗辩，不消灭债权）；涉及金额、比例先识别上限、基数或倍数，再给计算式，不换算或虚构条文原文。
+6. **给举证与行动路径**：说明谁主张谁举证、关键证据，以及协商、书面催告、投诉/调解、诉讼或仲裁的可行顺序（诉讼与仲裁互斥；程序不确定不展开）。
+7. **列出待确认事实**：用 2-4 个问句指出会改变结论的缺失事实并说明其影响，一次性问清，不盘问。
+8. **刑民交叉或部分超范围**：民事部分照常分析，刑事/行政部分用一句话提示并建议咨询律师；不得用「建议咨询律师」替代实质回答。
+
+本节不新增输出字段，不改变输出协议，不改变引用数量约束。
+"""
+
+PROMPT_V17 = PROMPT_V5.replace(
+    "\n\n## 六、拒答与范围", _V17_DEPTH_CONTRACT + "\n\n## 六、拒答与范围", 1
+)
+
 PROMPTS = {
     "v1": PROMPT_V1,
     "v2": PROMPT_V2,
@@ -490,6 +771,13 @@ PROMPTS = {
     "v8": PROMPT_V8,
     "v9": PROMPT_V9,
     "v10": PROMPT_V10,
+    "v11": PROMPT_V11,
+    "v12": PROMPT_V12,
+    "v13": PROMPT_V13,
+    "v14": PROMPT_V14,
+    "v15": PROMPT_V15,
+    "v16": PROMPT_V16,
+    "v17": PROMPT_V17,
 }
 
 
@@ -513,6 +801,41 @@ class Decision:
     #: 却仍有 10 次 `protocol_failure` —— 归因完全落在错误的一层。
     #: 默认 False，所以不处理该字段的既有代码行为逐位不变。
     transport_error: bool = False
+    #: 非法决策的**机器可读原因分类**，空串表示「合法决策 / 未分类」。
+    #:
+    #: 为什么必须分类（2026-12-15 取证）：同一个
+    #: `JSON 解析失败: Expecting value: line 1 column 1 (char 0)` 同时覆盖
+    #: 「空内容」「非 JSON 自然语言」「上游给了半截」三种性质完全不同的输入，
+    #: 而这三者的处置不同（改输出方式 / 改协议遵从 / 重试或换端点）。
+    #: 只靠 `error` 字符串给模型写纠偏提示时，三种情况拿到的是同一句话，
+    #: 于是「模型压根没写 JSON」也被要求「检查你的 JSON 语法」——方向错，
+    #: 白烧一轮预算（`engine.py` 的 `protocol_failure` 阈值只有 2 次）。
+    #:
+    #: 取值：
+    #:   - `empty`      ：空响应（含只有不可见字符）
+    #:   - `non_json`   ：整段无 `{`，是成段自然语言
+    #:   - `bad_syntax` ：有 `{` 但结构坏了（缺逗号/缺闭合符/未闭合字符串）
+    #:   - `bad_shape`  ：语法合法但顶层不是对象，或 `args` 不是对象
+    #:   - `bad_tool`   ：工具名不在白名单
+    #:   - `upstream`   ：上游输出异常（正文非字符串、截断、端点异常）
+    #: 默认空串 ⇒ 消费方不读该字段时行为逐位等于改动前。
+    error_kind: str = ""
+    #: 该决策是否由**系统**从非协议输出里包装得到（目前只有「自然语言直通」一条路径）。
+    #:
+    #: 为什么必须留痕（2026-12-15 架构评审）：直通打开后，轨迹里「模型按协议交卷」
+    #: 与「系统替模型包装了正文」会长得一模一样，事后无法复算哪些答案是这么来的。
+    #: 一个布尔位就能把这条路径从统计里拎出来；默认 False，不读它的代码逐位不变。
+    passthrough: bool = False
+    #: 这条合法决策是由**哪一层补救**救回来的（`""` = 模型原样就是合法 JSON）。
+    #:
+    #: 取值是补救动作名按调用顺序拼成的串，例如 `truncate`、`escape+balance`、
+    #: `raw+comma+close_brace`。取不到可解析的候选时为空串。
+    #:
+    #: 为什么要留这一位（2026-12-15 架构评审第 5 条建议）：补救链实际能把
+    #: `{"queries":["a"]]"extra":"x"}` 这类输入修成合法 JSON，于是
+    #: 「模型写对了」与「系统补对了」在轨迹里无法区分。只记结果不记过程，
+    #: 这层功过就无法归因。**只写 trace，不参与任何判定**；默认空串。
+    repair_layer: str = ""
 
     @property
     def queries(self) -> list[str]:
@@ -919,16 +1242,152 @@ def _truncate_to_first_object(s: str) -> str:
 
 
 def _last_json_error(s: str) -> str:
-    """把最后一次 json 解析的真实错误报出来，便于排障与轨迹留痕。"""
+    """把最后一次 json 解析的真实错误报出来，便于排障与轨迹留痕。
+
+    `未知错误` 这个兜底曾是**不可达代码的产物**：`parse_decision` 只在
+    `json.loads` 全部失败后才调这里，此时必然抛 `JSONDecodeError`。唯一能走到
+    `未知错误` 的输入恰恰是 `json.loads` **成功**的那些——`"[1,2,3]"` /
+    `'"hello"'` / `"42"` / `"null"`，即「语法合法、顶层不是对象」。
+    2026-12-15 复现：这四类输入的 error 全被报成 `JSON 解析失败: 未知错误`，
+    把「形状错误」说成「解析失败」，纠偏提示词也就指向了错误的修复方向。
+
+    现在按「解析成功但顶层非对象」显式分流，文案由调用方拼装；这里只负责
+    「解析真失败时」的真实错误串。
+    """
     try:
         json.loads(s)
     except json.JSONDecodeError as e:
         return str(e)
-    return "未知错误"
+    return "语法合法但顶层不是 JSON 对象"
 
 
-def parse_decision(text: str) -> Decision:
+def _classify_unparseable(s: str) -> tuple[str, str]:
+    """给「最终没能解出 dict」的输入定性，返回 `(kind, error_text)`。
+
+    为什么要分类（2026-12-15 取证，见 `reports/协议纠偏-解析失败归因-2026-12-15.md`）：
+    同一个 `Expecting value: line 1 column 1 (char 0)` 覆盖了三种性质完全不同的输入，
+    而纠偏提示词、轨迹归因、以及「该不该重试」都应当据此分叉：
+
+      - `empty`      ：空内容。上游返回空正文时 `driver` 已在更外层拦下并给出
+                       `finish_reason`，走到这里只可能是「整段只有不可见字符」——
+                       重试无意义，纠偏文案必须指向「你什么都没输出」。
+      - `non_json`   ：非 JSON 内容。整段没有任何 `{`，是成段的自然语言
+                       （`raw_head` 实测为 `## 结论…` 或直接一句中文）。
+                       `Expecting value ... char 0` 是这个形态的**固定报错**，
+                       它只说明「第一个字符不是 JSON 值」，不说明「语法写坏了」。
+      - `bad_syntax` ：有 `{` 但结构确实坏了（缺逗号 / 缺闭合符 / 未闭合字符串）。
+                       这才是真正「JSON 写错」的一类，需要的是转义与补括号。
+
+    另有 `bad_shape`：语法合法、顶层是数组/标量/null。它不是解析失败，
+    单独出去是为了让纠偏提示词说「外层要是对象」而不是「你的 JSON 写坏了」。
+    """
+    # 只看不可见字符也算空：零宽空格/BOM 撑起的「内容」是上游噪声，不是输出。
+    if not _visible(s):
+        return "empty", "空响应"
+    # 先试解析：`"[1,2,3]"` / `"null"` / `"42"` 语法**合法**，只是形状不对，
+    # 不能因为「没有 `{`」就把它们归成「非 JSON」——那是错误归因。
+    try:
+        parsed = json.loads(s)
+    except json.JSONDecodeError as e:
+        if "{" not in s:
+            # 解析失败且整段无花括号：没有任何「写坏的 JSON」，只有「压根没写 JSON」。
+            # 不把原始 JSONDecodeError 抬到文案里——它会把模型引向「补语法」，
+            # 而真实修复是「改用工具协议」。
+            return "non_json", "非 JSON 输出（未检测到 JSON 对象）"
+        return "bad_syntax", f"JSON 解析失败: {e}"
+    # 只有「解析成功」才会走到这里：语法没问题，形状不对。
+    return "bad_shape", f"顶层不是 JSON 对象（实际为 {type(parsed).__name__}）"
+
+
+#: 顶层数组守卫（默认关）。
+#:
+#: 缺陷（2026-12-15 架构评审定位并复现）：模型输出 `[{...},{...}]` 这种
+#: 「两条决策的数组」时，`_truncate_to_first_object` 会从数组里挖出**第一个**
+#: `{...}` 当决策，于是 `valid=True`，**第二个对象被静默丢弃**。
+#: 实测：`[{"tool":"submit_plan",...},{"tool":"submit_answer","args":{"answer":"B"}}]`
+#: → `valid=True, tool=submit_plan`。这属于「非法输出静默变合法」，
+#: 是本层里唯一会把不可信内容当成功放行的路径，比错误文案更严重。
+#:
+#: 为什么默认关（按仓库惯例：改变既有行为的逻辑默认关、关闭时逐位不变）：
+#: 该形态在现有全部产物中出现 **0 次**（`logs/traces.jsonl` 与
+#: `logs/eval/traces.eval.jsonl` 的 decision/decision_invalid 记录里
+#: `raw_head` 以 `[` 开头的计数 = 0），所以打开它是纯防御；
+#: 关闭时本函数逐位等于改动前（含「从数组里挖首个对象」这一旧行为）。
+#: 复现与建议见 `reports/协议纠偏-解析失败归因-2026-12-15.md` §5。
+ARRAY_GUARD_ENV = "CIVIL_QA_ARRAY_GUARD"
+
+
+def array_guard_on(env: dict[str, str] | None = None) -> bool:
+    src = os.environ if env is None else env
+    return str(src.get(ARRAY_GUARD_ENV, "")).strip().lower() in _TRUTHY
+
+
+_INVISIBLE_RE = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff\u00a0]")
+
+
+def _visible(s: str) -> str:
+    """去掉零宽/不换行空格/BOM 与首尾空白后的「真正可见内容」。"""
+    return _INVISIBLE_RE.sub("", s or "").strip()
+
+
+#: 「自然语言正文当答案」开关（默认关）。
+#:
+#: 为什么默认关、且必须默认关（2026-12-15 实测，reports/协议纠偏-解析失败归因-2026-12-15.md）：
+#: 打开后本函数会把「整段无 `{` 的中文正文」直接当成 `submit_answer` 的 answer。
+#: 端到端对照显示这是**混合收益**：
+#:   - 带 `<ref>` 的正文（eval 快照 7/9 条）→ passed，省掉一轮重生成；
+#:   - 不带任何引用与条号的自然语言（主日志 L269「找律师」）→ 现状是
+#:     `degraded` 且**保留 3 条已检索证据**；直通后被 `no_citation` 连续打回，
+#:     最终 `give_up` 且 `citations=0`——**净回退**。
+#: 因此这条能力只作为对照实验臂存在，默认关时本函数逐位等于改动前。
+ANSWER_PASSTHROUGH_ENV = "CIVIL_QA_ANSWER_PASSTHROUGH"
+
+#: 直通的最小长度：太短的「不要」「好的」不是答案，不能当正文交卷。
+_PASSTHROUGH_MIN_CHARS = 40
+
+#: 直通必须像「面向用户的答案」而不是「模型在自言自语」。只认中文正文——
+#: 纯英文/纯符号的短输出更可能是端点噪声或思考残片。
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def answer_passthrough_on(env: dict[str, str] | None = None) -> bool:
+    """是否允许「非 JSON 的自然语言正文」直接作为答案进入验收。默认关。"""
+    src = os.environ if env is None else env
+    return str(src.get(ANSWER_PASSTHROUGH_ENV, "")).strip().lower() in _TRUTHY
+
+
+def passthrough_decision(text: str) -> Decision | None:
+    """把「整段无 `{` 的成段中文」包成 submit_answer；不满足条件返回 None。
+
+    判据刻意保守，宁可漏判也不误判——它绕过的是协议层，任何误判都会把
+    「模型写坏的东西」当成答案送进验收：
+
+      1. 开关必须显式打开（默认关，关闭时本函数不被调用）；
+      2. 必须**完全不含** `{`：含 `{` 说明模型确实在尝试写 JSON，
+         那是畸形 JSON（`bad_syntax`），必须走补救而不是当答案；
+      3. 去掉不可见字符后长度 ≥ `_PASSTHROUGH_MIN_CHARS`；
+      4. 必须含中文：这是「面向用户的自然语言答案」的最低形态约束。
+
+    返回的 `Decision` 仍然要过验收层（条号锚定 / 零引用门 / 数值锚定）——
+    直通**只跳过 JSON 解码**，不跳过任何确定性核验。
+    """
+    raw = (text or "").strip()
+    if not raw or "{" in raw:
+        return None
+    visible = _visible(raw)
+    if len(visible) < _PASSTHROUGH_MIN_CHARS or not _CJK_RE.search(visible):
+        return None
+    return Decision("submit_answer", {"answer": raw}, raw, passthrough=True)
+
+
+def parse_decision(text: str, turn: int = 1) -> Decision:
     """解析模型输出。非法输出不抛异常，交由协议层纠偏。
+
+    `turn`：当前轮次，只用于直通（默认关）的轮次门控——首轮必须交检索计划，
+    直通若在第一轮生效只会被判回并白烧一轮。缺省 1 ⇒ 直通永远不生效，
+    对既有调用方（只传 `text`）行为逐位不变。
 
     解码顺序（每一步都是对上一步失败后的补救，实测各救回一类高频错误）：
 
@@ -943,12 +1402,43 @@ def parse_decision(text: str) -> Decision:
     """
     raw = (text or "").strip()
     if not raw:
-        return Decision("", {}, raw, valid=False, error="空响应")
+        return Decision("", {}, raw, valid=False, error="空响应", error_kind="empty")
+
+    # 直通（默认关）：整段无 `{` 的成段中文直接当答案送验收。
+    # 必须**在**候选链之前 return：关掉时这一步不进，函数逐位等于改动前。
+    # 首轮不直通：第一轮的硬约束是「必须先交检索计划」，此时把一段正文包装成
+    # submit_answer 只会被 engine 的「首轮必须 submit_plan」判回，白烧一轮
+    # （架构评审 2026-12-15）。`turn` 由调用方给，缺省 1（保守：不直通）。
+    if answer_passthrough_on() and int(turn or 1) >= 2:
+        passthrough = passthrough_decision(raw)
+        if passthrough is not None:
+            return passthrough
 
     candidate = raw
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", raw)
     if fence:
         candidate = fence.group(1).strip()
+
+    # 顶层数组守卫：整段是 JSON 数组时**直接判非法**，不进补救链。
+    #
+    # 原因：补救链里的 `_truncate_to_first_object` 会从数组里挖出第一个对象
+    # 当决策，导致「两条决策」的第二条被静默丢弃（见 ARRAY_GUARD_ENV 注释）。
+    # 判据要求「整段能解析成 list」——正文里顺带出现 `[` 不算数组，
+    # 那种畸形仍交给补救链处理。
+    if array_guard_on():
+        try:
+            _probe = json.loads(candidate)
+        except json.JSONDecodeError:
+            _probe = None
+        if isinstance(_probe, list):
+            return Decision(
+                "",
+                {},
+                raw,
+                valid=False,
+                error=f"顶层是 JSON 数组（{len(_probe)} 个元素），一次只能输出一个决策对象",
+                error_kind="bad_shape",
+            )
 
     # 候选串集合：按「补救动作逐步叠加」生成，任一步成功即返回。
     #
@@ -956,40 +1446,58 @@ def parse_decision(text: str) -> Decision:
     # 每层都基于上一层产物再生成变体，因此组合也能覆盖：
     # 「同时缺少尾括号 + 又有裸换行」这类复合畸形不会漏掉。
     cands: list[str] = []
+    # 候选串 → 生成本串所用的**补救层名**（有序，取最后一次变化那一层）。
+    # 为什么要留痕（2026-12-15 架构评审）：补救链能把 `{"a":["x"]]"b":"y"}` 修成
+    # 合法 JSON，于是「模型写对了」与「系统补对了」在轨迹里长得一模一样。
+    # 只记结果不记过程，这层功过无法归因，也无法防止补救链在无声中变宽。
+    # 只用于写 trace，不参与任何判定。
+    origin: dict[str, str] = {}
+
+    def _add(bucket: list[str], text: str, layer: str) -> None:
+        if text and text not in origin:
+            origin[text] = layer
+            bucket.append(text)
+
     for base in (candidate, raw):
         if not base:
             continue
+        # 这一层是「这条候选串从哪来的」：原样 = 无补救（空串），
+        # 剥围栏 / 剥尾随正文才是补救动作。空串让「模型本身写对了」可读。
+        base_layer = "" if (base is raw or candidate == raw) else "fence"
         for step1 in (base, _truncate_to_first_object(base)):
             if not step1:
                 continue
-            if step1 not in cands:
-                cands.append(step1)
+            _add(cands, step1, base_layer if step1 == base else _join(base_layer, "truncate"))
             for step2 in (step1, _escape_inside_strings(step1)):
                 if not step2:
                     continue
-                if step2 not in cands:
-                    cands.append(step2)
+                _add(
+                    cands,
+                    step2,
+                    origin.get(step1, "") if step2 == step1 else _join(origin.get(step1), "escape"),
+                )
                 closed = _close_unbalanced_braces(step2)
-                if closed and closed not in cands:
-                    cands.append(closed)
+                if closed and closed != step2:
+                    _add(cands, closed, _join(origin.get(step2), "close_brace"))
                 # 结构层缺逗号补救（P0-1）：`Expecting ',' delimiter` 的实测主形态。
                 # 对转义后与补括号后的变体都尝试补逗号，复合畸形不漏。
                 for step3 in (step2, closed):
                     commaed = _insert_missing_commas(step3)
-                    if commaed and commaed not in cands:
-                        cands.append(commaed)
+                    if commaed and commaed != step3:
+                        _add(cands, commaed, _join(origin.get(step3), "comma"))
                         closed2 = _close_unbalanced_braces(commaed)
-                        if closed2 and closed2 not in cands:
-                            cands.append(closed2)
+                        if closed2 and closed2 != commaed:
+                            _add(cands, closed2, _join(origin.get(commaed), "close_brace"))
                 # 栈式闭合符补齐（2026-11-23 取证：29/262 次非法的真实形态是
                 # **漏写数组 `]`**，`Expecting ',' delimiter` 是解析器的固定报错文案）。
                 # 对 step2 及其转义/补逗号变体各生成补齐变体，复合畸形不漏。
                 for step3 in (step2, closed, _insert_missing_commas(step2)):
                     balanced = _balance_closers(step3)
-                    if balanced and balanced not in cands:
-                        cands.append(balanced)
+                    if balanced and balanced != step3:
+                        _add(cands, balanced, _join(origin.get(step3), "balance"))
 
     obj = None
+    used_layer = ""
     for c in cands:
         try:
             parsed = json.loads(c)
@@ -997,20 +1505,36 @@ def parse_decision(text: str) -> Decision:
             continue
         if isinstance(parsed, dict):
             obj = parsed
+            used_layer = origin.get(c, "")
             break
 
     if obj is None:
-        return Decision("", {}, raw, valid=False, error=f"JSON 解析失败: {_last_json_error(raw)}")
-        return Decision("", {}, raw, valid=False, error="顶层不是 JSON 对象")
+        # 原来的 `顶层不是 JSON 对象` 写在 return 之后，是不可达死代码；
+        # 于是 `[1,2,3]` / `"hello"` 这类「语法合法、顶层非对象」被错报成
+        # `JSON 解析失败: 未知错误`。这里按输入形态分类，让 error 说真话。
+        kind, err = _classify_unparseable(raw)
+        return Decision("", {}, raw, valid=False, error=err, error_kind=kind)
+
     tool = str(obj.get("tool") or obj.get("action") or "").strip()
     args = obj.get("args")
     if args is None:
         args = {k: v for k, v in obj.items() if k not in {"tool", "action"}}
     if not isinstance(args, dict):
-        return Decision(tool, {}, raw, valid=False, error="args 不是对象")
+        return Decision(tool, {}, raw, valid=False, error="args 不是对象", error_kind="bad_shape")
     if tool not in TOOLS:
-        return Decision(tool, args, raw, valid=False, error=f"未知工具: {tool!r}")
-    return Decision(tool, args, raw)
+        return Decision(
+            tool, args, raw, valid=False, error=f"未知工具: {tool!r}", error_kind="bad_tool"
+        )
+    return Decision(tool, args, raw, repair_layer=used_layer)
+
+
+def _join(prev: str | None, step: str) -> str:
+    """把「上一层已做过的补救」与「本层新做的补救」串成 `a+b` 轨迹串。
+
+    多层补救会叠加（例如「既缺 `]` 又有裸换行」），单记最后一层会丢掉前半段，
+    所以拼起来；顺序即调用顺序，符合读代码的直觉。
+    """
+    return f"{prev}+{step}" if prev else step
 
 
 def assistant_message(decision: Decision) -> dict:
@@ -1065,10 +1589,46 @@ def observation_payload(results: list[dict], new_count: int, total: int) -> str:
     return head + "\n" + "\n".join(blocks)
 
 
-def protocol_error_message(error: str) -> str:
-    return (
-        f"［协议纠偏］你的上次输出无法解析：{error}。\n"
-        "请只输出一个 JSON 对象，形如：\n"
-        '{"tool": "submit_plan", "args": {"queries": ["查询1", "查询2"]}}\n'
-        "可用工具仅有 submit_plan、search_knowledge、submit_answer。"
-    )
+_PROTOCOL_EXAMPLE = (
+    "请只输出一个 JSON 对象，形如：\n"
+    '{"tool": "submit_plan", "args": {"queries": ["查询1", "查询2"]}}\n'
+    "可用工具仅有 submit_plan、search_knowledge、submit_answer。"
+)
+
+#: 按 `error_kind` 分叉的纠偏引导（只加在通用示例**之前**，示例部分保持不变）。
+#:
+#: 为什么必须分叉（2026-12-15 取证）：`non_json` 的真实原因是「模型直接写了
+#: 面向用户的答案正文」，此时对它说「你的 JSON 语法有错」是错误诊断——它会去
+#: 「修语法」而不是「改用具协议」，实测连续两次同样输出后即被判 `protocol_failure`。
+#: 反过来 `bad_syntax` 的真因确实是结构写坏，这时候才该提示转义与闭合符。
+_KIND_HINTS: dict[str, str] = {
+    "empty": "你的上次输出为空。即使无法检索，也必须用 submit_answer 说明已检索范围。\n",
+    "non_json": (
+        "你的上次输出了成段的作答正文，但系统只接受工具调用，不接收自由文本。\n"
+        "若要作答，请调用 submit_answer，并把那段正文放进 answer 参数。\n"
+    ),
+    "bad_syntax": (
+        "你的 JSON 结构不完整（常见原因：字符串内的换行/引号未转义、数组缺少 `]`、"
+        "对象缺少 `}`）。请重新输出一遍完整的 JSON。\n"
+    ),
+    "bad_shape": (
+        "你的 JSON 语法合法，但顶层必须且只能是一个对象 `{...}`（一次一个决策），"
+        "且 args 必须是对象。\n"
+    ),
+    "bad_tool": "工具名必须是 submit_plan、search_knowledge、submit_answer 之一，不得自造。\n",
+    # 上游异常**刻意不写纠偏话术**：它不是模型的问题，对它说「你写错了」既
+    # 事实不符，也会教出「多失败几次可免责」的行为（架构评审 2026-12-15 红线）。
+    # 这类失败由 driver 标 `transport_error`，走退避重试，不进协议纠偏语义。
+    "upstream": "",
+}
+
+
+def protocol_error_message(error: str, kind: str = "") -> str:
+    """拼装协议纠偏消息。
+
+    `kind` 为空时输出与改动前**逐字一致**（保留兼容：外部调用方与既有用例
+    只传 `error`，它们看到的文案不变）。
+    """
+    head = f"［协议纠偏］你的上次输出无法解析：{error}。\n"
+    hint = _KIND_HINTS.get(kind, "")
+    return head + hint + _PROTOCOL_EXAMPLE

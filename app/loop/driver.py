@@ -48,6 +48,9 @@ class Runtime:
     question: str
     evidence: EvidencePool
     turn: int = 0
+    #: 墙钟死线的 epoch 秒（0 = 无死线）。引擎每轮传入；
+    #: driver 用它收紧单次 HTTP 超时并在退避前检查是否已超时。
+    deadline_ts: float = 0.0
 
 
 class Driver(Protocol):
@@ -69,6 +72,7 @@ class OpenAIDriver:
         top_p: float = 0.95,
         timeout_s: float = 120.0,
         reasoning: bool = False,
+        disable_thinking: bool = False,
         referer: str = "",
         app_name: str = "",
         max_retries: int = 3,
@@ -84,6 +88,7 @@ class OpenAIDriver:
         self.top_p = top_p
         self.timeout_s = timeout_s
         self.reasoning = reasoning
+        self.disable_thinking = disable_thinking
         self.referer = referer
         self.app_name = app_name
         self.max_retries = max_retries
@@ -105,6 +110,14 @@ class OpenAIDriver:
         if not self.api_key:
             raise RuntimeError("未配置 API Key：请设置环境变量 CIVIL_QA_API_KEY 或写入 .env")
 
+        deadline_ts = float(getattr(runtime, "deadline_ts", 0.0) or 0.0)
+        if deadline_ts and time.time() >= deadline_ts:
+            return Decision(
+                "", {}, "", valid=False,
+                error="deadline_exceeded: 总耗时超过 wall_time 上限",
+                transport_error=True,
+            )
+
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
@@ -116,6 +129,16 @@ class OpenAIDriver:
         # 原样发送会 400。按端点判断，而不是只看配置开关。
         if self.reasoning and "openrouter" in self.base_url:
             payload["reasoning"] = {"enabled": True}
+
+        # 关掉推理型模型的「思考」段。默认不发该字段 → 请求体与改动前逐位一致。
+        #
+        # 2026-12-14：nemotron-3.x 的 reasoning_content 与 content 一起占用 wall clock，
+        # 而本循环每轮只需要一段几十字符的 JSON。实测同一请求 content 不变、
+        # reasoning 1700→0、2.5s→1.2s；3 轮问答因此从 295s 回落到安全区间。
+        # 注意 `reasoning_effort` 在 NVIDIA 端点**无效**（实测 reasoning 仍 197–1113 字符），
+        # 只有 chat_template_kwargs 这一条路能真正关掉。
+        if self.disable_thinking:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
 
         # 结构化输出：要求端点把输出约束为合法 JSON。
         #
@@ -144,6 +167,16 @@ class OpenAIDriver:
         retryable = {408, 409, 425, 429, 500, 502, 503, 504}
 
         for attempt in range(self.max_retries):
+            call_timeout = self.timeout_s
+            if deadline_ts:
+                remaining = deadline_ts - time.time()
+                if remaining <= 0:
+                    return Decision(
+                        "", {}, "", valid=False,
+                        error="deadline_exceeded: 总耗时超过 wall_time 上限",
+                        transport_error=True,
+                    )
+                call_timeout = max(0.5, min(self.timeout_s, remaining))
             try:
                 # 每次尝试都单独记录：重试本身就是要观测的对象，
                 # 只记最后一次会丢掉「前两次为什么失败」。
@@ -157,7 +190,7 @@ class OpenAIDriver:
                     request=payload,
                     meta={"attempt": attempt + 1},
                 ) as call:
-                    with new_client(self.timeout_s) as client:
+                    with new_client(call_timeout) as client:
                         r = client.post(url, headers=self._headers(), json=payload)
                     data = None
                     error_text = ""
@@ -182,6 +215,15 @@ class OpenAIDriver:
                     wait = self._retry_after(r) or min(2 ** (attempt + 1), 12)
                     last_err = f"HTTP {r.status_code}: {error_text[:160]}"
                     if attempt < self.max_retries - 1:
+                        if deadline_ts:
+                            remaining = deadline_ts - time.time()
+                            if remaining <= 0:
+                                return Decision(
+                                    "", {}, "", valid=False,
+                                    error="deadline_exceeded: 总耗时超过 wall_time 上限",
+                                    transport_error=True,
+                                )
+                            wait = min(wait, remaining)
                         time.sleep(wait)
                     continue
 
@@ -202,6 +244,32 @@ class OpenAIDriver:
                     continue
                 msg = choices[0].get("message") or {}
                 content = msg.get("content") or ""
+                # 上游输出异常之一：`content` 不是字符串。
+                # 部分端点（多模态/新版 OpenAI 兼容层）会把正文给成
+                # `[{"type":"text","text":"..."}]`。旧实现直接 `content.strip()`
+                # 抛 AttributeError，被下面的 `except Exception` 吞成
+                # `模型调用失败: AttributeError…` 并标 `transport_error=True` ——
+                # 归因落到「传输层故障」，重试 3 次后判 `transport_failure` 降级，
+                # 而模型其实**完整答对了**。这里做形状归一：能取到文本就照常解析。
+                if isinstance(content, list):
+                    parts = []
+                    for part in content:
+                        if isinstance(part, str):
+                            parts.append(part)
+                        elif isinstance(part, dict):
+                            text = part.get("text") or part.get("content")
+                            if isinstance(text, str):
+                                parts.append(text)
+                    content = "".join(parts)
+                if not isinstance(content, str):
+                    return Decision(
+                        "",
+                        {},
+                        "",
+                        valid=False,
+                        error=f"上游正文不是字符串（{type(content).__name__}）",
+                        error_kind="upstream",
+                    )
                 if not content.strip():
                     # 免费模型偶发只返回思维链、正文为空；明确报错好过静默重试
                     reason = choices[0].get("finish_reason") or "unknown"
@@ -218,9 +286,13 @@ class OpenAIDriver:
                         "",
                         valid=False,
                         error=f"模型返回空正文（finish_reason={reason}）",
+                        error_kind="empty",
                     )
 
-                d = parse_decision(content)
+                # 把轮次传给解析层：直通（默认关）只在第 2 轮起生效——
+                # 首轮的硬约束是「先交检索计划」。`Runtime.turn` 缺省 0，
+                # 取 max(1, ...) 保证既有调用形态行为不变。
+                d = parse_decision(content, turn=max(1, int(getattr(runtime, "turn", 0) or 0)))
                 details = msg.get("reasoning_details")
                 if details:
                     d.reasoning_details = details
@@ -231,7 +303,17 @@ class OpenAIDriver:
             except Exception as e:  # noqa: BLE001
                 last_err = f"{type(e).__name__}: {e}"
                 if attempt < self.max_retries - 1:
-                    time.sleep(min(2 ** (attempt + 1), 8))
+                    wait = min(2 ** (attempt + 1), 8)
+                    if deadline_ts:
+                        remaining = deadline_ts - time.time()
+                        if remaining <= 0:
+                            return Decision(
+                                "", {}, "", valid=False,
+                                error="deadline_exceeded: 总耗时超过 wall_time 上限",
+                                transport_error=True,
+                            )
+                        wait = min(wait, remaining)
+                    time.sleep(wait)
 
         return Decision("", {}, "", valid=False, error=f"模型调用失败: {last_err}",
                         transport_error=True)
@@ -414,6 +496,7 @@ def build_driver(cfg) -> Driver:
             top_p=getattr(cfg.llm, "top_p", 0.95),
             timeout_s=cfg.llm.timeout_s,
             reasoning=getattr(cfg.llm, "reasoning", False),
+            disable_thinking=getattr(cfg.llm, "disable_thinking", False),
             referer=getattr(cfg.llm, "referer", ""),
             app_name=getattr(cfg.llm, "app_name", ""),
             max_retries=getattr(cfg.llm, "max_retries", 3),

@@ -1,7 +1,29 @@
+import { esc as mdEsc, extractRefs, render as mdRender, restoreRefs } from './markdown'
+
 const BASE = '/api'
 
-/** 未登录 / 会话过期。调用方可用 `e instanceof AuthError` 区分「该跳登录」与「普通报错」。 */
+/**
+ * 未登录 / 会话过期。调用方可用 `e instanceof AuthError` 区分「该跳登录」与「普通报错」。
+ *
+ * 不自动跳转的公开路径：这些页面上出现 401 是**正常状态**（还没登录），
+ * 而不是「会话过期」。与 main.js 的 `meta.layout === 'blank'` 路由保持一致。
+ */
+export const PUBLIC_PATHS = ['/admin/login', '/admin/register', '/403']
+
 export class AuthError extends Error {}
+
+/**
+ * 后端统一错误码（见 app/api/errors.py）。挂到 Error 实例上而不是新造一层包装：
+ * 既有调用点全部按 `e.message` 显示，新增字段只做扩展，不改既有读法。
+ */
+export class ApiError extends Error {
+  constructor(message, { status, code, requestId } = {}) {
+    super(message)
+    this.status = status
+    this.code = code || ''
+    this.requestId = requestId || ''
+  }
+}
 
 async function req(path, options = {}) {
   const res = await fetch(BASE + path, {
@@ -11,17 +33,28 @@ async function req(path, options = {}) {
   })
   if (!res.ok) {
     let detail = res.statusText
+    let code = ''
+    let requestId = res.headers.get('X-Request-ID') || ''
     try {
       const body = await res.json()
-      detail = body.detail || JSON.stringify(body)
-    } catch (e) { /* ignore */ }
+      // detail 可能是字符串（业务错误）或数组（FastAPI 422 校验错误）
+      detail = typeof body.detail === 'string'
+        ? body.detail
+        : (body.detail ? JSON.stringify(body.detail) : JSON.stringify(body))
+      code = body.code || code
+      requestId = body.request_id || requestId
+    } catch (e) { /* 非 JSON 响应（如代理 502 页面）*/ }
     // Cookie 是 HttpOnly，前端读不到登录态；401 就是唯一的「未登录」信号。
-    // 登录接口自身的 401 是密码错误，不能跳转，否则会丢错误提示。
+    // 登录/注册接口自身的 401 是密码错误，不能跳转，否则会丢错误提示。
     if (res.status === 401 && path !== '/auth/login') {
-      if (location.pathname !== '/admin/login') location.href = '/admin/login'
+      // 公开页（登录/注册/403）上的 401 只代表「还没有身份」，不该把用户弹走。
+      // 曾经的实现无条件 `location.href = '/admin/login'`，导致注册页一打开就被
+      // 跳回登录页（页面挂载时会探测 /auth/me，未登录必然 401）——注册入口事实上
+      // 不可用，而服务端路由与构建产物都是好的，光看 200 完全发现不了。
+      if (!PUBLIC_PATHS.includes(location.pathname)) location.href = '/admin/login'
       throw new AuthError(detail)
     }
-    throw new Error(`${res.status} ${detail}`)
+    throw new ApiError(`${res.status} ${detail}`, { status: res.status, code, requestId })
   }
   return res.json()
 }
@@ -71,9 +104,38 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, password })
     }),
+    register: (username, password, displayName) => req('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, display_name: displayName || '' })
+    }),
     logout: () => req('/auth/logout', { method: 'POST' }),
-    me: () => req('/auth/me')
+    me: () => req('/auth/me'),
+    changePassword: (oldPassword, newPassword) => req('/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
+    }),
+    sessions: () => req('/auth/sessions'),
+    revokeSession: (key) => req(`/auth/sessions/${encodeURIComponent(key)}`, { method: 'DELETE' })
   },
+  // ---- 身份与权限管理（后端 api/users.py / roles.py / audit.py / configmeta.py）----
+  users: (params) => req(`/users?${qs(params)}`),
+  createUser: (body) => req('/users', { method: 'POST', body: JSON.stringify(body) }),
+  patchUser: (id, body) => req(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  resetUserPassword: (id, password) => req(`/users/${id}/password`, {
+    method: 'POST',
+    body: JSON.stringify({ password })
+  }),
+  roles: () => req('/roles'),
+  createRole: (body) => req('/roles', { method: 'POST', body: JSON.stringify(body) }),
+  patchRole: (name, body) => req(`/roles/${encodeURIComponent(name)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body)
+  }),
+  deleteRole: (name) => req(`/roles/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  permissions: () => req('/permissions'),
+  audit: (params) => req(`/audit?${qs(params)}`),
+  auditActions: () => req('/audit/actions'),
+  configSchema: () => req('/config/schema'),
   feedback: (payload) => req('/chat/feedback', { method: 'POST', body: JSON.stringify(payload) }),
   feedbackList: (status = 'open') => req(`/feedback?status=${encodeURIComponent(status)}`),
   reviewFeedback: (id, status) => req(`/feedback/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -119,15 +181,68 @@ export function fmtNum(v, digits = 3) {
   return v === null || v === undefined ? '—' : Number(v).toFixed(digits)
 }
 
+/** 引用 id 形如「《民法典》#第577条」；拆成法典与条号，供紧凑展示。 */
+function refParts(id) {
+  const s = String(id || '')
+  const m = s.match(/^《([^》]+)》#(.+)$/)
+  return m ? { law: m[1], article: m[2] } : { law: '', article: s }
+}
+
+function escAttr(s) {
+  // 顺序必须是 & 最先：否则后面产生的 `&lt;` 会被再次转义成 `&amp;lt;`。
+  // 复用 markdown.js 的 esc()（五字符齐全），避免两套转义逻辑漂移。
+  return mdEsc(s)
+}
+
 /**
- * 答案富文本渲染：转义 HTML，再把 <ref id="…"/> 协议标记换成可读的引用徽记。
- * 各个页面共用同一份实现，避免「问答页好看、监控页露出原始标记」。
+ * 答案富文本渲染：把 `\`\`#\`\``/`**`/`1.` 等 Markdown 语法渲染成块级标签，
+ * 同时把 `<ref id="…"/>` 协议标记换成紧凑引用编号。
+ *
+ * 渲染顺序（三步，不可互换，见 web/src/markdown.js 顶部注释）：
+ *   ① 抽出 `<ref/>` 成占位符 —— 必须在 Markdown 解析之前，
+ *      否则 `<`/`>` 会被转义、`《民法典》#第577条` 里的 `#` 会被当成标题；
+ *   ② 在**逐字符转义 + 解析**的解析器里产出块级 HTML（文本全走 esc()）；
+ *   ③ 占位符换回 `<button data-ref>` / `<span class="ref">`。
+ * 2026-12-15 之前这里只有「转义 + ref + `\n`→`<br>`」，导致模型输出的
+ * `## 结论`、`**加粗**`、`1.` 序号以字面量直接可见（v-html 原样注入）。
+ *
+ * 传入 `opts.citations` 时按引用列表顺序生成 [1]、[2]，与右侧引用面板、
+ * 页内引用入口共用同一编号；未传时退回「法典·条号」短标签。
+ * `opts.interactive` 为真时渲染成 `<button data-ref="id">`，仍由问答页事件委托
+ * 接成「点开右侧引用面板」的入口；其余页面用 `<span>` 只读展示。
+ *
+ * `opts.plain` 为真时跳过 Markdown，退回旧的「转义 + ref + `<br>`」行为
+ * （法条原文等需要保留原始缩进的场景用）。
  */
-export function renderAnswer(text) {
-  return (text || '')
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/&lt;ref id="([^"]+)"\/&gt;/g, '<span class="ref">［$1］</span>')
-    .replace(/\n/g, '<br>')
+export function renderAnswer(text, opts = {}) {
+  const cites = Array.isArray(opts.citations) ? opts.citations : []
+  const index = new Map()
+  cites.forEach((c, i) => {
+    const id = typeof c === 'string' ? c : (c && (c.id || c.article_id))
+    if (id && !index.has(id)) index.set(id, i + 1)
+  })
+
+  const refHtml = (rawId) => {
+    const meta = refParts(rawId)
+    const n = index.get(rawId)
+    const label = n ? String(n) : (meta.law ? `${meta.law}·${meta.article}` : meta.article)
+    const full = meta.law ? `${meta.law}${meta.article}` : meta.article
+    const safeLabel = escAttr(label)
+    if (!opts.interactive) {
+      return `<span class="ref" title="${escAttr(full)}">[${safeLabel}]</span>`
+    }
+    return `<button type="button" class="ref ref-btn" data-ref="${escAttr(rawId)}" ` +
+      `title="查看引用：${escAttr(full)}">[${safeLabel}]</button>`
+  }
+
+  // \r\n / \r 先归一：旧实现只 replace(/\n/g)，正文里残留的裸 \r 会在 pre-wrap
+  // 容器里多撑出一行（ObsSessions 的 .bubble-body 就是 pre-wrap）。
+  const raw = String(text == null ? '' : text).replace(/\r\n?/g, '\n')
+  const { text: body, ids } = extractRefs(raw)
+  if (opts.plain) {
+    return restoreRefs(mdEsc(body).replace(/\n/g, '<br>'), n => refHtml(ids[n]))
+  }
+  return restoreRefs(mdRender(body), n => refHtml(ids[n]))
 }
 
 /* ---------- 监控平台 ---------- */

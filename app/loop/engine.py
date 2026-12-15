@@ -17,14 +17,52 @@ from ..config import Config
 from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever
 from ..retrieval.understanding import analyze_with_history
+from ..verify import numeric_shadow
 from ..verify import subject as subject_check
 from ..verify.verdict import DISCLAIMER, Citation, Verifier, VerdictResult, is_smalltalk, out_of_scope
-from . import collapse_rescue, discipline, refbudget, refusal, repair
+from . import (
+    collapse_rescue,
+    coverage_gap,
+    discipline,
+    domain_routing,
+    final_backfill,
+    refbudget,
+    refusal,
+    repair,
+    retry_stop,
+)
 from .driver import Driver, Runtime, build_driver, estimate_tokens
 from .evidence import Evidence, EvidencePool
 from .gates import GateEvaluator, LoopState
 from .protocol import assistant_message, build_system_prompt, protocol_error_message
 from .trace import Tracer, trace_path_for
+
+# ── 回填渲染 + 补救文案：实现在 `app/loop/observation.py`（纯搬迁，行为逐位不变）──
+# 显式 re-export（**不是** `from . import observation`）：既有测试与调用方用的是
+# `from app.loop.engine import observation_rank_first_on` 这种直接导入，且
+# `tests/test_observation_module.py` 用 `is` 断言两边是同一对象——绝不能留两份实现。
+#
+# 写成 `名字 as 名字`（PEP 484 的显式 re-export 惯用法）而不是逐个压掉 pyflakes 的
+# 未使用告警：
+# 其中 LONG_COLLAPSE_CHARS / OBSERVATION_RANK_FIRST_ENV / OBSERVATION_TOTAL_CHARS_ENV /
+# _TRUTHY_VALUES / escalation_block 在本文件正文里并不直接用到，只被外部
+# （tests/test_no_citation_rescue_message.py、tests/test_final_backfill.py 等）导入。
+# 冗余别名是「我确实是要转发出去」的声明，比压制告警更不容易被后人当成漏删的垃圾清掉。
+from .observation import (
+    LONG_COLLAPSE_CHARS as LONG_COLLAPSE_CHARS,
+    NO_CITATION_OFFER_LIMIT as NO_CITATION_OFFER_LIMIT,
+    OBSERVATION_LIMIT as OBSERVATION_LIMIT,
+    OBSERVATION_MUST_KEEP as OBSERVATION_MUST_KEEP,
+    OBSERVATION_RANK_FIRST_ENV as OBSERVATION_RANK_FIRST_ENV,
+    OBSERVATION_TOTAL_CHARS_ENV as OBSERVATION_TOTAL_CHARS_ENV,
+    _TRUTHY_VALUES as _TRUTHY_VALUES,
+    escalation_block as escalation_block,
+    no_citation_rescue_message as no_citation_rescue_message,
+    observation_rank_first_on as observation_rank_first_on,
+    observation_total_chars as observation_total_chars,
+    render_observation_blocks as render_observation_blocks,
+    select_observation_items as select_observation_items,
+)
 
 _ARTICLE_MENTION = re.compile(r"第\s*(?:\d+|[一二三四五六七八九十百千零〇两]+)\s*条")
 
@@ -40,145 +78,6 @@ _ARTICLE_MENTION = re.compile(r"第\s*(?:\d+|[一二三四五六七八九十百�
 #: A7 臂 T04/T06/T08/T49/T64 五题正是这条路径：无引用打回 → 模型逐字重交同一答案
 #: → 判死并把答案覆盖成 113 字符的 give_up 模板（`repeated_answer`）。
 REPEAT_UNRECOVERABLE_CHECKS = frozenset({"empty_answer", "no_answer_claim"})
-
-#: `no_citation` 补救提示里最多列出多少条可引条文。
-#:
-#: 取 12：证据池 top_k=10，加上补检一轮的增量仍在十余条量级；列太多会撑大上下文，
-#: 列太少则塌缩的答案仍可能抄不到最相关那条。超限时提示里会说明「另有 N 条未列出」。
-NO_CITATION_OFFER_LIMIT = 12
-
-#: 判定「长塌缩」的字符阈值：100 字以上的零引用答案按「已论证但无条号」处置。
-#:
-#: 实测依据（2026-11-16，取轨迹里真实 `submit_answer` 正文，零配额）：
-#:   长塌缩 A14/T09：四轮 226 / 232 / 295 / 315 字，`extract_refs()` 全 0，
-#:       连「第」字都不出现，但「结论/依据/适用分析/责任后果/例外与限制」结构齐全；
-#:   短塌缩 A14b/T05、T06：29–40 字且四轮逐字相同。
-#: 两种形态缺的东西不同：长的缺「逐条挂证据池条号」，短的缺骨架与展开。
-LONG_COLLAPSE_CHARS = 100
-
-
-def escalation_block(
-    attempt: int = 1,
-    prev_chars: int | None = None,
-    evidence: int | None = None,
-) -> str:
-    """第 2 次及以后因「零引用」打回时的**升级提示**；第 1 次返回空串。
-
-    为什么需要（2026-11-16 机制取证，脚本 `reports/_tmp/a13_collapse.py`，零配额）：
-    上一轮我给补救提示加上了「可引条文清单」，但轨迹显示塌缩那几轮的事件是
-    `no_citation_rescue(attempt=1..4, evidence=28–31, offered=12)` —— **证据池非空、
-    清单确实发出去了**，模型仍连续四轮交 `refs:0` 的答案（T05 / T09 均是此形态）。
-    故「旧提示不列可抄目标，所以抄不到」这一假设被证伪：真正的形态是「给了也不改」。
-
-    于是改成按 attempt 升级：第 2 次起点明可核对的事实（上一轮正文只有 N 字符、
-    证据池已有 M 条），并给出三条可执行硬指令。第 1 次不升级，保证与旧行为逐位相同，
-    避免把「首次打回」也变成一次额外说教。
-
-    仍然只补可执行性、不放松校验：补上的引用照样要过存在性、悬空、三层核验；
-    `refs:N` 仍是信息项；`max_refs` 仍按不同法条计数。
-    """
-    if attempt < 2:
-        return ""
-    facts: list[str] = []
-    if prev_chars is not None:
-        facts.append(f"上一轮正文 {prev_chars} 字符")
-    if evidence is not None:
-        facts.append(f"本轮证据池已有 {evidence} 条条文")
-    head = f"［升级提示］这是第 {attempt} 次因「零引用」被打回"
-    if facts:
-        head += "：" + "、".join(facts)
-    # 诊断必须按实测分型（2026-11-16，`reports/_tmp/collapse_by_tokens.py`，按
-    # (题面, tokens) 双条件配对，零模型配额）：
-    #   A14 的 T09 prev_chars = 226 / 232 / 295 / 315 → 论证已经写出来，缺的是条号；
-    #   A14b 的 T05/T06/T09 prev_chars = 29 / 34 / 40 → 确实被压缩成了结论句。
-    # 两种形态同时存在，用同一句「写了多少字」会打偏：上一版一律要求「不少于 200 字」，
-    # 对 226 字那种形态等于告诉模型「已经达标」，它自然不会去补 <ref/>。这正是
-    # A14/A14b 塌缩未减少、token 反涨 25%（T09 跑到 7 轮 36k token）的成因。
-    long_form = prev_chars is not None and prev_chars >= LONG_COLLAPSE_CHARS
-    if long_form:
-        # 226 / 232 / 295 / 315 字这一档：论证已写出来，缺的是条号。
-        # **不能**再说「不少于 200 字」—— 那等于告诉模型「已达标」，它自然不会补 <ref/>。
-        diag = (
-            "**先看长度**：这个字数说明论证已经写出来了，所以「写得短」不是问题；"
-            "被打回的原因是正文里**一个 <ref/> 都没有**。\n"
-            "**不得原样重交**，但**也不要重写论证** —— 本轮只做插入，按下面三步执行：\n"
-            "1. 找出正文里每条含「应当 / 可以 / 有权 / 承担 / 属于 / 不得 / 无效」的论断句；\n"
-            "2. 在该句末尾插入一个来自下方清单的 <ref id=\"…\"/>（一句配一条，"
-            "写法直接照抄清单，不要自创条号）；\n"
-            "3. 结论、依据、适用分析、责任后果、例外与限制**一个字都不要删**。\n"
-        )
-    else:
-        # 29 / 34 / 40 字这一档：确实被压成了结论句，既要展开也要补引用。
-        # 长度下限有实测依据：通过的答案在 300 字以上，20–40 字的全部被打回。
-        diag = (
-            "**先看长度**：这个字数说明答案被压缩成了结论句；被打回的原因既有「太短」，"
-            "也有**一个 <ref/> 都没有**。**不得原样重交**，本轮按下面四步执行：\n"
-            "1. 先按骨架补全：结论 → 依据 → 适用分析 → 责任后果 → 例外与限制，"
-            "正文不少于 200 字（实测通过的答案都在 300 字以上，20–40 字的全部被打回）；\n"
-            "2. 再**只做插入**：找出每条含「应当 / 可以 / 有权 / 承担 / 属于 / 不得 / 无效」"
-            "的论断句；\n"
-            "3. 在该句末尾插入一个来自下方清单的 <ref id=\"…\"/>，写法照抄清单，"
-            "不要自创条号；\n"
-            "4. 若证据仍不足，可先执行一次检索（submit_plan 或 search_knowledge）补证，"
-            "但检索不是替换论证的理由。\n"
-        )
-    return head + (
-        "。\n"
-        + diag
-        + "若某句论断确实找不到清单里能支撑它的条文，请把那句改写成「依据现有证据无法确定」，"
-        "而不是留着无依据的论断。\n"
-    )
-
-
-def no_citation_rescue_message(
-    available_ids,
-    limit: int = NO_CITATION_OFFER_LIMIT,
-    attempt: int = 1,
-    prev_chars: int | None = None,
-    evidence: int | None = None,
-) -> str:
-    """构造 `no_citation` 打回的补救提示，**并列给出可引条文的 id**。
-
-    为什么要列清单（2026-11-16 实测取证，不是推测）：
-
-    从 `logs/eval/traces.eval.jsonl` 取回 A12 里 4 道 `no_citation` 失败题的真实答案，
-    用 `extract_refs()` 直接数引用：
-      - T04 失败轮是「可以要求返还」**6 字符**，四轮逐字相同、0 引用，`第`/`条` 均不出现；
-      - T06 29 字符、T08 48–54 字符，同样 0 引用；
-      - 同题**通过**的轮次是 329 / 312 / 393 字符、4 / 2 / 5 条引用。
-    即这不是「抽取器认不出写法」（答案里根本没有条号文本），而是**输出塌缩**。
-    旧提示只说「只能引用本轮证据池中已出现的条文」，却不列池里有什么 —— 已塌缩成
-    一句话的模型拿不到可抄的目标，于是反复交同一句话直到 `retry_exhausted`
-    （A12b/A12c 里这 4 题又各自恢复，进一步说明这是随机塌缩而非能力问题）。
-
-    本函数只补「可执行性」，不放松任何校验：补上的引用仍要过存在性、悬空、三层核验；
-    `refs:N` 仍是信息项；`max_refs` 仍按不同法条计数。
-    """
-    ids = [str(a) for a in (available_ids or ()) if str(a).strip()]
-    if ids:
-        block = (
-            "本轮证据池中**可直接引用**的条文（照抄下面任一 id 即可，不要编造新条号）：\n"
-            + "\n".join(f'- <ref id="{a}"/>' for a in ids[:limit])
-            + "\n"
-        )
-        if len(ids) > limit:
-            block += f"（另有 {len(ids) - limit} 条未列出；确需使用时请先检索确认。）\n"
-    else:
-        block = (
-            "本轮证据池为空：请先执行检索（submit_plan 或 search_knowledge），"
-            "不要凭空标注条号。\n"
-        )
-    return (
-        "［系统提示］你提交的答案没有任何可核验的法条引用，因此无法通过验收。\n"
-        "**必须做两件事，缺一不可**：\n"
-        "1. **保留完整论证**——结论、依据、适用条件、待确认事实都不能删。"
-        "不要把答案缩短成一句结论，那会被再次打回。\n"
-        "2. **为每条规范性论断补上引用**：<ref id=\"《民法典》#第N条\"/>，"
-        "只能引用本轮证据池中已出现的条文。\n"
-        + block
-        + "若证据确实不足，请在答案中说明已检索范围并声明无法回答。"
-        + escalation_block(attempt, prev_chars, evidence)
-    )
 
 
 def repeat_is_unrecoverable(checks) -> bool:
@@ -236,6 +135,14 @@ class RunResult:
     #: 分级拒答：答案等级与机器可读 reason code，见 refusal。
     answer_class: str = ""
     reason_code: str = ""
+    #: 交付答案里**被剥离**的悬空引用原文（只记最终交付那一轮）。
+    #:
+    #: 为什么必须单列一个字段（2026-12-15 前端评审结论）：`checks` 里的
+    #: `dangling_stripped:N` 在**打回轮**也会写（`refs:8 · dangling_stripped:6 ·
+    #: number_anchor_failed` 就是一次 retry），前端拿它当「已交付答案删了几条」
+    #: 会算错。这里只由 `_finish` 在 `status=pass` 时从 verdict 抄一次，
+    #: 默认空列表 ⇒ `to_dict` 键集合不变（沿用本仓「有值才出现」惯例）。
+    stripped: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         out = {
@@ -266,6 +173,8 @@ class RunResult:
             out["answer_class"] = self.answer_class
         if self.reason_code:
             out["reason_code"] = self.reason_code
+        if self.stripped:
+            out["stripped"] = self.stripped
         return out
 
 
@@ -388,6 +297,32 @@ class Engine:
         # analyze_with_history 原样返回 analyze(question) 的结果，行为逐位不变。
         intent = analyze_with_history(question, history)
         tracer.event("intent", **intent.to_dict())
+        # 法域路由（M3a，默认关）：_observation 需要 intent 判争点法域；
+        # 开关关闭时该属性不被读取，行为逐位不变。
+        self._last_intent = intent
+        # 末轮收敛（M4，默认关 CIVIL_QA_FINAL_BACKFILL）：
+        # - high_rank_ids：累计「检索排名进入前 6（首轮）/前 3（后续轮）」的条文 id；
+        # - backfill_sent：单次标志（每题最多补齐一次，有界）；
+        # - search_round：检索轮次（决定高排名口径 6/3）。
+        # 开关关闭时三者只被写入、从不被消费，行为逐位不变。
+        # 用实例属性保存（而非纯局部）：`_observation` 的法域路由（M3a）需要
+        # 把被剔除的跨部门 id 从高排名集里同步移除——否则末轮收敛会把路由
+        # 刚剔除的条文（如著作权法）又补齐回来（实测 T34 token +196%）。
+        self._high_rank_ids: set[str] = set()
+        high_rank_ids = self._high_rank_ids
+        # P-1 阶段一（默认关 CIVIL_QA_COVERAGE_GAP）：记录**最末一轮**的回填顺序，
+        # 供出口处计算「池内高排名却未被引用」的留痕。取最末一轮而不是并集：
+        # 模型提交答案时看到的就是那一轮的上下文，跨轮并集里的早期条文
+        # 早已不可见，把它们算作「该引未引」是错的口径。
+        self._last_ranked_ids: list[str] = []
+        backfill_sent = False
+        search_round = 0
+        # M5（任务 5.4）：连续零引用打回计数（早退三要素之一）。
+        # verify 打回含 no_citation 时 +1，否则清零（连续性口径）。
+        no_cite_streak = 0
+        # M6：连续「引用超限」打回计数（确定性收口第二要素，见 loop/retry_stop.py）。
+        # 与 no_cite_streak 同形态、互斥累加：一次打回只有一个主因。
+        ref_overlimit_streak = 0
         state = LoopState(start_ts=time.time())
         pool = EvidencePool()
         # 生成纪律（默认关，三个开关彼此独立）：
@@ -510,7 +445,12 @@ class Engine:
                 )
                 tracer.event("nudge_zero", actions=getattr(state, "actions", 0))
 
-            runtime = Runtime(question=question, evidence=pool, turn=state.turn)
+            runtime = Runtime(
+                question=question,
+                evidence=pool,
+                turn=state.turn,
+                deadline_ts=state.start_ts + float(self.cfg.loop.wall_time_s),
+            )
             decision = self.driver.decide(
                 _trim(messages, self.cfg.loop.history_pairs, self.context_limit), runtime
             )
@@ -532,6 +472,18 @@ class Engine:
                 # 「连续 3 次报同一 column 值」这类确定性行为无法定位，只能猜。
                 # 限 300 字符，避免把长答案灌进轨迹。
                 raw_head=((decision.raw or "")[:300] if not decision.valid else ""),
+                # 机器可读的错误分类（2026-12-15）：`error` 是给模型/人看的文案，
+                # `error_kind` 才是可聚合的归因维度。空串表示合法决策，
+                # 因此合法路径的 trace 键集合只多一个空值字段，历史 diff 不受影响。
+                error_kind=decision.error_kind,
+                # 「系统替模型包装」的留痕：默认 False，只有直通（默认关）会置位。
+                # 没有这一位，直通一旦开启，「模型按协议交卷」与「系统包装」
+                # 在轨迹里不可区分，事后无法复算。
+                passthrough=decision.passthrough,
+                # 这条决策是**哪一层补救**救回来的（空串 = 模型原样就合法）。
+                # 补救链能把畸形修成合法，没有这一位就无法区分「模型写对了」
+                # 与「系统补对了」——架构评审 2026-12-15 第 5 条建议。
+                repair_layer=decision.repair_layer,
             )
 
             # 协议层纠偏：非法输出不炸链路，反馈后继续。
@@ -581,7 +533,14 @@ class Engine:
                         )
                     # 退避后重试同一步：不再往历史里灌「你写错了」的纠偏提示，
                     # 因为模型没写错——灌纠偏反而会让它怀疑自己的正确输出。
-                    time.sleep(min(2 ** state.transport_failures, 6))
+                    remaining = state.start_ts + float(self.cfg.loop.wall_time_s) - time.time()
+                    if remaining <= 0:
+                        return self._degrade(
+                            "wall_time",
+                            f"重试退避期间已超墙钟上限 {self.cfg.loop.wall_time_s:.0f}s",
+                            pool, state, tracer, t0,
+                        )
+                    time.sleep(min(2 ** state.transport_failures, 6, remaining))
                     continue
 
                 state.invalid_decisions += 1
@@ -591,6 +550,10 @@ class Engine:
                     n=state.invalid_decisions,
                     error=(decision.error or "")[:160],
                     raw_head=(decision.raw or "")[:300],
+                    # 与 `decision` 事件同源，便于按 kind 聚合「哪一类协议违规
+                    # 在把题判死」（2026-12-15：`non_json` 与 `bad_syntax`
+                    # 需要完全不同的修复方向，混在一个 error 串里无法归因）。
+                    error_kind=decision.error_kind,
                 )
                 if state.invalid_decisions >= 2:
                     tracer.event(
@@ -608,7 +571,12 @@ class Engine:
                         t0,
                     )
                 messages.append(assistant_message(decision) if decision.raw else {"role": "assistant", "content": "(空)"})
-                messages.append({"role": "user", "content": protocol_error_message(decision.error)})
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": protocol_error_message(decision.error, decision.error_kind),
+                    }
+                )
                 _idle()
                 continue
 
@@ -697,7 +665,9 @@ class Engine:
                 messages.append(
                     {
                         "role": "user",
-                        "content": self._observation(results, new, len(pool)),
+                        "content": self._observation(
+                            results, new, len(pool), tracer=tracer, pool=pool
+                        ),
                     }
                 )
                 continue
@@ -763,11 +733,23 @@ class Engine:
                 state.searched_queries.append(_norm(q))
                 new = pool.add_many([r["evidence"] for r in results])
                 self._after_search(state, new, tracer)
+                # 末轮收敛（M4）：累计高排名 id（首轮前 6 / 后续轮前 3）。
+                # 提交前据此补齐「曾进入前列但当前不可见」的条文。
+                search_round += 1
+                _horizon = OBSERVATION_MUST_KEEP if search_round == 1 else 3
+                high_rank_ids.update(r["id"] for r in results[:_horizon])
                 if new > 0:
                     zero_nudge_sent = False
                     state.rejected_actions = 0
                 messages.append(assistant_message(decision))
-                messages.append({"role": "user", "content": self._observation(results, new, len(pool))})
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": self._observation(
+                            results, new, len(pool), tracer=tracer, pool=pool
+                        ),
+                    }
+                )
                 continue
 
             # submit_answer
@@ -779,6 +761,28 @@ class Engine:
             # T09/T15/T16 三题（v1 里它们 2 轮就 passed，v2 却在第 4 轮被 idle_loop 腰斩）。
             # 空转的定义是「既没检索也没交卷」，交卷本身就该算作进展。
             _progressed()
+            # 末轮收敛（M4，默认关 CIVIL_QA_FINAL_BACKFILL）：提交前补齐
+            # 「曾进入检索排名前列但当前上下文不可见」的条文，要求重新确认提交。
+            # 每题最多一次（backfill_sent 单次标志保证有界）；补齐轮不计额外
+            # attempts（模型重交同答案不受惩罚）；集合为空零开销直通（不产生消息）。
+            if final_backfill.switch_on() and not backfill_sent:
+                _vis_ids = final_backfill.visible_evidence_ids(messages)
+                _missing = final_backfill.missing_high_ranked(
+                    pool, _vis_ids, high_rank_ids=high_rank_ids
+                )
+                _blk = final_backfill.final_backfill_block(_missing)
+                if _blk is not None:
+                    backfill_sent = True
+                    attempts -= 1  # 补齐轮不计额外 attempts
+                    messages.append(assistant_message(decision))
+                    messages.append({"role": "user", "content": _blk})
+                    tracer.event(
+                        "final_backfill",
+                        missing=[e.id for e in _missing],
+                        n_backfill=len(_missing),
+                        chars=len(_blk),
+                    )
+                    continue
             # v7 论证维度补引（默认关：关闭时 answer_for_verify 与 decision.answer 同一字符串）
             answer_for_verify = self._dimension_augmented(decision, pool)
             # 引用数量预算（默认关）：在 verify **之前**做确定性去重与裁剪。
@@ -811,6 +815,19 @@ class Engine:
                 return self._finish(verdict, state, tracer, t0, pool, attempts)
             if verdict.status == "give_up":
                 return self._finish(verdict, state, tracer, t0, pool, attempts)
+
+            # M5（任务 5.4）：连续零引用打回计数维护（早退三要素之一）。
+            # 仅在打回（retry）时累计；pass/give_up 出口不经过此处。
+            if "no_citation" in (verdict.checks or []):
+                no_cite_streak += 1
+            else:
+                no_cite_streak = 0
+            # M6：同一口径（只在 retry 出口累计）。门控量是 `too_many_refs:N`，
+            # 不是 `refs:N` —— 后者是引用数量信息项，与超限无关。
+            if any(str(c).startswith("too_many_refs") for c in (verdict.checks or [])):
+                ref_overlimit_streak += 1
+            else:
+                ref_overlimit_streak = 0
 
             # 「答案指纹重复」保护：重试时交回**逐字相同**的答案，说明模型已失去改口能力，
             # 继续重试只会白烧 token。
@@ -914,22 +931,39 @@ class Engine:
                 # 塌缩程序化兜底（P1-1，`CIVIL_QA_COLLAPSE_RESCUE` 默认关）：
                 # 取证（P1 交付总结 §五）：`no_citation` 打回后模型连续提交
                 # byte-identical 长答案（T09 226-315 字），rescue 消息对这类失败无效。
-                # 触发三条件：开关开 + 答案 ≥ MIN_ANSWER_CHARS（长塌缩）+
+                # 触发三条件：开关开 + 答案 ≥ 下限（默认 150 字，可经
+                # `CIVIL_QA_COLLAPSE_MIN_CHARS` 下调以覆盖 60–150 字的短塌缩）+
                 # 本次与上次逐字相同（复用上方 `state.repeated_answers` 指纹机制，
                 # 证明模型对反馈零响应，继续打回只烧 token）。
                 # 程序在句末插入证据池高置信条文引用后重走完整验收；插不上就保持
                 # 原路径（宁可少引，不程序性编造）。关闭时本分支零执行。
                 if (
                     collapse_rescue.switch_on()
-                    and len(decision.answer or "") >= collapse_rescue.MIN_ANSWER_CHARS
+                    and len(decision.answer or "") >= collapse_rescue.min_chars_from_env()
                     and state.repeated_answers >= 1
                 ):
                     ev_items = [
                         (e.id, e.text)
                         for e in sorted(pool.items.values(), key=lambda x: x.article_no)
                     ]
-                    rescued, inserted_ids = collapse_rescue.insert_refs(
-                        decision.answer, ev_items
+                    rescued, inserted_ids, insert_details = (
+                        collapse_rescue.insert_refs_detailed(
+                            decision.answer, ev_items
+                        )
+                    )
+                    # rescue_events 四要素（M5 任务 5.5）：触发三要素状态
+                    # （开关/长度阈值/重复计数）、插入条目、每条相关性评分、
+                    # 是否达标。未插入也留痕（宁可不插，原因可查）。
+                    tracer.event(
+                        "rescue_events",
+                        triggered=bool(inserted_ids),
+                        switch=True,
+                        min_chars=collapse_rescue.min_chars_from_env(),
+                        answer_chars=len(decision.answer or ""),
+                        repeated_answers=state.repeated_answers,
+                        inserted=inserted_ids,
+                        details=insert_details,
+                        qualified=bool(insert_details),
                     )
                     if inserted_ids:
                         tracer.event(
@@ -974,7 +1008,95 @@ class Engine:
                     prev_chars=prev_chars,
                 )
 
+            # M5（任务 5.4）：零引用早退判定（默认关 CIVIL_QA_ZERO_CITE_EARLY_EXIT）。
+            # 三要素与门：连续零引用 ≥ threshold（verify_max_retries 同值口径）∧
+            # 重复应答 ≥2 ∧ 无新增证据轮 ≥1。触发即构造结构化终局（可归因、
+            # 附已检索条文清单），在轮次预算耗尽**前**收口，避免硬耗尽烧 token。
+            # 全部恢复复用既有 attempts 计数与 max_turns 门控，不新增轮次配额。
+            if (
+                refusal.zero_cite_switch_on()
+                and refusal.zero_cite_early_exit(
+                    no_cite_streak,
+                    state.repeated_answers,
+                    getattr(state, "no_progress_rounds", 0),
+                    threshold=self.cfg.loop.verify_max_retries,
+                )
+            ):
+                tracer.event(
+                    "gate_triggered",
+                    gate="zero_cite_early_exit",
+                    reason=(
+                        f"连续零引用 {no_cite_streak} 次 ∧ 重复应答 {state.repeated_answers}"
+                        f" ∧ 无新增证据 {getattr(state, 'no_progress_rounds', 0)} 轮"
+                    ),
+                    turn=state.turn,
+                    attempts=attempts,
+                )
+                _avail = [
+                    e.id for e in sorted(pool.items.values(), key=lambda x: x.article_no)
+                ]
+                give = VerdictResult(
+                    status="give_up",
+                    answer=refusal.structured_failure_answer(
+                        refusal.CODE_ZERO_CITATION_UNCONVERGED, _avail
+                    ),
+                    checks=["zero_cite_early_exit", refusal.CODE_ZERO_CITATION_UNCONVERGED],
+                    step="zero_cite_early_exit",
+                )
+                return self._finish(give, state, tracer, t0, pool, attempts)
+
+            # M6（默认关 CIVIL_QA_RETRY_STOP）：确定性收口。
+            # 位置必须在重试上限判定之前：这是「预算没烧完、但已确定烧不出结果」的出口。
+            # 不能更早——第 1 次打回要让 `no_citation_rescue` 与合并引用指引把定向提示
+            # 真正发出去（2026-11-15 R-11 实测：提前收口抢在补救分支之前，A7 臂
+            # T04/T06/T08/T49/T64 五题被 113 字符模板顶掉）。阈值下限由
+            # retry_stop.MIN_STREAK 强制为 2，保证补救分支至少跑过一次。
+            if retry_stop.switch_on():
+                stop_code = retry_stop.stop_reason(no_cite_streak, ref_overlimit_streak)
+                if stop_code:
+                    _avail_stop = [
+                        e.id for e in sorted(pool.items.values(), key=lambda x: x.article_no)
+                    ]
+                    tracer.event(
+                        "gate_triggered",
+                        gate="retry_stop",
+                        reason=f"{stop_code}（连续同类打回，无收敛迹象）",
+                        turn=state.turn,
+                        attempts=attempts,
+                        no_cite_streak=no_cite_streak,
+                        ref_overlimit_streak=ref_overlimit_streak,
+                    )
+                    give = VerdictResult(
+                        status="give_up",
+                        answer=retry_stop.terminal_answer(stop_code, _avail_stop),
+                        checks=["retry_stop", stop_code],
+                        step="retry_stop",
+                    )
+                    return self._finish(give, state, tracer, t0, pool, attempts)
+
             if attempts >= 1 + self.cfg.loop.verify_max_retries:
+                # M5（任务 5.3/5.4）：结构化失败终局（复用 CIVIL_QA_REFUSAL_TIERS）。
+                # 引用超限重试耗尽 → REF_OVERLIMIT_UNCONVERGED；
+                # 零引用形态 → ZERO_CITATION_UNCONVERGED；其余保持统一模板。
+                # 终局含失败原因分类 + 已检索条文清单（不再是统一无信息量模板）。
+                if refusal.switch_on() and any(
+                    c.startswith("too_many_refs") for c in (verdict.checks or [])
+                ):
+                    _avail = [
+                        e.id for e in sorted(pool.items.values(), key=lambda x: x.article_no)
+                    ]
+                    give = VerdictResult(
+                        status="give_up",
+                        answer=refusal.structured_failure_answer(
+                            refusal.CODE_REF_OVERLIMIT_UNCONVERGED, _avail
+                        ),
+                        checks=[
+                            "retry_exhausted",
+                            refusal.CODE_REF_OVERLIMIT_UNCONVERGED,
+                        ],
+                        step="retry_exhausted",
+                    )
+                    return self._finish(give, state, tracer, t0, pool, attempts)
                 give = VerdictResult(
                     status="give_up",
                     answer=(
@@ -1029,6 +1151,41 @@ class Engine:
             diag = subject_check.check_subject(question, res.citations, texts)
             if diag:
                 res.checks = list(res.checks) + diag
+        # 数值影子校验（M3b，默认关 CIVIL_QA_NUMERIC_SHADOW）：只诊断不门控。
+        # 与 subject_check 同形态：追加 checks 诊断项 numeric_shadow:<rule_id>:<status>，
+        # 不改 status、不改 answer；异常吞并留痕（诊断不得让主链路崩）。
+        # 出口单点收口：_enrich 是全部 8 个出口的汇合位，挂这里即全出口覆盖。
+        if numeric_shadow.switch_on() and res.citations:
+            try:
+                shadow_diags = numeric_shadow.shadow_check_numbers(
+                    question, res.answer, res.citations
+                )
+                checks = [d.to_check() for d in shadow_diags if d.status != "not_applicable"]
+                if checks:
+                    res.checks = list(res.checks) + checks
+            except Exception as exc:  # noqa: BLE001 诊断不得让主链路崩掉
+                res.checks = list(res.checks) + [
+                    f"numeric_shadow:error:{type(exc).__name__}"
+                ]
+        # P-1 阶段一（默认关 CIVIL_QA_COVERAGE_GAP）：池内高排名条文「已召回却未引用」
+        # 的留痕。**只追加 checks 诊断项，不改 status / answer / citations**。
+        #
+        # 为什么只留痕不门控：diag20 的 20 题离线扫描实测朴素判据 precision 仅
+        # 0.13–0.29（见模块 docstring），直接门控会把 79%–87% 的提示打偏，
+        # 而在 `max_refs=6` 硬上限下只会推高 over-cite。
+        #
+        # 口径：`ranked_ids` 取**最末一轮**回填顺序（`_last_ranked_ids`），
+        # 而非证据池 score 顺序——取证已证两者名次会错位。
+        # 开关关时 `gap_checks` 首行即返回空列表，本段零执行。
+        try:
+            gap = coverage_gap.gap_checks(
+                getattr(self, "_last_ranked_ids", ()),
+                [c.article_id for c in res.citations],
+            )
+            if gap:
+                res.checks = list(res.checks) + gap
+        except Exception as exc:  # noqa: BLE001 诊断不得让主链路崩掉
+            res.checks = list(res.checks) + [f"coverage:gap:error:{type(exc).__name__}"]
         return res
 
     def _force_answer(
@@ -1066,10 +1223,23 @@ class Engine:
             }
         )
         trial = max(1, attempts)
+        deadline_ts = state.start_ts + float(self.cfg.loop.wall_time_s)
         for i in range(2):
+            if time.time() >= deadline_ts:
+                tracer.event(
+                    "gate_triggered", gate="wall_time",
+                    reason="强制作答前已超墙钟上限", turn=state.turn,
+                )
+                return self._degrade(
+                    "wall_time",
+                    f"强制作答前已超墙钟上限 {self.cfg.loop.wall_time_s:.0f}s",
+                    pool, state, tracer, t0,
+                )
             decision = self.driver.decide(
                 _trim(probe, self.cfg.loop.history_pairs, self.context_limit),
-                Runtime(question=question, evidence=pool, turn=state.turn),
+                Runtime(
+                    question=question, evidence=pool, turn=state.turn, deadline_ts=deadline_ts
+                ),
             )
             state.tokens += estimate_tokens(probe, decision.raw)
             tracer.event(
@@ -1170,14 +1340,113 @@ class Engine:
             state.no_progress_rounds = 0
         tracer.event("evidence_delta", new=new_count, no_progress_rounds=state.no_progress_rounds)
 
-    def _observation(self, results: list[dict], new_count: int, total: int) -> str:
+    def _observation(
+        self,
+        results: list[dict],
+        new_count: int,
+        total: int,
+        tracer: Tracer | None = None,
+        pool: EvidencePool | None = None,
+    ) -> str:
+        """渲染本轮回填给模型的证据块。
+
+        2026-11-24 改动（P2-2 上下文可见性，**默认关**）：
+        原实现 `sorted(results, key=-evidence.score)[:12]` 是按**综合分数**取前 12，
+        与**检索排名**不同源；而 gold 高度富集在检索排名最前面（前 6 含 73.4%）。
+        开启 `CIVIL_QA_OBSERVATION_RANK_FIRST` 后改为「检索排名前
+        `OBSERVATION_MUST_KEEP` 条无条件回填 + 其余按分数补 + 总字符预算」。
+        开关关闭时走原路径，渲染结果逐位不变（历史跑批保持可比）。
+        """
         cap = self.cfg.loop.observation_max_chars
-        blocks = []
-        for r in sorted(results, key=lambda x: -x["evidence"].score)[:12]:
-            text = r["text"]
-            if len(text) > cap:
-                text = text[:cap] + "\n……（已截尾）"
-            blocks.append(f'<evidence id="{r["id"]}">\n{text}\n</evidence>')
+        rank_first = observation_rank_first_on()
+        if rank_first:
+            items = select_observation_items(results)
+        else:
+            items = sorted(results, key=lambda x: -x["evidence"].score)[:OBSERVATION_LIMIT]
+        # 法域路由（M3a，默认关 CIVIL_QA_DOMAIN_ROUTE）：回填可见性层过滤，
+        # 剔除与争点法域明确跨部门的候选（保险/著作权跑偏先例）。过滤不改变
+        # 其余候选相对顺序（禁止重排，决策 #3）；被剔除条目写入 trace
+        # routing_events 逐条审计。关闭态候选集与 trace 逐位不变。
+        routing_events: dict | None = None
+        if domain_routing.switch_on():
+            _intent = getattr(self, "_last_intent", None)
+            # 加法引导（2026-12-13）：只剔除会让模型失去正确法域的正向指引
+            # （T34：著作权法被删后 1023 条不在上下文里，答案零引用/跑偏）。
+            # 故同时做编内 BM25 复召回，把正确法域的代表性条文推回回填清单。
+            #
+            # `self.retriever` 必须**惰性取**（getattr）：`_observation` 被当作纯函数
+            # 单独调用时（`tests/test_switch_matrix.py` 的 `_fake_engine()` 桩只有
+            # cfg / _last_intent 两个属性），硬依赖会把桩打成 AttributeError。
+            # 桩的意义正是「只提供该函数真正需要的属性」，不该为新增依赖去改桩。
+            # 取不到检索器时加法引导降级为纯减法（行为退回升级前），不抛异常。
+            _retriever = getattr(self, "retriever", None)
+            injected = (
+                domain_routing.recall_in_focus(_retriever, _intent)
+                if _retriever is not None
+                else []
+            )
+            routed = domain_routing.route_observation(
+                _intent, items, injected, min_kept=domain_routing.MIN_KEPT
+            )
+            items = routed.kept
+            # 注入条文必须同时进证据池：锚定层只认 `pool.ids`，只"看得见"不"在池里"
+            # 的条号会被判悬空引用并剥离——那等于用一次注入换来一次打回。
+            if pool is not None and routed.injected:
+                _injected_items = {
+                    c["id"]: c
+                    for c in injected
+                    if c.get("id") in set(routed.injected)
+                }
+                pool.add_many([c["evidence"] for c in _injected_items.values()])
+                total = max(total, len(pool))
+            # 与 M4 末轮收敛的同步：被路由剔除的跨部门条文从「累计高排名集」
+            # 移除，否则 FINAL_BACKFILL 会把刚被剔除的条文（如著作权法）又补齐
+            # 回来（实测 T34 token +196%，且与法域约束自相矛盾）。
+            if routed.filtered:
+                _hr = getattr(self, "_high_rank_ids", None)
+                if _hr is not None:
+                    _hr.difference_update({fid for fid, _label in routed.filtered})
+            routing_events = {
+                "reason": routed.reason,
+                "n_before": len(items) + len(routed.filtered),
+                "filtered": [
+                    {"id": fid, "domain": label} for fid, label in routed.filtered
+                ],
+                "injected": list(routed.injected),
+            }
+        blocks, kept, dropped = render_observation_blocks(
+            items, per_item_cap=cap, total_cap=observation_total_chars(cap)
+        )
+        # P-1 阶段一（默认关）：记录最末一轮的回填顺序。只写实例属性，
+        # 关闭时没有读者，行为逐位不变。
+        self._last_ranked_ids = list(kept)
+        if tracer is not None:
+            # 补记回填清单：没有这份记录就无法度量「单轮上下文内 gold 齐全率」，
+            # 改完也无法归因（取证报告 §7 已把该缺口列为必改项）。
+            ev: dict = dict(
+                new=new_count,
+                total=total,
+                kept=kept,
+                dropped=dropped,
+                rank_first=rank_first,
+            )
+            if routing_events is not None:
+                ev["routing_events"] = routing_events
+            if rank_first:
+                # M4（任务 4.1）：排名与截断字段——仅随 RANK_FIRST 开启输出
+                # （决策 #10：关闭态 trace 字节序列不变，历史 trace 可 diff 校验）。
+                # rank 取检索排名（results 中的位置）；truncated 含单条截尾与总预算丢弃。
+                rank_by_id = {r["id"]: i for i, r in enumerate(results)}
+                dropped_set = set(dropped)
+                ev["items"] = [
+                    {
+                        "id": r["id"],
+                        "rank": rank_by_id.get(r["id"]),
+                        "truncated": len(r["text"]) > cap or r["id"] in dropped_set,
+                    }
+                    for r in items
+                ]
+            tracer.event("observation", **ev)
         head = f"［检索结果］本轮新增 {new_count} 条，证据池累计 {total} 条。"
 
         # 零新增时的引导必须与正常情况不同。
@@ -1249,6 +1518,9 @@ class Engine:
             checks=verdict.checks,
             trace_path=str(tracer.path),
             session_id=tracer.session_id,
+            # 只记「最终交付那一轮」的剥离清单：打回轮次草稿里的 stripped 与
+            # 用户看到的答案无关，混进来会让「删了几条」永远算不对。
+            stripped=list(verdict.stripped) if verdict.status == "pass" else [],
         )
 
     def _degrade(self, gate: str, reason: str, pool: EvidencePool, state: LoopState, tracer: Tracer, t0: float) -> RunResult:

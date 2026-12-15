@@ -54,7 +54,23 @@ llm:
   # 两次实测均失败），答辩现场不可接受。
   # nemotron-3.5-bolt-e4b 实测 2.5–4.2s 返回、JSON 合法、中文表达准确，
   # 且《民法典》第N条 的自然表述能被 anchor.STRICT_RE 正确锚定。
-  model: nvidia/nemotron-3.5-bolt-e4b
+  #
+  # 2026-12-14 切换：bolt-e4b 在上游转为 DEGRADED，所有调用恒返回
+  #   HTTP 400 Function id '9fd8dea3-...': DEGRADED function cannot be invoked
+  # 直接请求只发一句「你好」即可复现，与本仓库代码无关；命中 guard.breaker_failures
+  # （5 次）后触发熔断，问答降级为 gate=llm_breaker 的「模型服务暂时不可用」。
+  # 同批已核对为不可用：nemotron-3-super-120b-a12b（2026-10-03 EOL, HTTP 410）、
+  # meta/llama-3.3-70b-instruct（2026-08-26 EOL, HTTP 410）。
+  # ultra-550b-a55b 实测：完整循环 passed、中文与条号锚定正常、引用准确
+  # （房东不退押金 → 586/587/577/588/590 条 与 押金/定金区别 → 67 条解释 均命中）。
+  #
+  # 注意它是推理型模型，返回体除 content 外还有 reasoning_content，而这段推理
+  # **同样消耗 wall clock**。不做处理时 3 轮问答耗时 295s，紧贴 loop.wall_time_s=300，
+  # 实测已出现过一次 370.9s → gate=wall_time 降级（答案整条丢失，只剩降级话术）。
+  # 因此下面显式关闭思考段：同一请求 content 不变、reasoning 归零、2.5s→1.2s。
+  # `reasoning_effort: low` 在 NVIDIA 端点无效（实测 reasoning 仍 197–1113 字符），
+  # 只有 chat_template_kwargs 这一条路真正生效。
+  model: nvidia/nemotron-3-ultra-550b-a55b
   temperature: 0.0
   top_p: 0.95
   context_window: 128000
@@ -62,6 +78,7 @@ llm:
   max_tokens_cap: 32768
   timeout_s: 60.0
   reasoning: false
+  disable_thinking: true
   referer: ''
   app_name: ''
   max_retries: 3
@@ -100,6 +117,17 @@ auth:
   db_path: data/auth.db
   session_ttl_s: 28800
   bootstrap_user: admin
+  # 2026-12-13 身份补全：自助注册与密码策略。
+  # allow_register 默认开（普通用户可自助注册）；私有化部署只要一个管理员时
+  # 改 false 即可，无需改代码。关掉后 POST /api/auth/register 恒 403 且不消耗限流桶。
+  allow_register: true
+  # register_role 只能是 user / auditor —— 开放注册的实例写错一个词就等于
+  # 把管理台交出去，故 validate_config 会在启动期拒绝 admin（见 app/config.py）。
+  register_role: user
+  password_min_len: 8
+  # 并发会话上限：超出踢最旧的一条；闲置超时 0 = 只判绝对过期（旧行为）。
+  max_sessions_per_user: 10
+  session_idle_timeout_s: 0
 safety:
   enabled: true
   max_question_chars: 2000

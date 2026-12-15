@@ -1,0 +1,57 @@
+# Render 免费 Web Service 蓝图（无信用卡、无持久盘）
+#
+# 依据（2026-12-15 抓取官方文档）：
+#   https://render.com/docs/free.md   —— Free web service 不能挂持久盘；15 分钟无入站流量休眠，唤醒约 1 分钟
+#   https://render.com/docs/compute-plans.md —— free 档 = 0.1 CPU / 512 MB
+#   https://render.com/docs/web-services.md  —— 必须监听 0.0.0.0，默认 PORT=10000
+#
+# 为什么这里仍然可用（这是本方案的关键取舍）：
+#   data/index/* 是**可由语料重建的派生数据**（构建期 3 秒，实测 2026-12-15），
+#   而 sessions/auth/observability 三个 SQLite 每次重建都为空——业务上可接受
+#   （演示不需要历史会话），但管理员密码必须由环境变量固定，
+#   否则每次重启都会随机生成，见 CIVIL_QA_ADMIN_PASSWORD。
+services:
+  - type: web
+    name: civil-qa
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/ready
+    autoDeploy: true
+    envVars:
+      # Render 的默认可预期端口；镜像内 ENTRYPOINT 读这个变量
+      - key: PORT
+        value: "10000"
+      # 模型密钥：sync: false 表示「不写进仓库，只在控制台填」
+      - key: NVIDIA_API_KEY
+        sync: false
+      # 关键：固定引导管理员密码。免费档无持久盘，auth.db 每次重启重建，
+      # 不固定的话 bootstrap_admin.txt 会生成新的随机密码（app/auth/deps.py:57）。
+      - key: CIVIL_QA_ADMIN_PASSWORD
+        sync: false
+      - key: CIVIL_QA_ADMIN_USER
+        value: admin
+      # 免费档磁盘随实例销毁，观测库没有留存价值，关掉可省一半写入与内存
+      - key: CIVIL_QA_OBS
+        value: "0"
+      # 0.1 CPU 下 jieba 建前缀树明显变慢，向量层留给专业档再开
+      - key: CIVIL_QA_VECTOR
+        value: "0"
+      - key: CIVIL_QA_RERANK
+        value: "0"
+      # 登录/匿名 Cookie 加 Secure：Render 的所有 *.onrender.com 都强制 HTTPS，
+      # 不加这一项的话会话 Cookie 会随明文 HTTP 请求发送。
+      # 本地开发（http://127.0.0.1）必须保持 0，否则浏览器直接丢弃 Cookie、登录当场失效。
+      - key: CIVIL_QA_COOKIE_SECURE
+        value: "1"
+      # 演示期不要妨人：开放注册，但只给普通用户角色（register_role 已在
+      # app/config.py 里限制为 user/auditor，写 admin 会在启动期被拒绝）。
+      - key: CIVIL_QA_AUTH_ALLOW_REGISTER
+        value: "1"
+      # 免费档单实例 + 0.1 CPU，并发闸门放宽一档，免得评委同时提问就 429。
+      - key: CIVIL_QA_GUARD_CONCURRENCY
+        value: "8"
+      - key: CIVIL_QA_GUARD_IP_RPM
+        value: "120"

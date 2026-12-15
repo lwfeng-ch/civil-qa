@@ -6,14 +6,41 @@
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 
 from ..config import VerifyConfig
 from ..retrieval.hybrid import Retriever
-from .anchor import run_anchor
+from .anchor import extract_refs, run_anchor
+from .chain import NORMATIVE_TERMS, is_conclusion_sentence
 from .chain import run_chain
 from .chain import switch_on as chain_switch_on
+from .support import evaluate_support
+from .support import observe_only_on as support_observe_on
+from .support import switch_on as support_switch_on
+
+#: 超限打回的合并引用指引开关（M5，默认关）。开启时 too_many_refs feedback
+#: 在既有「删 N 条 + 三条删除规则」基础上追加合并引用指引段
+#: （同一要件合并、背景条文优先删、预算余量提示）。关闭时文案逐位不变。
+REF_OVERLOAD_GUIDANCE_ENV = "CIVIL_QA_REF_OVERLOAD_GUIDANCE"
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def ref_overload_guidance_on(env=None) -> bool:
+    src = os.environ if env is None else env
+    return str(src.get(REF_OVERLOAD_GUIDANCE_ENV, "")).strip().lower() in _TRUTHY
+
+
+#: 合并引用指引段（spec 5.5.1 规则 2：收敛引导——给模型可执行的削减路径）。
+_REF_OVERLOAD_GUIDANCE = (
+    "\n合并引用指引（在删除规则之外，优先做合并而不是删除）："
+    "① **同一要件的多个条文合并为一条引用**——例如「第577条与第578条同属违约责任」"
+    "可写为一条「《民法典》第577、578条」，在引用标注里算一条；"
+    "② **仅作背景的条文优先删除**——不直接支撑结论句的背景性引用是削减首选；"
+    "③ **预算余量提示**——当前上限 {cap} 条，删除 {excess} 条后仍有余量，"
+    "无需过度削减；合并后若总数已在限内，停止删减，保持论证完整。"
+)
 
 NO_ANSWER_PATTERNS = [
     r"无法(?:回答|确定|提供|判断)",
@@ -75,6 +102,19 @@ class VerdictResult:
     #: 三层核验（P0-3）的诊断项。**默认空**：开关关时不写入任何内容，
     #: 因此既有的判定、追踪日志与重试路径逐位等于改动前。
     chain: list[str] = field(default_factory=list)
+    #: 数值锚定未通过的具体数值清单（P-3 取证通道）。
+    #:
+    #: 为什么必须落这一项（2026-12-13）：此前 `checks` 只有 `number_anchor_failed`
+    #: 一个布尔标记，**具体是哪个数值判缺失完全没有记录**，导致「究竟是题面数字被惩罚、
+    #: 还是首轮答案里真编了数值」无法从产物复算——本轮只能回 trace 的 `decision`
+    #: 事件取首轮答案才查出根因。默认空列表：不触发该检查时 `to_dict` 与改动前等价。
+    missing_numbers: list[str] = field(default_factory=list)
+    #: 支撑判据（S1/S2）的完整判定（P-6 阶段一留痕）。
+    #:
+    #: 默认空 dict：两个开关都关时 `to_dict` 与改动前等价。留痕模式下它会带出
+    #: `threshold / claims_total / claims_with_citation / findings`，是「标定误报率」
+    #: 的唯一数据来源——此前这些信息只存在于打回路径的 `feedback` 文本里。
+    support_report: dict = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -86,7 +126,189 @@ def is_smalltalk(text: str) -> bool:
     return any(re.search(p, t) for p in SMALLTALK_PATTERNS)
 
 
+# ---------------- 「自称无答案」的语义判据 ----------------
+#
+# 为什么**全文正则匹配**是错的（2026-12-13 实测，T51 类 give_up 的真因）：
+# 旧实现是 `any(re.search(p, text) for p in NO_ANSWER_PATTERNS)`，等价于
+# 「文本里只要出现『未找到 / 无法确定』就当这份答案在拒答」。而法律文本里
+# 这两个词几乎总是在描述**案件事实的条件分支**，于是真值表整体判反
+# （旧实现对下面 5 条**全部**返回 True，前 4 条都是正常法律表述）：
+#   ① 如果物业未找到具体抛物人，根据《民法典》第1254条，可能加害的建筑物
+#      使用人应当给予补偿。                                       应为 False
+#   ② 若对方未找到遗嘱原件，应提供其他证据证明遗嘱内容。           应为 False
+#   ③ 若你未找到书面合同，可通过转账记录证明租赁关系。             应为 False
+#   ④ 由于未找到明确约定，按照民法典第510条确定。                  应为 False
+#   ⑤ 经检索，现行语料中未找到可直接支撑该问题的条文，本系统不对此作答。 True
+#
+# 后果链（T51 实测轨迹 `logs/eval20/traces.eval20-g2.jsonl`，session
+# 5ea15da32801）：模型第 1 轮答出约 940 字正确内容（引第 942/1254 条），其中
+# 只有「若…无法确定具体侵权人」「若…无法查明」这类**条件句**命中正则 ->
+# `no_answer` 打回 -> 模型逐字重交 -> `repeated_answer` 门控收口 -> give_up。
+# 也就是说：打回的唯一依据，是答案正确描述了法条的适用条件。
+#
+# 全量轨迹复核（`logs/**/*.jsonl`，157 条被 push 回 no_answer 的提交）：
+# 长度 > 120 字的 131 条、带条号引用的 124 条，全部是实质作答；去重后真正
+# 属于拒答的短形态只有两种（13 字「抱歉，我无法回答这个问题。」、18 字
+# 「现有语料中未找到可支撑该问题的条文。」）。所以判据必须从「词是否出现」
+# 升级为「这句话是否真的在声称无答案」，分四步：
+#   ① **语料自指**：分句主语是本系统的检索行为（语料/本系统/条文库…）时，
+#      它声称的就是「库里没有」，与长度无关；
+#   ② **分句判定 + 条件句豁免**：拒答是对**语料**的断言，条件句是对**案件**的
+#      假设，两者的分界几乎总在逗号处（「若对方未找到遗嘱原件，应提供其他
+#      证据证明遗嘱内容」）。故先按逗号/分号切分句，再判该分句是否带
+#      若/如果/假如/倘若/一旦/由于… 或句末「…的」「…时」；
+#   ③ **自指拒答**：道歉起头，或「我/本系统」直接作拒答动词的主语；
+#   ④ **弱歧义族收口**：「未找到」这类含糊说法必须同时满足 —— 短（≤120 字）、
+#      无任何条文引用、无规范性法律论断（应当/可以/承担/赔偿…），且只认
+#      首句或结论句（复用 `chain.is_conclusion_sentence`，不新造一套判据）。
+#
+# 性质（守卫 `tests/test_no_answer_claim_semantic.py` 钉住）：新判据的 True
+# 集合是旧判据 True 集合的**真子集** —— 每条 True 路径都以命中旧正则为前提，
+# 因此本改动只会撤销误判，不会新造一个「声称无答案」的指控。
+#
+# 开关与默认值（与仓库「实验性改动默认关」惯例的差异及理由）：纯实验性逻辑
+# 应当默认关；但本改动修的是**误判**而不是新增能力 —— 默认关等于把有轨迹证据
+# 的缺陷留在默认路径上（T51 一类题必然 give_up）。故**默认开**，用
+# `CIVIL_QA_NO_ANSWER_SEMANTIC=0` 退回全文正则供历史跑批复现；关闭态行为
+# 逐位等于改动前（同上守卫文件的 `test_off_is_bit_identical_to_legacy`）。
+NO_ANSWER_SEMANTIC_ENV = "CIVIL_QA_NO_ANSWER_SEMANTIC"
+_FALSEY = frozenset({"0", "false", "no", "off"})
+
+#: 拒答答案的长度上限（strip 后字符数）。真拒答形态稳定且短（实测去重后只有
+#: 13/18 字两种）；带论证的答案再长也不会「只声称无答案」。
+NO_ANSWER_MAX_CHARS = 120
+
+#: 语料自指标记。只用于**放宽范围限定**（第 ⑤ 步）：命中它说明这句话在谈
+#: 「库里有什么」，即使出现在答案中段也可以认；但它本身不足以判 True ——
+#: 实测反例「订金在现有检索语料中没有直接的法律条文依据，不能自动适用定金
+#: 罚则」是一条 606 字的实体作答（讲的是订金与定金的区别），提到「语料」
+#: 不等于声称无答案。故语料自指仍须过短/无引用/无规范性论断三道收口。
+_CORPUS_SELF_REF = ("语料", "知识库", "数据库", "条文库", "法条库")
+
+#: 系统自指标记。与「拒答动作」或「库内对象」同分句出现时**不受长度约束**：
+#: 声称「本系统不对此作答」「现行语料中未找到」是出口声明，不是论证内容。
+_SYSTEM_SELF_REF = ("本系统", "本助手", "本问答")
+
+#: 库内对象（条文/依据/语料…）。与系统自指同现才算强信号。
+_CORPUS_OBJECTS = ("条文", "法条", "依据", "语料", "资料")
+
+#: 「以回答/作答为宾语」的拒绝：法律答案不会对当事人说「无法回答」，
+#: 除非主语是第三人（「若开发商无法回答质询」，由条件句豁免覆盖）。
+_ANSWER_REFUSAL_RE = re.compile(
+    r"(?:无法|不能|不予|拒绝|难以)(?:为你|为您|对此|对该|就此)?(?:回答|作答)|不作答"
+)
+#: 直接以道歉起头 = 助手自述（主语被省略的拒绝）。
+_APOLOGY_RE = re.compile(r"^[\s，,。！？!?]*(?:很|十分|非常)?(?:抱歉|对不起|不好意思)")
+#: 分句内紧邻拒答动词之前的自指主语（「我无法回答」「本系统不对此作答」）。
+_SELF_SUBJECT_RE = re.compile(r"(?:我|我们|本系统|本助手|本问答)[^，,。；;：:]{0,6}$")
+
+#: 条件/假设语气。只在**分句**内判定：整句判定会让
+#: 「由于检索不足，本系统无法回答」被前一分句的「由于」整体误豁免。
+_CONDITION_HEAD_RE = re.compile(
+    r"若(?!干)|如果|假如|假设|倘若|一旦|由于|系因|因为|万一|设若|只要|只有|即使|尽管|虽然|至于"
+    r"|在[^，,。；;]{0,15}?(?:时|情况下|情形下|前提下|过程中)"
+)
+#: 句末/句中条件标记：「未找到具体侵权人**的**」「检索不到**时**」，
+#: 以及不带逗号的「…时**应由**…补偿」这种「时 + 情态」写法。
+_CONDITION_TAIL_RE = re.compile(
+    r"的$|的话|情况下|情形下|前提下|时$|时(?:应当|应|可由|由|可以|需|须|则|，|,)"
+)
+_NO_ANSWER_HIT_RE = re.compile("|".join(f"(?:{p})" for p in NO_ANSWER_PATTERNS))
+_CLAUSE_SPLIT_RE = re.compile(r"[，,；;：:]")
+_SENT_SPLIT_RE = re.compile(r"(?<=[。；！？\n])")
+
+
+def no_answer_semantic_on(env=None) -> bool:
+    """语义判据是否启用。未设 / 真值 -> 启用；只有**显式假值**才退回全文正则。"""
+    src = os.environ if env is None else env
+    return str(src.get(NO_ANSWER_SEMANTIC_ENV, "")).strip().lower() not in _FALSEY
+
+
+def _clauses(sentence: str) -> list[tuple[int, int]]:
+    """按逗号/分号/冒号切分句，返回 [(start, end)]（空分句丢弃）。"""
+    spans: list[tuple[int, int]] = []
+    start = 0
+    for m in _CLAUSE_SPLIT_RE.finditer(sentence):
+        spans.append((start, m.start()))
+        start = m.end()
+    spans.append((start, len(sentence)))
+    return [(a, b) for a, b in spans if b > a]
+
+
+def _conditional_in_clause(clause: str, offset: int) -> bool:
+    """命中点所在分句是否处于假设语气（描述案件条件，而非声称语料无答案）。"""
+    if _CONDITION_HEAD_RE.search(clause[:offset]):
+        return True
+    return bool(_CONDITION_TAIL_RE.search(clause[offset:]))
+
+
+def _has_citation(text: str) -> bool:
+    """文本层面是否出现任何条文引用（`<ref/>` 标签式或「《X法》第N条」式）。
+
+    用途：弱歧义族（「未找到」）的收口判据 —— 一条答案只要引了条文，它的主张
+    就是「该条如何规定」，不可能是「库里什么都没有」。这里只看文本形态、不看
+    是否在证据池内：悬空/编造的引用要由 ④ 锚定检验单独打回，不该让它顺带把
+    「实质作答」误判成拒答。
+    """
+    return "<ref" in text or bool(extract_refs(text))
+
+
+def _semantic_no_answer_claim(answer: str) -> bool:
+    """语义判据：这份答案是否在声称「语料/本系统给不出答案」。"""
+    body = (answer or "").strip()
+    if not body:
+        return False
+    sentences = [s for s in _SENT_SPLIT_RE.split(body) if s.strip()]
+    weak: list[int] = []
+    for idx, sent in enumerate(sentences):
+        for c_start, c_end in _clauses(sent):
+            clause = sent[c_start:c_end]
+            for m in _NO_ANSWER_HIT_RE.finditer(clause):
+                # ① 系统自指：本系统 + 拒答动作/库内对象，与长度无关
+                #    （give_up 模板「经检索，现行语料…中未找到…条文」整段即拒答）。
+                #    单独出现「本系统」不算：反例「本系统认为未找到具体侵权人时应…」
+                #    是在陈述规则，不是声称无答案。
+                if any(t in clause for t in _SYSTEM_SELF_REF) and (
+                    _ANSWER_REFUSAL_RE.search(clause)
+                    or any(t in clause for t in _CORPUS_OBJECTS)
+                ):
+                    return True
+                # ② 条件豁免：该分句是案件条件分支，不是对语料的断言。
+                if _conditional_in_clause(clause, m.start()):
+                    continue
+                # ③ 自指拒答：道歉起头，或「我/本系统」直接作拒答动词的主语。
+                if _APOLOGY_RE.search(sent) or (
+                    _ANSWER_REFUSAL_RE.search(m.group())
+                    and _SELF_SUBJECT_RE.search(clause[: m.start()])
+                ):
+                    return True
+                weak.append(idx)
+    if not weak:
+        return False
+    # ④ 弱歧义族收口：三条同时满足才可能是拒答 ——
+    #    短、无条文引用、无规范性论断。
+    if len(body) > NO_ANSWER_MAX_CHARS:
+        return False
+    if _has_citation(body):
+        return False
+    if any(t in body for t in NORMATIVE_TERMS):
+        return False
+    # ⑤ 范围限定：只认首句或结论句，不让「未找到」在正文中段漫游命中；
+    #    例外是命中句明确谈到了语料/知识库（「订金在现有检索语料中没有条文」）
+    #    —— 那是在对库作断言，位置不限，但仍须先过 ④ 的三道收口。
+    corpus_scoped = any(any(t in sentences[i] for t in _CORPUS_SELF_REF) for i in weak)
+    return corpus_scoped or any(i == 0 or is_conclusion_sentence(sentences[i]) for i in weak)
+
+
 def is_no_answer_claim(text: str) -> bool:
+    """答案是否在声称「无答案」。
+
+    默认（`CIVIL_QA_NO_ANSWER_SEMANTIC` 未显式设假）走语义判据，理由与真值表
+    见本函数上方的决策记录；显式设 `0/false/no/off` 时逐位退回旧的全文正则，
+    供历史跑批复现与反事实对照。
+    """
+    if no_answer_semantic_on():
+        return _semantic_no_answer_claim(text)
     return any(re.search(p, text) for p in NO_ANSWER_PATTERNS)
 
 
@@ -97,10 +319,149 @@ def out_of_scope(question: str) -> str | None:
     return None
 
 
+#: 数值打回反馈拆分开关（P0-1）—— **负结论，永久默认关**。
+#:
+#: 实验（2026-12-13，预注册 `docs/preregister/ab-number-feedback-split-2026-12-13.json`）：
+#: 把「请核对…**或删除无出处的数值**」拆成「来自用户陈述的必须保留 / 未在题面出现的才删」，
+#: 期望阻止模型删掉题面数字（缺陷实测 3/20 题，重试后数字全变空）。
+#:
+#: **结果：5 条预注册判据全部未达标，判 negative。**
+#:   number_preserved_rate 0.33（阈值 0.66）／completion 2/3（阈值 1.0，T01 掉到 give_up）
+#:   ／gold_hit 7→5（降 2）／token 比 1.590（阈值 1.15）／`number_anchor_failed` 3→10 次
+#:
+#: **机制（决定性）**：新文案让模型**保留**了数字，但判据并未放松——
+#: 保留后的「6000元」仍不在任何被引条文里，于是**反复打回直到 `retry_exhausted` → give_up**。
+#: 即这是一个**两难**：保留数字 → 无限打回；删掉数字 → 一次通过但丢信息。
+#: 文案只改变了诱导方向，**没有解决判据的不可满足性**。
+#:
+#: 更关键的是：当时 `CIVIL_QA_NUMBER_QUESTION_EXEMPT`（题面豁免）也救不了 T01/T58 ——
+#: 题面写「13岁」「6000块」，`extract_numbers` 抽不出数字，豁免条件「题面存在同值数字」
+#: 不成立（详见 `tests/_tmp/explain_p0_1_negative.py` 的复算）。2026-12-15 已补单位表，
+#: 但默认仍关豁免，需组合开关验证。
+#: 故真正的修法是 P0-2（扩 `NUM_RE` 单位表加「岁」「块」「万」）**且**豁免开关同开，
+#: 两者缺一不可。本开关保留代码与测试作为负结论证据，**永不转正**。
+NUMBER_FEEDBACK_SPLIT_ENV = "CIVIL_QA_NUMBER_FEEDBACK_SPLIT"
+
+
+def number_feedback_split_on(env=None) -> bool:
+    """数值反馈拆分开关是否打开。默认关，只认显式真值字符串。"""
+    if env is None:
+        import os
+
+        env = os.environ
+    return str(env.get(NUMBER_FEEDBACK_SPLIT_ENV, "")).strip().lower() in _TRUTHY
+
+
+def _from_user_statement(num: str, question: str) -> bool:
+    """这个数值是否出现在用户题面里。
+
+    为什么用**数字字面量**匹配而不是 `extract_numbers`（关键设计决定）：
+    `NUM_RE` 的单位表没有「岁」「块」，题面「13岁」「6000块」用 `extract_numbers`
+    抽出来是空列表——若按量纲比对，T01/T58 会恒判「不来自题面」，本修复对它们
+    完全失效（而它们正是缺陷的主要发生地）。故这里只取数值部分的阿拉伯数字，
+    在题面原文里做字面量比对：题面含「13」即认为「13周岁」来自用户陈述。
+    """
+    m = re.match(r"(\d+(?:\.\d+)?)", str(num or ""))
+    if not m:
+        return False
+    return m.group(1) in (question or "")
+
+
+def _number_anchor_feedback(nums: str, missing: list[str], question: str) -> str:
+    """构造 `number_anchor_failed` 的打回反馈。
+
+    ⚠️ 拆分文案是**负结论**（见 `NUMBER_FEEDBACK_SPLIT_ENV` 注释）：5 条预注册判据
+    全部未达标，其中 T01 因反复打回直接掉到 give_up。默认关；
+    本函数保留拆分分支仅为「负结论可复算」，**不得转正**。
+    开关关时返回与改动前**逐字相同**的文案。
+    """
+    if not number_feedback_split_on():
+        return (
+            f"［验收反馈］以下数值在被引条文中找不到出处：{nums}。"
+            "请核对金额、期限、比例是否与条文原文一致，或删除无出处的数值。"
+        )
+    from_user = [n for n in missing if _from_user_statement(n, question)]
+    hidden = [n for n in missing if n not in from_user]
+    parts = [f"［验收反馈］以下数值在被引条文中找不到出处：{nums}。"]
+    if from_user:
+        parts.append(
+            "其中 **"
+            + "、".join(from_user)
+            + "** 出现在用户提问里，属于用户陈述的事实，不是你的编造——"
+            "**必须保留**，用「你所述 " + "、".join(from_user) + "」这类表述即可，不要删除。"
+        )
+    if hidden:
+        parts.append(
+            "其余 **"
+            + "、".join(hidden)
+            + "** 未在题面出现，请核对是否与被引条文原文一致；"
+            "确无出处且非用户陈述的，才应删除或改正。"
+        )
+    parts.append("**不要为了通过校验而删掉用户提供的事实数字。**")
+    return "".join(parts)
+
+
+#: 剥离引用后「失去右操作数」的连接词：它右侧紧跟标点或已到句末。
+#:
+#: 实测依据（P-4，2026-12-13，`reports/diag20/g3.json` 的 T71 原文）：
+#:   原句「…根据《著作权法》第39条**和**《著作权法》第53条，未经表演者许可…」
+#:   剥掉悬空的「第53条」后原实现留下「第39条**和，**未经表演者许可」——
+#:   连接词「和」失去了被连接的条文，与标点相接。
+#:   另一个同族形态是「根据**和**《著作权法》第53条」（被删条文在左侧）。
+#:
+#: 为什么不用「一律删掉 和/与/及/以及/、」：那会吃掉正文里的正常并列
+#: （「甲方和乙方」「甲、乙双方」）。这里只在**已经不再连接任何条文**时清理，
+#: 两条正则分别对应「丢右操作数」与「丢左操作数」，对正文并列关系不匹配。
+_DANGLING_RIGHT_RE = re.compile(r"(?:以及|和|与|及|、)\s*(?=[，。；、]|$)")
+#: 剥离引用后「失去左操作数」的连接词：左侧紧跟介词收尾（据/照/依）或标点，
+#: 右侧紧跟条文写法（《法名》或「第N条」）。正常正文里的并列不会同时满足两侧。
+_DANGLING_LEFT_RE = re.compile(r"(?<=[据照依，。；、])(?:以及|和|与|及|、)\s*(?=《|第)")
+#: 清理连接词后可能出现的连续标点（如「，、」），保留后一个。
+_DOUBLE_PUNCT_RE = re.compile(r"[，、]+(?=[，。；、])")
+
+#: 剥离引用后留下的**空标签式引用**：`<ref id=""/>`。
+#:
+#: 为什么必须有这一条（2026-12-15 实测复现）：`_strip_refs` 做的是字符串替换，
+#: 而 `raws` 里既有正文写法 `《民法典》第577条`，也有标签里的 id
+#: `《民法典》#第577条`。当后者的原文出现在 `<ref id="…"/>` 的**属性值**里时，
+#: 替换会把属性值打成空串，留下一个 `id=""` 的残标签：
+#:     输入：`法院可能不予支持（<ref id="《民法典》#第1165条"/>）。`
+#:     输出：`法院可能不予支持（<ref id=""/>）。`
+#: 前端 `renderAnswer` 把它渲染成 `[《民法典》#]` 按钮（条号为空）或裸 `()`，
+#: 于是「通过核验」的答案里出现可见破洞——这比剥离本身更伤可信度。
+#: 空 id 的 ref 标签没有任何信息量（它指向不了任何条），**一律删除**是安全的：
+#: 有 id 的标签一个字都不动。
+_EMPTY_REF_TAG_RE = re.compile(r'<ref\s+id\s*=\s*"\s*"\s*/?>')
+#: 同一行内被引用删除后**成对变空**的括号，连同括号一起删（否则留下 `（）`）。
+_EMPTY_PAREN_RE = re.compile(r"[（(]\s*[）)]")
+#: 括号内**只剩尾随标点**：`（诉讼时效三年，）`。
+#:
+#: 实测（2026-12-15 Web 端验收）：引用被剥离后，括号里常常剩下一个悬挂的逗号——
+#: `……请求返还押金及利息（诉讼时效三年，<ref id="…"/>）。` → `（诉讼时效三年，）`。
+#: 括号不空，所以 `_EMPTY_PAREN_RE` 救不到；用户看到的是「通过核验」的答案里
+#: 一个语法破洞。只删「紧贴右括号的顿号/逗号/分号」，括号里的正文一个字不动。
+_TRAILING_PUNCT_IN_PAREN_RE = re.compile(r"[，、；]\s*(?=[）)])")
+
+
 def _strip_refs(answer: str, raws: list[str]) -> str:
+    """剥离悬空引用原文，并清理因此产生的悬空连接词与连续标点。
+
+    P-4（2026-12-13）：原实现只有 `text.replace(raw, "")` + 空格压缩，
+    会把「A和B」删成「A和，」这类用户可见语法硬伤。本函数只做**文本收尾**：
+    不改变 citations（引用集合由 `report.ok` 决定），不影响任何验收判定，
+    `dangling_stripped:N` 的计数口径也不变（N 仍是 `len(raws)`）。
+    """
     out = answer
     for raw in raws:
         out = out.replace(raw, "")
+    # 顺序有讲究：先修「属性被打空」的残标签，再清空括号，最后清标点。
+    # 反过来的话，空括号清理会先命中 `（<ref id=""/>）` 之外的位置而漏掉本行。
+    out = _EMPTY_REF_TAG_RE.sub("", out)
+    out = _EMPTY_PAREN_RE.sub("", out)
+    out = _TRAILING_PUNCT_IN_PAREN_RE.sub("", out)
+    out = _DANGLING_RIGHT_RE.sub("", out)
+    out = _DANGLING_LEFT_RE.sub("", out)
+    out = _DOUBLE_PUNCT_RE.sub("", out)
     return re.sub(r"[ \t]{2,}", " ", out).strip()
 
 
@@ -181,6 +542,7 @@ class Verifier:
             self.retriever,
             evidence_ids,
             number_anchor=self.cfg.number_anchor,
+            question=question,
         )
         # `refs:N` 是**信息项**，不是门控：N = len(report.checks)，即本轮抽到的全部
         # RefCheck（`anchor.run_anchor` 对每条 Ref 都 append 一个，含悬空与编造）；
@@ -215,10 +577,10 @@ class Verifier:
         if report.missing_numbers:
             res.step = "number_anchor"
             nums = "、".join(report.missing_numbers)
-            res.feedback = (
-                f"［验收反馈］以下数值在被引条文中找不到出处：{nums}。"
-                "请核对金额、期限、比例是否与条文原文一致，或删除无出处的数值。"
-            )
+            # P-3 取证通道：把具体数值落进结果对象（trace 会带出），
+            # 使「哪些数值被判无出处」可复算。只增字段，不改判定。
+            res.missing_numbers = list(report.missing_numbers)
+            res.feedback = _number_anchor_feedback(nums, report.missing_numbers, question)
             res.checks.append("number_anchor_failed")
             return res
 
@@ -280,6 +642,13 @@ class Verifier:
                 "③ 只问一个规则时，只保留规定该规则的那一条。"
                 "\n**注意：删的是引用，不是论证内容。答案正文的论证必须保持完整，只是减少引用标注数量。**"
             )
+            # M5（任务 5.1）：合并引用指引（默认关）。开启时追加削减路径
+            # （预算余量 + 合并指引）；`refs:N` 信息项语义不变、
+            # max_refs=6 单一配置源不触碰（不扩容守卫）。
+            if ref_overload_guidance_on():
+                res.feedback += _REF_OVERLOAD_GUIDANCE.format(
+                    cap=self.cfg.max_refs, excess=excess
+                )
             return res
 
         # ⑤ 引用组装
@@ -359,6 +728,52 @@ class Verifier:
                 return res
             if report.verdict == "partial":
                 res.step = "chain_partial"
+
+        # ⑦ 支撑判据（S1/S2，**默认关**）：补上「引用是否支撑这句话」这一项。
+        #
+        # 为什么需要（2026-11-24 真实 Verifier 探针，见
+        # `reports/诊断-校验层为何拦不住答非所问-2026-11-24.md`）：
+        #   探针 B（引池内第 11/58 条 + 空泛元话术） -> pass, chain:ok
+        #   探针 D（帮工受伤却引第 1199 条教育机构）  -> pass, chain:partial
+        #   探针 E（正确引第 1192 条帮工责任）        -> pass, chain:partial
+        # D 与 E 同结论说明既有判据对语义对错零判别力。本段只增加一条可核验的
+        # 「论断 vs 被引条文正文」覆盖率判据，取值与阈值标定见 `app/verify/support.py`。
+        #
+        # 边界：开关关时本段整体不执行，`checks`/`answer`/`status` 与改动前逐位相同
+        # （守卫 `tests/test_support_gate.py` 钉住关闭态零判定）。
+        # P-6 阶段一（2026-12-13）：新增 observe-only 通道。
+        # 原实现只有「开关一开就门控」一种形态，代码里没有留痕分支，而
+        # 观测层也没有 support 的入口（`grep support app/observe/ app/loop/trace.py` = 0）。
+        # 执行计划要求先标定误报率再决定是否门控，故补本分支：
+        #   - `CIVIL_QA_SUPPORT_OBSERVE=1`：只把判定写进 `checks`/`support_report`，不改 status；
+        #   - `CIVIL_QA_SUPPORT_GATE=1`：维持历史语义（打回）；
+        #   - 两者同开：**留痕优先**，不改 status（更保守）。
+        if support_switch_on() or support_observe_on():
+            srep = evaluate_support(answer, self.retriever.get)
+            # 留痕字段始终写入（关闭时为空 dict ⇒ to_dict 与改动前等价）。
+            if srep.observed or srep.enabled:
+                res.support_report = srep.to_dict()
+            if srep.observed:
+                # 诊断项在两种模式下都追加，便于统计「若门控会拦哪些题」。
+                res.checks.append("support:observed")
+                res.checks.extend(f"support:{f.reason}" for f in srep.findings)
+            if srep.flagged:
+                res.status = "retry"
+                res.step = "support_gate"
+                res.checks.append("support:flagged")
+                res.citations = citations
+                detail = "\n".join(
+                    f"- 覆盖率 {f.coverage:.2f}（阈值 {srep.threshold:.2f}）：{f.claim[:70]}"
+                    f" -> 引用 {'、'.join(f.citations) or '（无）'}"
+                    for f in srep.findings[:3]
+                )
+                res.feedback = (
+                    "［验收反馈］以下论断未能被其所引条文支撑：\n"
+                    f"{detail}\n"
+                    "请为每条论断改引真正规定该规则的条文，或删掉该论断；"
+                    "不得只删引用而保留结论。"
+                )
+                return res
 
         res.status = "pass"
         if res.step != "chain_partial":

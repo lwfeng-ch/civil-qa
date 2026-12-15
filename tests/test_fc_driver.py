@@ -152,9 +152,16 @@ def test_explicit_prompt_version_is_not_overridden(monkeypatch):
 
 
 def test_default_prompt_version_untouched():
-    """注册 v6 不得改默认值：默认仍是 v4（跑批自证要显式指定版本）。"""
+    """注册新版本不得改默认值：默认是 v5（跑批自证要显式指定版本）。
+
+    原断言 'v4' 已过时：`protocol.py:249-256` 于 2026-11-24 依据 E1 实验证据把默认
+    切到 v5（`CIVIL_QA_PROMPT=v4` 可逐位回退），契约守卫见
+    `tests/test_prompt_contract.py::test_default_version_is_v5`。
+    保留 `if 'CIVIL_QA_PROMPT' not in os.environ` 的顺序保护：本文件前面的用例会
+    通过 fc.activate_prompt 写入 os.environ['CIVIL_QA_PROMPT']，不能据此断言默认值。
+    """
     if 'CIVIL_QA_PROMPT' not in os.environ:
-        assert PROMPT_VERSION == 'v4'
+        assert PROMPT_VERSION == 'v5'
 
 
 def test_v6_registered_and_renders_without_placeholder():

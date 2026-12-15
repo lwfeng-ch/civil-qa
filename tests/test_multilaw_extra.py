@@ -91,7 +91,11 @@ def test_corpus_total_after_extra_registration(corpus, registered):
     articles, _ = corpus
     expect = 1260 + sum(s.expected_total for s in registered.values())
     assert len(articles) == expect
-    assert expect == 2688  # 2191 + 加做 497
+    # 口径演进（每步都有 docs/specs 记录）：2191 →(加做 4 部 497 条) 2688
+    # →(2026-11-24 司法解释入库) 3154。见
+    # docs/specs/优化方案与优先级-2026-11-24.md 第 17 行「2688→3154 后 R@10 0.647→0.567」。
+    # 硬编码值随语料扩容更新，但 `len(articles) == expect` 仍是主断言。
+    assert expect == 3154, "语料总数变了就要同步本断言与 docs/specs 的口径记录"
     code = [a for a in articles if a.law_abbr == "民法典"]
     assert len(code) == 1260, "民法典条数被扩语料污染"
     assert code[-1].article_no == 1260

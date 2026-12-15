@@ -63,17 +63,69 @@ def decision_schema(tools: dict[str, dict] | None = None) -> dict[str, Any]:
     """从 `TOOLS`（白名单唯一来源）派生 JSON Schema，供 `response_format` 使用。
 
     绝不在本文件手写第二份工具清单——那会让白名单分叉。
+
+    `args` 为什么必须按工具分别声明 required（2026-12-13 实测缺陷）
+    --------------------------------------------------------------
+    早期实现把 `args` 统一写成宽松的 `{"type": "object"}`，没有任何 required。
+    托管端点遵守该 schema 的**最低要求**，于是模型合法地返回：
+
+        {"tool": "submit_plan", "args": {}}
+
+    工具名对、JSON 合法、`parse_decision` 判 valid=True，但 `queries` 为空。
+    引擎的 submit_plan 分支对空计划走 `_idle()`，连续 3 轮后直接
+    `gate=idle_loop` 降级 —— 实测 `gemini-4-hydrogen` 完整跑一题就是
+    「3 次 submit_plan + 3 次 idle_round + idle_loop」，24.7s 后给出
+    「系统未能完成」的模板答复，而同一题关掉 schema 后 79.7s passed。
+
+    也就是说：**约束过松的结构化输出比不约束更危险**——模型被 schema 引导着
+    交出「形式上合规、实质上缺参」的决策，而引擎误以为模型在正常规划。
+
+    修法是从 `TOOLS[...]["args"]` 的键派生 required（该字典本来就是
+    「这个工具必须填哪些参数」的唯一事实源），不改顶层 required
+    （仍是 ["tool", "args"]，既有守卫 test_schema_derived_from_tools 依赖它）。
     """
     src = TOOLS if tools is None else tools
     names = list(src)
-    # args 用宽松的 object：不同工具的 args 结构不同，用一个统一 schema 会压迫模型
-    # 在不合适的工具上填不属于它的字段。工具名用 enum 约束住即可——那是真正需要
-    # 防错的地方（写错工具名 = 决策无效）。
+    # 每个工具的 args 各自声明：key 取自 TOOLS 的 args 键，类型按协议解析器的
+    # `_ARG_TYPES` 映射（queries=array / query=string / answer=string / dimensions=array）。
+    #
+    # 只声明 required 与基础类型，不写 enum/pattern/长度上限：
+    # 约束越细，模型越可能为了满足 schema 而输出无意义占位值（例如 queries=["查询"]），
+    # 那比缺参更难诊断。这里的目标只有一个——不许交空 args。
+    arg_types = {
+        "queries": {"type": "array", "items": {"type": "string"}},
+        "query": {"type": "string"},
+        "answer": {"type": "string"},
+        "dimensions": {"type": "array"},
+    }
+    per_tool_required: dict[str, list[str]] = {}
+    for name, spec in src.items():
+        keys = [k for k in (spec.get("args") or {}) if k in arg_types]
+        # `submit_answer` 的 dimensions 是可选项（TOOLS 里明写「可选」），
+        # 只有 answer 是必填；其余工具的参数全部必填。
+        if name == "submit_answer":
+            keys = [k for k in keys if k != "dimensions"]
+        if keys:
+            per_tool_required[name] = keys
+
+    # 用 anyOf + 每个工具一份 schema 表达「不同工具要不同必填字段」。
+    # 不用 properties.args.required（JSON Schema 里 required 是对象级关键字，
+    # 写在 properties 内不生效——那正是旧实现看起来「有约束」实则没有的原因之一）。
+    args_variants = [
+        {
+            "type": "object",
+            "properties": {k: arg_types[k] for k in keys},
+            "required": list(keys),
+        }
+        for keys in per_tool_required.values()
+    ]
     return {
         "type": "object",
         "properties": {
             "tool": {"type": "string", "enum": names},
-            "args": {"type": "object"},
+            # anyOf 为空时（自定义 tools 全都没有可识别参数）退回宽松 object，
+            # 保证 `decision_schema(fake)` 这类派生调用不会产出非法 schema。
+            "args": ({"anyOf": args_variants} if args_variants else {"type": "object"}),
         },
         "required": ["tool", "args"],
     }
@@ -81,6 +133,13 @@ def decision_schema(tools: dict[str, dict] | None = None) -> dict[str, Any]:
 
 class GeminiError(RuntimeError):
     """Gemini 调用失败。调用方据此降级，而不是让主链路崩。"""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        #: 上游 HTTP 状态码（None 表示不是 HTTP 错误，例如连接被重置）。
+        #: 保留它只有一个用途：让 `decide()` 判定「这算传输层失败」，
+        #: 从而把 429/5xx 与「模型写坏 JSON」分开归因。
+        self.status_code = status_code
 
 
 class GeminiDriver:
@@ -172,35 +231,53 @@ class GeminiDriver:
             }
         return payload
 
-    def _send(self, payload: dict[str, Any]) -> Any:
+    def _send(self, payload: dict[str, Any], timeout_s: float | None = None, deadline_ts: float = 0.0) -> Any:
         if self.transport is not None:
             return self.transport(payload)
-        return self._http_send(payload)
+        return self._http_send(payload, timeout_s=timeout_s, deadline_ts=deadline_ts)
 
-    def _http_send(self, payload: dict[str, Any]) -> Any:
+    def _http_send(self, payload: dict[str, Any], timeout_s: float | None = None, deadline_ts: float = 0.0) -> Any:
         from ..net import new_client
 
         url = f"{self.base_url}/interactions"
         last: Exception | None = None
         for attempt in range(3):
+            call_timeout = self.timeout_s if timeout_s is None else max(0.5, min(self.timeout_s, float(timeout_s)))
+            if deadline_ts:
+                remaining = deadline_ts - time.time()
+                if remaining <= 0:
+                    raise TimeoutError("deadline_exceeded: 总耗时超过 wall_time 上限")
+                call_timeout = max(0.5, min(call_timeout, remaining))
             try:
-                with new_client(self.timeout_s) as client:
+                with new_client(call_timeout) as client:
                     r = client.post(url, headers=self._headers(), json=payload)
                 if r.status_code >= 400:
                     body = (r.text or "")[:300]
                     # 429 是限流，值得退避重试；4xx 其它（400/401/403/404）重试无意义
                     if r.status_code in (429, 500, 502, 503, 504) and attempt < 2:
-                        time.sleep(min(2 ** attempt, 8))
-                        last = GeminiError(f"HTTP {r.status_code}: {body}")
+                        wait = 2 ** attempt
+                        if deadline_ts:
+                            remaining = deadline_ts - time.time()
+                            if remaining <= 0:
+                                raise TimeoutError("deadline_exceeded: 总耗时超过 wall_time 上限")
+                            wait = min(wait, remaining)
+                        time.sleep(wait)
+                        last = GeminiError(f"HTTP {r.status_code}: {body}", status_code=r.status_code)
                         continue
-                    raise GeminiError(f"HTTP {r.status_code}: {body}")
+                    raise GeminiError(f"HTTP {r.status_code}: {body}", status_code=r.status_code)
                 return r.json()
             except GeminiError:
                 raise
             except Exception as e:  # noqa: BLE001  传输层异常交给上层降级
                 last = e
                 if attempt < 2:
-                    time.sleep(min(2 ** attempt, 8))
+                    wait = 2 ** attempt
+                    if deadline_ts:
+                        remaining = deadline_ts - time.time()
+                        if remaining <= 0:
+                            raise
+                        wait = min(wait, remaining)
+                    time.sleep(wait)
                     continue
                 raise
         raise GeminiError(f"请求失败：{last}")
@@ -210,17 +287,45 @@ class GeminiDriver:
     def decide(self, messages: list[dict], runtime: Any = None) -> Decision:
         """与 `OpenAIDriver.decide` 同契约：返回 `Decision`，非法不抛异常。"""
         self.last_fallback_reason = ""
+        deadline_ts = float(getattr(runtime, "deadline_ts", 0.0) or 0.0)
+        if deadline_ts and time.time() >= deadline_ts:
+            return Decision(
+                "", {}, "", valid=False,
+                error="deadline_exceeded: 总耗时超过 wall_time 上限",
+                transport_error=True,
+            )
         try:
-            data = self._send(self._payload(messages))
+            data = self._send(self._payload(messages), deadline_ts=deadline_ts)
         except Exception as e:  # noqa: BLE001  任何传输失败都转化为「非法决策」
             self.last_fallback_reason = f"{type(e).__name__}: {e}"
-            return Decision("", {}, "", valid=False, error=self.last_fallback_reason)
+            # 归因分层（2026-12-13 实测缺陷）：旧实现只返回 valid=False、不带
+            # transport_error，于是 Gemini 免费层 429（5 requests/min）被引擎当成
+            # 「模型连续 2 次写非法 JSON」，写成 gate=protocol_failure 把题判死。
+            # 轨迹实证：某题 2 次 decision_invalid 的 error 全是
+            # `HTTP 429: Rate limit exceeded for model gemini-4-hydrogen`，
+            # 却记成协议缺陷 —— 与 OpenAIDriver 早已修复的错层完全同源。
+            # 口径与 OpenAIDriver 一致：429/5xx 与连接类异常算传输层，
+            # 其余（400/401/403/404）是请求本身有问题，仍算决策非法。
+            code = getattr(e, "status_code", None)
+            if code is not None:
+                is_transport = code in (408, 409, 425, 429, 500, 502, 503, 504)
+            else:
+                # 非 HTTP 错误：连接重置/超时/DNS 等，同属传输层。
+                is_transport = isinstance(e, (OSError, TimeoutError)) or type(e).__name__ in {
+                    "ConnectError", "ConnectTimeout", "ReadTimeout", "WriteTimeout",
+                    "PoolTimeout", "RemoteProtocolError", "ReadError", "WriteError",
+                }
+            return Decision(
+                "", {}, "", valid=False,
+                error=self.last_fallback_reason,
+                transport_error=is_transport,
+            )
 
         text = extract_output_text(data)
         if not text.strip():
             reason = describe_empty(data)
             self.last_fallback_reason = reason
-            return Decision("", {}, "", valid=False, error=reason)
+            return Decision("", {}, "", valid=False, error=reason, error_kind="empty")
         # 复用既有解析链：五步容错（围栏 / 截断 / 转义 / 补括号）全部共享，
         # 不在这里另写一份 JSON 解析。
         return parse_decision(text)

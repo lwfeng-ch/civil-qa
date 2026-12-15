@@ -1,0 +1,208 @@
+/* ════════════════════════════════════════════════════════════════════
+   第 4 层 · viz —— 数据可视化
+   ────────────────────────────────────────────────────────────────────
+   旧版的问题是「用线来分隔一切」：每个指标都靠 1px 竖线切块，看起来像发票。
+   现在：指标用「面」分组（浅色给一块白底、深色给一层提亮），
+   数值用大字重，标签用 12px 次级色。分隔靠间距而不是线。
+   ════════════════════════════════════════════════════════════════════ */
+
+/* ---------- 指标：一组带底色的统计块 ---------- */
+.stat {
+  border: 0;
+  border-radius: var(--radius);
+  padding: var(--sp-4);
+  background: transparent;
+  min-width: 0;
+}
+/* 四联指标：整组共享一块「面」，内部靠间距分隔 */
+.grid-4 > .stat {
+  padding: var(--sp-4) var(--sp-4) var(--sp-4) 0;
+}
+.grid-4 > .stat:first-child { padding-left: 0; }
+.stat .label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--dim);
+  letter-spacing: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 16px;
+}
+.stat .value {
+  font-family: var(--font-sans);
+  font-size: 30px;
+  font-weight: 600;
+  /* 数值用 -0.02em：大字号的数字需要轻微收紧，否则显得松散 */
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.stat .value.sm { font-size: 21px; }
+.stat .value.md { font-size: 25px; }
+.stat .value.xs { font-size: 18px; }
+.stat .foot {
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.stat.accent .value { color: var(--accent); }
+.stat .delta { font-size: var(--fs-xs); margin-left: 6px; }
+.stat .delta.up { color: var(--ok); }
+.stat .delta.down { color: var(--bad); }
+
+@media (max-width: 1180px) {
+  .grid-4 > .stat { padding: var(--sp-4) 0; }
+  .grid-4 > .stat + .stat { border-top: 1px solid var(--line-soft); }
+}
+@media (max-width: 720px) {
+  .grid-4 > .stat { padding: var(--sp-3) 0; }
+}
+
+/* ---------- 水平占比条 ---------- */
+.meter { display: flex; align-items: center; gap: 10px; }
+.meter .bar-track { flex: 1; }
+.meter .val {
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+  text-align: right;
+}
+.meter-row { margin-bottom: var(--sp-3); }
+.meter-row:last-child { margin-bottom: 0; }
+.meter-row .meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+/* ---------- 趋势柱：圆角顶、无描边 ---------- */
+.spark { display: flex; align-items: flex-end; gap: 4px; height: 140px; }
+.spark-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100%;
+  min-width: 0;
+  position: relative;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  transition: background var(--dur-fast) ease-out;
+}
+.spark-bar {
+  background: var(--accent);
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  min-height: 2px;
+  display: flex;
+  align-items: flex-end;
+  opacity: 0.85;
+  transition: height var(--dur-slow) var(--ease-out), opacity var(--dur-fast) ease-out;
+}
+.spark-col:hover .spark-bar,
+.spark-col:focus-visible .spark-bar { opacity: 1; }
+.spark-fail { width: 100%; background: var(--bad); border-radius: 0; }
+.spark-bar.zero { min-height: 0; }
+.spark-x {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  color: var(--dim);
+  text-align: center;
+  margin-top: 6px;
+  height: 12px;
+  white-space: nowrap;
+  overflow: visible;
+}
+.chart-legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  margin-top: var(--sp-3);
+}
+.chart-legend i {
+  display: inline-block;
+  width: 8px; height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.chart-legend i.accent { background: var(--accent); }
+.chart-legend i.bad { background: var(--bad); }
+.chart-legend i.neutral { background: var(--panel-3); }
+
+/* ---------- 瀑布图 ---------- */
+.wf-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr) 68px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 20px;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease-out;
+}
+.wf-row:hover { background: var(--row-hover); }
+.wf-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.wf-name { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.wf-track { position: relative; height: 10px; background: var(--panel-3); border-radius: var(--radius-full); overflow: hidden; }
+.wf-bar {
+  position: absolute; top: 0; bottom: 0;
+  background: var(--accent);
+  border-radius: var(--radius-full);
+  min-width: 3px;
+}
+.wf-bar.bad { background: var(--bad); }
+.wf-bar.info { background: var(--info); }
+.wf-bar.neutral { background: var(--line-strong); }
+.wf-ms { text-align: right; font-variant-numeric: tabular-nums; }
+.wf-io { padding: var(--sp-3) var(--sp-5) var(--sp-5) var(--sp-6); background: var(--bg-deep); }
+
+@media (max-width: 860px) {
+  .wf-row { grid-template-columns: minmax(0, 1fr) 68px; }
+  .wf-track { display: none; }
+}
+
+/* ---------- 流程条：靠间距和箭头语义分段，不用竖线切 ---------- */
+.pipeline { display: flex; align-items: stretch; gap: var(--sp-2); overflow-x: auto; }
+.pipeline .stage {
+  flex: 1 0 auto;
+  min-width: 108px;
+  padding: var(--sp-3) var(--sp-4);
+  border-left: 0;
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  position: relative;
+}
+.pipeline .stage:first-child { padding-left: var(--sp-4); }
+.pipeline .stage .s-label { font-size: var(--fs-xs); color: var(--dim); letter-spacing: 0; }
+.pipeline .stage .s-value {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.pipeline .stage.hot { background: var(--accent-soft); }
+.pipeline .stage.hot .s-value { color: var(--accent); }
+.pipeline .stage.cold .s-value { color: var(--muted); }
+
+/* ---------- 迷你密度条 ---------- */
+.tick-bar { display: flex; align-items: flex-end; gap: 1px; height: 26px; }
+.tick-bar i {
+  flex: 1;
+  min-width: 1px;
+  background: var(--accent-line);
+  border-radius: 1px;
+  display: block;
+}
+.tick-bar i.hot { background: var(--accent); }
+.tick-bar i.bad { background: var(--bad); }

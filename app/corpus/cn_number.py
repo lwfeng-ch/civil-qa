@@ -117,3 +117,76 @@ def normalize_article_text(text: str) -> str:
 def article_id(law_abbr: str, no: int) -> str:
     """稳定引用 ID：《民法典》#第577条。"""
     return f"《{law_abbr}》#第{no}条"
+
+# ---------------------------------------------------------------- 数值归一（M3b）
+
+#: 百分比形态：百分之二十 / 百分之20 / 20% / 20％（全半角）。
+_PCT_RE = re.compile(
+    r"百分之\s*([0-9]+(?:\.[0-9]+)?|[一二三四五六七八九十百千零〇两]+)\s*[%％]?|"
+    r"([0-9]+(?:\.[0-9]+)?|[一二三四五六七八九十百千零〇两]+)\s*[%％]"
+)
+#: 成数形态：二成 / 三成五（三五 = 0.35）。
+_CHENG_RE = re.compile(r"([一二三四五六七八九十])\s*成(?:\s*([一二三四五]))?")
+#: 倍数形态：两倍 / 双倍 / 三倍。
+_FOLD_RE = re.compile(r"(两|双|[一二三四五六七八九十]|[0-9]+)\s*倍")
+
+_FOLD_MAP = {"两": 2, "双": 2, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+             "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def _cn_frac_to_float(cn: str) -> float | None:
+    """中文数字字符串 → float（复用 cn_to_int）。失败返回 None。"""
+    try:
+        return float(cn_to_int(cn))
+    except ValueError:
+        return None
+
+
+def normalize_number(text: str) -> float | None:
+    """中文数字/百分比短语 → 可比数值（影子校验的唯一数值入口）。
+
+    覆盖形态（spec 5.3.1 规则 6）：
+    - `百分之二十 / 百分之20 / 20% / 20％` → 0.2
+    - `二成` → 0.2；`三成五` → 0.35
+    - `两倍 / 双倍` → 2.0；`三倍` → 3.0
+    - 纯中文/阿拉伯数字（如 `二十` → 20.0）复用既有 `cn_to_int`
+
+    确定性纯函数；无法解析返回 None（调用方按 not_applicable 处理，
+    **绝不猜**——数值判定宁可不评不可错评）。
+    """
+    s = (text or "").strip()
+    if not s:
+        return None
+
+    m = _CHENG_RE.search(s)
+    if m:
+        base = _FOLD_MAP.get(m.group(1))
+        if base is None:
+            return None
+        val = base / 10.0
+        if m.group(2):
+            val += DIGITS.get(m.group(2), 0) / 100.0
+        return val
+
+    m = _PCT_RE.search(s)
+    if m:
+        raw = m.group(1) or m.group(2)
+        if raw is None:
+            return None
+        v = float(raw) if raw.replace(".", "").isdigit() else _cn_frac_to_float(raw)
+        if v is None:
+            return None
+        return v / 100.0
+
+    m = _FOLD_RE.search(s)
+    if m:
+        tok = m.group(1)
+        if tok.isdigit():
+            return float(tok)
+        v = _FOLD_MAP.get(tok)
+        return float(v) if v is not None else None
+
+    # 纯数字（阿拉伯或中文）：百分比语境不在场时按字面值
+    if s.replace(".", "", 1).isdigit():
+        return float(s)
+    return _cn_frac_to_float(s)

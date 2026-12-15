@@ -1,0 +1,120 @@
+corpus:
+  raw_dir: data/raw/minfadian
+  index_dir: data/index
+  law_name: 中华人民共和国民法典
+  law_abbr: 民法典
+  effective_date: '2021-01-01'
+  expected_total: 1260
+  # 扩语料（2026-11-14）：民法典之外的单行法语料在 data/raw/单行法/<简称>/<简称>.md，
+  # 登记表见 app/corpus/parser.py::STATUTE_SOURCES（6 部必做 + 4 部加做，共 1428 条，
+  # 逐部做过「条号连续无缺号」自检）。
+  #
+  # 为什么不在这里加 `corpus.laws:`：config.py 的 _apply 对未知键直接抛 ConfigError
+  # （有意为之，见 tests/test_config_validation.py），新增键必须同时改 app/config.py，
+  # 而该文件不在本线写域内，留给 Lead 与 ingest 接线一并处理。
+  #
+  # 硬约束：验证一律用临时 index_dir（tests/test_multilaw.py 用 tmp_path，
+  # 手工验证用临时目录），**绝不在共享 data/index 上跑 ingest**——
+  # 其他队友正拿这份索引跑对照实验。
+  #
+  # 接线方式（Lead 只需改 cli.cmd_ingest 一处）：
+  #   from .corpus.parser import parse_corpus
+  #   articles, per_law = parse_corpus(cfg.corpus, ROOT)
+retrieval:
+  top_k: 10
+  rrf_k: 60
+  bm25_k1: 1.5
+  bm25_b: 0.75
+  vector_enabled: true
+  vector_backend: nvidia
+  # 2026-11-24 迁移：旧模型 nvidia/nemotron-3-embed-1b 于 2026-11-23T09:00Z 下线（HTTP 410），
+  # 换同系列同维度继任者 nemotron-3.5-embed-1b（2048 维，接口兼容），索引已重建。
+  vector_model: nvidia/nemotron-3.5-embed-1b
+  article_boost: 3
+  domain_prior: true
+  rerank_enabled: true
+  rerank_backend: nvidia
+  rerank_model: nvidia/nemotron-3.5-rerank-8b
+loop:
+  max_turns: 10
+  wall_time_s: 300
+  token_budget: 700000
+  action_budget: 10
+  doom_repeats: 3
+  no_progress_rounds: 2
+  max_plan_queries: 6
+  observation_max_chars: 12000
+  verify_max_retries: 3
+  history_pairs: 12
+  history_max_chars: 8000
+llm:
+  provider: openai
+  base_url: https://integrate.api.nvidia.com/v1
+  # 2026-10-27 切换：deepseek-v4.1-flash 连续出现 100s+ 无响应（单次调用即超时，
+  # 两次实测均失败），答辩现场不可接受。
+  # nemotron-3.5-bolt-e4b 实测 2.5–4.2s 返回、JSON 合法、中文表达准确，
+  # 且《民法典》第N条 的自然表述能被 anchor.STRICT_RE 正确锚定。
+  model: nvidia/nemotron-3.5-bolt-e4b
+  temperature: 0.0
+  top_p: 0.95
+  context_window: 128000
+  max_tokens: 4096
+  max_tokens_cap: 32768
+  timeout_s: 60.0
+  reasoning: false
+  referer: ''
+  app_name: ''
+  max_retries: 3
+nvidia:
+  embed_base_url: https://integrate.api.nvidia.com/v1
+  rerank_url: https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking
+  embed_model: nvidia/nemotron-3.5-embed-1b
+  rerank_model: nvidia/nemotron-3.5-rerank-8b
+  embed_batch: 32
+  embed_concurrency: 4
+  embed_modality: text
+  embed_truncate: END
+  embed_dimensions: 0
+  input_type_doc: passage
+  input_type_query: query
+  timeout_s: 120
+  max_retries: 3
+  max_tokens: 1600
+verify:
+  max_citations: 6   # 与 max_refs 同源：展示上限=验收上限，消除 8/6 不同源（P0-3）
+  max_refs: 6
+  number_anchor: true
+  article_anchor: true
+  repeal_guard: true
+observability:
+  enabled: true
+  db_path: data/observability.db
+  max_body_chars: 20000
+  record_payload: true
+  retain_days: 30
+security:
+  mask_pii: true
+  store_masked: true
+auth:
+  enabled: true
+  db_path: data/auth.db
+  session_ttl_s: 28800
+  bootstrap_user: admin
+  # 2026-12-13 身份补全：自助注册与密码策略。
+  # allow_register 默认开（普通用户可自助注册）；私有化部署只要一个管理员时
+  # 改 false 即可，无需改代码。关掉后 POST /api/auth/register 恒 403 且不消耗限流桶。
+  allow_register: true
+  # register_role 只能是 user / auditor —— 开放注册的实例写错一个词就等于
+  # 把管理台交出去，故 validate_config 会在启动期拒绝 admin（见 app/config.py）。
+  register_role: user
+  password_min_len: 8
+  # 并发会话上限：超出踢最旧的一条；闲置超时 0 = 只判绝对过期（旧行为）。
+  max_sessions_per_user: 10
+  session_idle_timeout_s: 0
+safety:
+  enabled: true
+  max_question_chars: 2000
+  max_answer_chars: 8000
+  input_block: true
+  output_block: true
+  warn_suffix: 如涉及人身安全或心理危机，请及时联系当地公安机关或心理援助热线。

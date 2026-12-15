@@ -470,6 +470,29 @@ def _attribute_failures(summary: dict, rows: list[dict], trace_dir: str | Path =
             "不应算作系统能力缺陷；`model_or_orchestration_ids` 才是模型或编排层的问题。"
         ),
     }
+    # M6（任务 6.5）：结构化失败终局 reason_code 分布（引用超限未收敛 /
+    # 零引用 / 协议失败 / 判定排除），逐题归因可聚合。这是「病题零无信息量
+    # give_up」判据的直接数据来源。
+    reason_counts: dict[str, list[str]] = {}
+    for r in rows:
+        checks = [str(c) for c in (r.get("checks") or [])]
+        bucket = None
+        if "REF_OVERLIMIT_UNCONVERGED" in checks:
+            bucket = "ref_overlimit_unconverged"
+        elif "ZERO_CITATION_UNCONVERGED" in checks or "zero_cite_early_exit" in checks:
+            bucket = "zero_citation_unconverged"
+        elif any(c.startswith("protocol") or c.startswith("scope:") for c in checks):
+            bucket = "protocol_or_scope"
+        elif r.get("status") == "give_up":
+            bucket = "unclassified_give_up"
+        if bucket:
+            reason_counts.setdefault(bucket, []).append(str(r.get("id")))
+    summary["fail_attribution"]["structured_reason_counts"] = {
+        k: {"n": len(v), "ids": v} for k, v in reason_counts.items()
+    }
+    summary["fail_attribution"]["uninformative_give_up_ids"] = reason_counts.get(
+        "unclassified_give_up", []
+    )
 
 
 def _add_comparable_subset(summary: dict, rows: list[dict], items: list[dict]) -> None:
@@ -659,15 +682,23 @@ def _add_paired_delta(summary: dict, rows: list[dict], baseline_path: str) -> No
         if not pairs:
             return {"n": 0}
         deltas = [b - a for _, a, b in pairs]
+        n_up = sum(1 for d in deltas if d > 0)
+        n_changed = sum(1 for d in deltas if d != 0)
+        # M6（任务 6.2）：噪声带判定固化——30 题档差值 <2 题不判定
+        # （improved/degraded/inconclusive）。band 与档位联动：
+        # 四档 12/30/48/100 → band 2/2/3/5，按配对数 n 换算。
+        _band = 2 if len(pairs) < 48 else 3 if len(pairs) < 100 else 5
         return {
             "n": len(pairs),
             "mean_before": round(sum(a for _, a, _ in pairs) / len(pairs), 4),
             "mean_after": round(sum(b for _, _, b in pairs) / len(pairs), 4),
             "mean_delta": round(sum(deltas) / len(deltas), 4),
-            "n_up": sum(1 for d in deltas if d > 0),
+            "n_up": n_up,
             "n_down": sum(1 for d in deltas if d < 0),
             "n_same": sum(1 for d in deltas if d == 0),
             "ids": [i for i, _, _ in pairs],
+            "band": _band,
+            "verdict": paired_verdict(len(pairs), n_changed, n_up, band=_band),
         }
 
     summary["paired_delta"] = {
@@ -1115,6 +1146,89 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
     return "\n".join(lines)
 
 
+def paired_verdict(
+    n: int,
+    n_changed: int,
+    n_up: int,
+    *,
+    band: int = 2,
+) -> str:
+    """配对噪声带判定（M6，spec 5.6.1 规则 3，纯函数）。
+
+    30 题档差值 < `band` 题不判定为改善或退化（噪声带）；band 与档位联动
+    （12/30/48/100 四档各自噪声带，由调用方传入）。n=0 → inconclusive。
+    既有配对统计字段（n_up/n_down/n_same）语义不变，本函数只产出结论性判定。
+    """
+    if n <= 0:
+        return "inconclusive"
+    n_down = n_changed - n_up
+    diff = n_up - n_down
+    if diff >= band:
+        return "improved"
+    if diff <= -band:
+        return "degraded"
+    return "inconclusive"
+
+
+#: 全量跑批的三处合法用途（spec 4.3.5：全量 100 题仅限于此）。
+FULL_RUN_PURPOSES = ("final_verdict", "paper_number", "protocol_acceptance")
+
+#: 病题定向与其他非全量用途。
+NON_FULL_PURPOSES = ("stratified_verify", "experiment_verdict", "disease_set")
+
+
+class CaliberViolationError(Exception):
+    """口径违规：全量跑批未声明三处合法用途之一（或 purpose 非法）。"""
+
+
+def attach_caliber(
+    summary: dict,
+    *,
+    testset_version: str,
+    corpus_size: int,
+    purpose: str | None,
+    n_items: int,
+) -> None:
+    """口径声明（M6，任务 6.1）：meta.caliber = {testset_version, corpus_size, purpose}。
+
+    全量跑批（n_items 达到题集全量，默认阈值 100）时 `purpose` 必须为
+    `FULL_RUN_PURPOSES` 三值之一，否则抛 `CaliberViolationError` 拒绝产出
+    （把「全量仅限三处使用」的纪律从文档变成机制）。病题定向标注
+    disease_set（不占分层配额）。
+    """
+    is_full = n_items >= 100
+    if is_full and purpose not in FULL_RUN_PURPOSES:
+        raise CaliberViolationError(
+            f"全量 {n_items} 题跑批必须声明 purpose（三选一：{FULL_RUN_PURPOSES}），"
+            f"当前为 {purpose!r}。全量仅限实验最终裁决/论文数字/重大协议修复验收。"
+        )
+    summary["caliber"] = {
+        "testset_version": testset_version,
+        "corpus_size": corpus_size,
+        "purpose": purpose or ("disease_set" if sampling_how(summary) == "disease_set" else None),
+    }
+
+
+def sampling_how(summary: dict) -> str:
+    s = summary.get("sampling") or {}
+    return str(s.get("how") or "")
+
+
+def atomic_write_json(path: Path, payload: dict) -> None:
+    """原子写 JSON（临时文件 + 原子 rename，防半截报告被误读为正式产物）。
+
+    M6（任务 6.1）：跑批中断产生的半截文件若直接写正式路径，会被后续
+    `--resume` 或人工阅读当成完整产物——用 .tmp 前缀写同目录再 rename，
+    保证正式路径上的文件要么完整、要么不存在。
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    tmp.replace(path)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="评测 runner（统一判定口径 + 断点续跑）")
     ap.add_argument("--set", default="data/eval/case_testset_v1.jsonl")
@@ -1158,6 +1272,17 @@ def main(argv: list[str] | None = None) -> int:
         dest="pair_with",
         help="与历史结果做配对对比（只统计两次都 passed 的题，避免 n_passed 变化导致均值不可比）",
     )
+    ap.add_argument(
+        "--purpose",
+        default="",
+        choices=("", "final_verdict", "paper_number", "protocol_acceptance",
+                 "stratified_verify", "experiment_verdict", "disease_set"),
+        help=(
+            "跑批用途声明（M6）：全量（≥100 题）必须为 final_verdict / paper_number /"
+            " protocol_acceptance 三值之一，否则拒绝启动（全量仅限三处使用）；"
+            "病题定向自动标注 disease_set"
+        ),
+    )
     args = ap.parse_args(argv)
 
     if args.obs:
@@ -1167,15 +1292,37 @@ def main(argv: list[str] | None = None) -> int:
     from app.eval import load_questions, run_eval
 
     items = load_questions(args.set)
+    # M5（任务 5.7）：--ids 病题定向跑批与 --stratified 语义互斥（同时给出即报错）。
+    # 病题集不占分层配额、产物与分层报告分列（meta.sampling.how=disease_set）。
+    if args.ids and args.stratified:
+        print("[x] --ids（病题定向）与 --stratified（分层抽样）语义互斥，不能同时使用："
+              "病题跑批单独跑、分开报，不占分层配额")
+        return 2
     if args.ids:
         want = {x.strip() for x in args.ids.split(",") if x.strip()}
         items = [it for it in items if it.get("id") in want]
+        missing = want - {it.get("id") for it in items}
+        if missing:
+            print(f"[x] 题集中不存在这些题号：{sorted(missing)}")
+            return 2
     # --limit 保持原语义（按原顺序截断）；--stratified 才是分层抽样，两者互斥
     if args.limit and args.stratified:
         print("[x] --limit 与 --stratified 语义不同，不能同时使用：请只保留 --stratified")
         return 2
     sampling: dict = {}
-    if args.limit:
+    if args.ids:
+        # 病题定向：meta 标注 disease_set（抽样逻辑零第二套实现——只是题号过滤）
+        sampling = {
+            "how": "disease_set",
+            "n": len(items),
+            "ids": [it.get("id", "") for it in items],
+            "note": (
+                "病题定向跑批：不占分层配额，产物与分层报告分列，"
+                "两组数字不得混入同一聚合。"
+            ),
+        }
+        print(f"[i] 病题定向 n={len(items)}：{sampling['ids']}", flush=True)
+    elif args.limit:
         items = items[: args.limit]
     elif args.stratified:
         picked = stratify_indices(
@@ -1281,6 +1428,25 @@ def main(argv: list[str] | None = None) -> int:
     # 抽样口径随结果落盘：报告要能自证「这 24 题是怎么来的」
     if sampling:
         summary["sampling"] = sampling
+    # 口径声明（M6，任务 6.1）：全量跑批强制声明三处合法用途之一。
+    # n_items 取本次实际跑批题数（抽样后），题集全量 = load_questions 的全部题数。
+    try:
+        _corpus_size = 0
+        _idx = Path("data/index/articles.jsonl")
+        if _idx.exists():
+            _corpus_size = sum(1 for ln in _idx.read_text(encoding="utf-8").splitlines() if ln.strip())
+        attach_caliber(
+            summary,
+            testset_version=("v1.1" if "v1.1" in Path(args.set).name else "v1"),
+            corpus_size=_corpus_size,
+            purpose=(args.purpose or None) or (
+                "disease_set" if sampling.get("how") == "disease_set" else None
+            ),
+            n_items=len(items),
+        )
+    except CaliberViolationError as exc:
+        print(f"[x] {exc}")
+        return 2
     # 检索口径：R@k 与调用方式有关，必须写死候选池大小
     summary["retrieval_top_k"] = int(getattr(getattr(cfg, "retrieval", None), "top_k", 0) or 0)
     # 代码状态自证三件套（版本/指纹/模型）：任何一份历史报告都要能自证它是哪次代码状态跑出来的
@@ -1317,11 +1483,7 @@ def main(argv: list[str] | None = None) -> int:
     # 否则拿它去 --resume 全量会把「检索没生效」固化成质量基线（白烧 232 万 token）。
     if degrade["verdict"] == "blocked" and not args.allow_degraded:
         summary["_aborted"] = "retrieval_degrade_blocked"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(
-            json.dumps({"summary": summary, "rows": result["rows"]}, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(out, {"summary": summary, "rows": result["rows"]})
         print(
             f"\n[x] 检索降级题占比 {degrade['degraded_ratio'] * 100:.1f}% > "
             f"{DEGRADED_RATIO_LIMIT * 100:.0f}%，本轮指标不可用。\n"
@@ -1330,11 +1492,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 4
 
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(
-        json.dumps({"summary": summary, "rows": result["rows"]}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    # 原子写（M6）：临时文件 + rename，防半截报告被误读为正式产物
+    atomic_write_json(out, {"summary": summary, "rows": result["rows"]})
     print(f"\n[i] 结果：{out}（耗时 {elapsed}s）")
 
     if args.report == "md":

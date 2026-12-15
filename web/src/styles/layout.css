@@ -1,0 +1,293 @@
+/* ════════════════════════════════════════════════════════════════════
+   第 2 层 · layout —— 外壳骨架
+   ────────────────────────────────────────────────────────────────────
+   参照当代 AI 产品的骨架做法：
+     - 侧栏**去掉所有边框和分隔线**，只靠底色区分（旧版右侧一条 1px 线 + 每个分组标题
+       加虚线，看起来像 IDE 的树）；
+     - 导航项是「药丸」高亮（rounded-full 底），不是左侧 2px 竖线；
+     - 页头不再有大号宋体标题 + 眉标 + 竖线三件套 —— 那是「简历模板」的排版习惯。
+       现代做法是：一个中等字号的标题 + 一行说明，动作放右上，靠留白分层。
+   ════════════════════════════════════════════════════════════════════ */
+
+.app {
+  display: flex;
+  min-height: 100vh;
+  position: relative;
+  z-index: var(--z-content);
+  background: var(--bg);
+}
+
+/* ---------- 侧栏 ---------- */
+.side {
+  width: var(--side-w);
+  flex: 0 0 var(--side-w);
+  background: var(--panel-2);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-4) var(--sp-3) var(--sp-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.brand { padding: var(--sp-1) var(--sp-2) var(--sp-4); }
+.brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand h1 {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.006em;
+}
+.brand .sub {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  color: var(--dim);
+  letter-spacing: var(--ls-caps);
+  margin-top: 1px;
+}
+
+/* 印章改成圆角方块里的一个字符：尺寸跟着字号走，不再有内阴影和双边框 */
+.seal {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 1;
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+
+/* ---------- 导航 ---------- */
+.nav { display: flex; flex-direction: column; gap: 2px; }
+
+/* 分组标题：小号大写字距标签，靠上间距分组，不用虚线 */
+.nav-group {
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: var(--ls-caps);
+  color: var(--dim);
+  text-transform: none;
+  padding: var(--sp-4) var(--sp-2) var(--sp-1);
+}
+.nav-group:first-child { padding-top: var(--sp-1); }
+
+.nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  letter-spacing: 0;
+  transition: background var(--dur-fast) ease-out, color var(--dur-fast) ease-out;
+}
+/* 去掉 § 编号：11 个 § 编号是「像文具」的直接来源，且不携带任何信息 */
+.nav a::before { content: none; }
+.nav a:hover { background: var(--panel-3); color: var(--text); }
+.nav a.active {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: var(--shadow-1);
+}
+.nav a.active::before { content: none; }
+
+.nav a .nav-flag {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--panel-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  padding: 1px 7px;
+  line-height: 1.6;
+}
+
+.side-foot {
+  margin-top: auto;
+  padding: var(--sp-3) var(--sp-2) 0;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  line-height: 1.7;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.side-foot .live {
+  display: inline-block;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  margin-right: 6px;
+  box-shadow: 0 0 0 3px var(--ok-soft);
+}
+.side-foot .live.off { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+.side-foot a { color: var(--muted); }
+.side-foot a:hover { color: var(--text); }
+.side-foot .sf-row { display: flex; align-items: center; gap: 4px; }
+.side-foot .sf-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: var(--sp-3); }
+
+/* ---------- 主区 ---------- */
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp-6) var(--main-pad-x) var(--sp-8);
+  max-width: var(--main-max);
+}
+
+.main > * { animation: rise var(--dur-base) var(--ease-out) both; }
+.main > *:nth-child(n + 2) { animation-delay: 40ms; }
+.main > *:nth-child(n + 3) { animation-delay: 70ms; }
+
+/* ---------- 页头 ----------
+   旧的「眉标 §01/问答与质量 + 32px 宋体 + 描述 + 左缘朱砂竖线 + 下边框」
+   是四个装饰件同时抢注意力。现在只留：标题 + 一行描述 + 右侧动作。 */
+.page-head {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-5);
+  padding: 0;
+  margin-bottom: var(--sp-5);
+  border-bottom: 0;
+}
+.page-head::before { content: none; }
+
+.ph-overline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--dim);
+  text-transform: none;
+  margin-bottom: 6px;
+}
+/* 面包屑里只保留分组名，不再显示 § 编号 */
+.ph-overline > span:first-child { display: none; }
+.ph-crumb { color: var(--dim); letter-spacing: 0; }
+.ph-sep { color: var(--line-strong); }
+
+.page-head h2 {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  line-height: 1.25;
+  color: var(--text);
+}
+.page-head .desc {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  margin-top: 4px;
+  letter-spacing: 0;
+  max-width: 72ch;
+  line-height: 1.6;
+}
+.page-actions {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 2px;
+}
+
+/* ---------- 移动端顶栏 ---------- */
+.topbar { display: none; }
+
+/* ---------- 断点 ---------- */
+@media (max-width: 1180px) {
+  :root { --main-pad-x: 24px; }
+}
+
+@media (max-width: 960px) {
+  .app { flex-direction: column; }
+  .side {
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    z-index: var(--z-drawer);
+    width: min(288px, 86vw);
+    flex: none;
+    height: 100vh;
+    transform: translateX(-100%);
+    transition: transform var(--dur-base) var(--ease-out);
+    box-shadow: var(--shadow-3);
+  }
+  .side.open { transform: none; }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--head-h);
+    padding: 8px 16px;
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    backdrop-filter: blur(12px) saturate(1.4);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar .tb-title {
+    font-size: var(--fs-base);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar .tb-nav {
+    flex: none;
+    width: 36px; height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .topbar .tb-nav .bars,
+  .topbar .tb-nav .bars::before,
+  .topbar .tb-nav .bars::after {
+    display: block;
+    width: 14px; height: 1.5px;
+    border-radius: 1px;
+    background: currentColor;
+    content: "";
+  }
+  .topbar .tb-nav .bars { position: relative; }
+  .topbar .tb-nav .bars::before { position: absolute; top: -5px; }
+  .topbar .tb-nav .bars::after { position: absolute; top: 5px; }
+
+  .main { padding: var(--sp-5) 16px var(--sp-7); max-width: none; }
+}
+
+@media (max-width: 720px) {
+  :root { --main-pad-x: 16px; }
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-3);
+  }
+  .page-head h2 { font-size: var(--fs-lg); }
+  .page-actions { padding-top: 0; }
+}

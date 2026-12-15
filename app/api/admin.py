@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..auth.deps import auth_store, require_admin
+from ..auth.deps import auth_store, require_permission
 from ..config import Config
 from ..corpus.db import connect as db_connect
 from ..corpus.db import stats as db_stats
@@ -21,6 +21,7 @@ from ..guard import ServiceDegraded
 from ..retrieval.understanding import analyze
 from ..security.pii import mask
 from .runtime import cfg as _cfg
+from .runtime import config_lock as _config_lock
 from .runtime import make_engine as _make_engine
 from .runtime import reset_retriever as _reset_retriever
 from .runtime import retriever as _retriever
@@ -29,7 +30,12 @@ from .runtime import sse as _sse
 from .runtime import store as _store
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-router = APIRouter(prefix="/api", tags=["admin"], dependencies=[Depends(require_admin)])
+# 刻意**不**在 router 级挂 `require_admin`：那会把 17 个端点全部锁成 role=="admin"，
+# 于是 auditor 这种「只读追溯」角色虽然被授予了 admin.dashboard / admin.traces /
+# admin.corpus / admin.config.read，却一个控制台端点都打不开（P-1，2026-12-13 实测）。
+# 改为逐端点 require_permission，权限点即事实源；admin 角色恒有全量权限点，
+# 因此对管理员的可见行为与改动前逐位一致。
+router = APIRouter(prefix="/api", tags=["admin"])
 
 SCENARIOS = [
     {"mode": "auto", "label": "真实模型", "desc": "使用 config.yaml 中配置的模型端点"},
@@ -46,12 +52,12 @@ SCENARIOS = [
 
 # ---------------- 基础信息 ----------------
 
-@router.get("/scenarios")
+@router.get("/scenarios", dependencies=[Depends(require_permission("admin.bench"))])
 def scenarios() -> list[dict]:
     return SCENARIOS
 
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(require_permission("admin.dashboard"))])
 def stats() -> dict:
     cfg = _cfg()
     if not cfg.db_path.exists():
@@ -68,7 +74,7 @@ def stats() -> dict:
     return s
 
 
-@router.get("/parts")
+@router.get("/parts", dependencies=[Depends(require_permission("admin.corpus"))])
 def parts() -> list[dict]:
     cfg = _cfg()
     if not cfg.db_path.exists():
@@ -85,7 +91,7 @@ def parts() -> list[dict]:
 
 # ---------------- 语料浏览 ----------------
 
-@router.get("/articles")
+@router.get("/articles", dependencies=[Depends(require_permission("admin.corpus"))])
 def list_articles(
     q: str = "",
     part: str = "",
@@ -132,7 +138,7 @@ class RetrievalReq(BaseModel):
     top_k: int | None = None
 
 
-@router.post("/retrieval")
+@router.post("/retrieval", dependencies=[Depends(require_permission("admin.retrieval"))])
 def retrieval(req: RetrievalReq) -> dict:
     intent = analyze(req.query)
     diag = _retriever().diagnose(req.query, intent)
@@ -170,7 +176,7 @@ def _blocked_dict(message: str, rule: str) -> dict:
     ).to_dict()
 
 
-@router.post("/ask")
+@router.post("/ask", dependencies=[Depends(require_permission("admin.bench"))])
 def ask(req: AskReq, request: Request) -> dict:
     question = req.question
     if _cfg().security.mask_pii:
@@ -189,7 +195,7 @@ def ask(req: AskReq, request: Request) -> dict:
     return res.to_dict()
 
 
-@router.get("/ask/stream")
+@router.get("/ask/stream", dependencies=[Depends(require_permission("admin.bench"))])
 def ask_stream(question: str, mode: str = "auto") -> StreamingResponse:
     if _cfg().security.mask_pii:
         question = mask(question)[0]
@@ -250,7 +256,7 @@ def ask_stream(question: str, mode: str = "auto") -> StreamingResponse:
 
 # ---------------- 评测 ----------------
 
-@router.get("/eval/questions")
+@router.get("/eval/questions", dependencies=[Depends(require_permission("admin.eval"))])
 def eval_questions() -> dict:
     path = ROOT / "data" / "eval" / "questions.jsonl"
     if not path.exists():
@@ -259,7 +265,7 @@ def eval_questions() -> dict:
     return {"items": items, "count": len(items)}
 
 
-@router.get("/eval/run")
+@router.get("/eval/run", dependencies=[Depends(require_permission("admin.eval"))])
 def eval_run(mode: str = "normal") -> StreamingResponse:
     def gen():
         q: queue.Queue = queue.Queue()
@@ -301,7 +307,7 @@ def eval_run(mode: str = "normal") -> StreamingResponse:
 
 # ---------------- 轨迹 ----------------
 
-@router.get("/traces")
+@router.get("/traces", dependencies=[Depends(require_permission("admin.traces"))])
 def traces(limit: int = 50) -> dict:
     path = ROOT / "logs" / "traces.jsonl"
     if not path.exists():
@@ -327,7 +333,7 @@ def traces(limit: int = 50) -> dict:
     return {"sessions": items}
 
 
-@router.get("/trace")
+@router.get("/trace", dependencies=[Depends(require_permission("admin.traces"))])
 def trace(session: str) -> dict:
     path = ROOT / "logs" / "traces.jsonl"
     events = []
@@ -396,70 +402,72 @@ class ConfigPatch(BaseModel):
     persist: bool = False
 
 
-@router.get("/config")
+@router.get("/config", dependencies=[Depends(require_permission("admin.config.read"))])
 def get_config() -> dict:
     return _public_cfg(_cfg())
 
 
-@router.put("/config")
+@router.put("/config", dependencies=[Depends(require_permission("admin.config.write"))])
 def put_config(body: ConfigPatch, request: Request) -> dict:
     from ..loop import providers as _providers
 
-    cfg = _cfg()
-    # before 采集要容忍非法 key：patch 里可能有前端拼错或不该暴露的段；
-    # 只采集允许写的段，避免把 llm.api_key 之类的密钥写进审计
-    before = {
-        k: getattr(getattr(cfg, k.split(".")[0], None), k.split(".")[1])
-        for k in body.patch
-        if "." in k
-        and _writable(k.split(".")[0], k.split(".")[1])
-        and hasattr(getattr(cfg, k.split(".")[0], None), k.split(".")[1])
-    }
-    applied = {}
-    rejected: list[str] = []
-    for key, value in body.patch.items():
-        section, _, field = key.partition(".")
-        if not field or section not in _WRITABLE:
-            rejected.append(key)
-            continue
-        if not _writable(section, field):
-            # 典型是 llm.api_key：明确拒绝并记录，不静默忽略（静默忽略会让人以为生效了）
-            rejected.append(key)
-            continue
-        target = getattr(cfg, section, None)
-        if target is None or not hasattr(target, field):
-            rejected.append(key)
-            continue
-        # 上下文窗口必须与模型能力匹配：前端校验能被绕过，所以后端再校验一次。
-        # 超出上限会导致静默截断或 400，属于「看起来成功、实际坏了」的失效形态。
-        if section == "llm" and field == "context_window":
-            err = _providers.validate_context_window(
-                value,
-                str(getattr(target, "model", "")),
-                api_style=str(getattr(target, "api_style", "openai")),
-                base_url=str(getattr(target, "base_url", "")),
+    # 配置热更新与 make_engine 的配置快照共用同一把锁：避免并发请求看到半更新配置。
+    with _config_lock():
+        cfg = _cfg()
+        # before 采集要容忍非法 key：patch 里可能有前端拼错或不该暴露的段；
+        # 只采集允许写的段，避免把 llm.api_key 之类的密钥写进审计
+        before = {
+            k: getattr(getattr(cfg, k.split(".")[0], None), k.split(".")[1])
+            for k in body.patch
+            if "." in k
+            and _writable(k.split(".")[0], k.split(".")[1])
+            and hasattr(getattr(cfg, k.split(".")[0], None), k.split(".")[1])
+        }
+        applied = {}
+        rejected: list[str] = []
+        for key, value in body.patch.items():
+            section, _, field = key.partition(".")
+            if not field or section not in _WRITABLE:
+                rejected.append(key)
+                continue
+            if not _writable(section, field):
+                # 典型是 llm.api_key：明确拒绝并记录，不静默忽略（静默忽略会让人以为生效了）
+                rejected.append(key)
+                continue
+            target = getattr(cfg, section, None)
+            if target is None or not hasattr(target, field):
+                rejected.append(key)
+                continue
+            # 上下文窗口必须与模型能力匹配：前端校验能被绕过，所以后端再校验一次。
+            # 超出上限会导致静默截断或 400，属于「看起来成功、实际坏了」的失效形态。
+            if section == "llm" and field == "context_window":
+                err = _providers.validate_context_window(
+                    value,
+                    str(getattr(target, "model", "")),
+                    api_style=str(getattr(target, "api_style", "openai")),
+                    base_url=str(getattr(target, "base_url", "")),
+                )
+                if err:
+                    raise HTTPException(400, err)
+            try:
+                setattr(target, field, value)
+            except (TypeError, ValueError) as e:
+                raise HTTPException(400, f"{key} 赋值失败：{e}") from e
+            applied[key] = value
+        if body.persist:
+            data = asdict(cfg)
+            data["llm"].pop("api_key", None)
+            # 同 llm：密钥只允许来自环境变量，绝不写回 config.yaml
+            if isinstance(data.get("nvidia"), dict):
+                data["nvidia"].pop("api_key", None)
+            # bootstrap 密码同理：只在环境变量里，不落盘
+            if isinstance(data.get("auth"), dict):
+                data["auth"].pop("bootstrap_password", None)
+            (ROOT / "config.yaml").write_text(
+                yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
             )
-            if err:
-                raise HTTPException(400, err)
-        try:
-            setattr(target, field, value)
-        except (TypeError, ValueError) as e:
-            raise HTTPException(400, f"{key} 赋值失败：{e}") from e
-        applied[key] = value
-    if body.persist:
-        data = asdict(cfg)
-        data["llm"].pop("api_key", None)
-        # 同 llm：密钥只允许来自环境变量，绝不写回 config.yaml
-        if isinstance(data.get("nvidia"), dict):
-            data["nvidia"].pop("api_key", None)
-        # bootstrap 密码同理：只在环境变量里，不落盘
-        if isinstance(data.get("auth"), dict):
-            data["auth"].pop("bootstrap_password", None)
-        (ROOT / "config.yaml").write_text(
-            yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
-        )
-    if any(k.startswith("retrieval.") for k in applied):
-        _reset_retriever()
+        if any(k.startswith("retrieval.") for k in applied):
+            _reset_retriever()
     auth_store().audit(
         "config.update",
         actor=f"u:{request.state.user['id']}",
@@ -473,7 +481,7 @@ def put_config(body: ConfigPatch, request: Request) -> dict:
     return {"applied": applied, "persisted": body.persist, "rejected": rejected}
 
 
-@router.post("/reload")
+@router.post("/reload", dependencies=[Depends(require_permission("admin.config.write"))])
 def reload_index(request: Request) -> dict:
     _reset_retriever()
     auth_store().audit(
@@ -489,12 +497,12 @@ class FeedbackReview(BaseModel):
     status: str
 
 
-@router.get("/feedback")
+@router.get("/feedback", dependencies=[Depends(require_permission("admin.feedback"))])
 def list_feedback(status: str = Query("open"), limit: int = Query(50, ge=1, le=200)) -> dict:
     return {"items": _store().list_feedback(status, limit)}
 
 
-@router.get("/feedback/export")
+@router.get("/feedback/export", dependencies=[Depends(require_permission("admin.feedback"))])
 def export_feedback(limit: int = Query(500, ge=1, le=5000)) -> Response:
     """已采纳反馈导出为 JSONL 评测候选（question / answer / rating / reason）。"""
     rows = _store().feedback_export(limit)
@@ -502,7 +510,7 @@ def export_feedback(limit: int = Query(500, ge=1, le=5000)) -> Response:
     return Response(content=body, media_type="application/x-ndjson")
 
 
-@router.patch("/feedback/{fid}")
+@router.patch("/feedback/{fid}", dependencies=[Depends(require_permission("admin.feedback"))])
 def review_feedback(fid: int, body: FeedbackReview, request: Request) -> dict:
     if body.status not in {"accepted", "rejected"}:
         raise HTTPException(400, "status 只能是 accepted 或 rejected")

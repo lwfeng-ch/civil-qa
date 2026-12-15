@@ -1,0 +1,71 @@
+# .dockerignore —— 构建上下文里不该进镜像的东西
+#
+# 为什么这一份比 .gitignore 更关键：
+#   .gitignore 只保护仓库，而构建上下文会把**工作区里未提交的文件**一并
+#   打进镜像层。本仓库工作区实测存在 .env（含 NVIDIA_API_KEY 真值）、
+#   .env.bak-*、data/*.db（sessions 22MB / observability 38MB，含真实问答与
+#   用户会话）、data/bootstrap_admin.txt（**明文管理员密码**）。
+#   只要其中任意一个进了层，`docker history` / 镜像分发 / 平台构建缓存
+#   都会把它带出去，而且事后删文件不会删掉已存在的历史层。
+#
+# 规则语义：按顺序匹配，**最后命中的规则胜出**；排除目录后其内部文件
+# 无法再被单条 `!` 重新包含（必须同时重新包含该目录）。
+
+# ---------- 密钥与凭据（显式逐条列出，不依赖通配兜底） ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+**/bootstrap_admin.txt
+**/secrets.json
+.security/
+.secrets/
+
+# ---------- 数据库：含真实用户会话、问答正文、审计与密码哈希 ----------
+**/*.db
+**/*.db-wal
+**/*.db-shm
+# 备份库是同一份真实数据的副本（本工作区实测有 sessions.db.bak-*、
+# auth.db.bak-*-shm 等），只匹配 *.db 会把它们漏进镜像。
+**/*.db.*
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+data/backups/
+data/backup-*/
+data/cases/
+data/eval/
+
+# ---------- 索引与运行产物：可由语料重建，且体积大 ----------
+data/index/
+data/index.backup-*/
+logs/
+tests/_tmp/
+.pytest-tmp/
+.pytest_cache/
+.ruff_cache/
+
+# ---------- 版本控制、本地环境、依赖缓存 ----------
+.git/
+.github/
+.venv/
+venv/
+node_modules/
+**/node_modules/
+**/__pycache__/
+**/*.py[cod]
+.workbuddy/
+.codeartsdoer/
+
+# ---------- 大而无用的文档/报告（不进运行时镜像） ----------
+reports/
+参考资料/
+*.docx
+
+# 注意：web/dist 必须进镜像（后端直接 StaticFiles 提供它），故此处**不排除**。
+# data/raw 也必须进镜像：入口脚本要拿它重建索引。

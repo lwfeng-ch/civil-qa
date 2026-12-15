@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """塌缩程序化兜底（P1-1）的离线测试。"""
-import pytest
 
 from app.loop.collapse_rescue import insert_refs, switch_on, MIN_ANSWER_CHARS
 

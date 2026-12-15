@@ -1,0 +1,21 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "_comment": [
+    "Railway Free 档部署配置。依据（2026-12-15 官方文档）：",
+    "  https://docs.railway.com/pricing/free-plan.md —— $5/月额度、免信用卡、0.5GB RAM / 1 vCPU / 1 卷 0.5GB",
+    "  https://docs.railway.com/networking/public-networking/specs-and-limits.md —— 持续有数据传输的 HTTP 请求最长 15 分钟；无数据 5 分钟断开；WebSocket 不限时",
+    "  https://docs.railway.com/deployments/serverless.md —— 出站静默 5–10 分钟后休眠，下一个请求唤醒",
+    "本项目用 EventSource(GET /api/chat/stream) 持续推送事件，落在「持续有数据传输」这一条上，不会被 5 分钟空闲断开。"
+  ],
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "deploy/Dockerfile"
+  },
+  "deploy": {
+    "healthcheckPath": "/api/ready",
+    "healthcheckTimeout": 120,
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 3,
+    "numReplicas": 1
+  }
+}
