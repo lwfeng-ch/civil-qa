@@ -64,17 +64,40 @@ jobs:
       - name: 镜像内不得含密钥（构建后自检）
         # 这是「.dockerignore 在真实 Docker 实现下是否生效」的唯一可信验证：
         # 前面所有校验都是 fnmatch 近似模拟，只有真镜像里的文件清单才算数。
+        #
+        # 只扫 /app 而不是整个根文件系统：base 镜像自带
+        # /etc/ssl/certs/*.pem、/usr/lib/ssl/cert.pem 等系统根证书，
+        # 首版扫描把它们判成「密钥文件」导致误报失败（实测 2026-12-15）。
+        # 我们关心的是「项目文件有没有被 .dockerignore 漏进来」，范围就在 /app。
         run: |
           IMG="ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
           docker pull "$IMG" >/dev/null
-          echo "--- 镜像内敏感文件扫描 ---"
-          if docker run --rm --entrypoint sh "$IMG" -c \
-             'find / -xdev \( -name ".env" -o -name "*.db" -o -name "bootstrap_admin.txt" -o -name "*.pem" -o -name "*.key" \) 2>/dev/null | grep -v site-packages | head -20' \
-             | tee /tmp/found.txt; then :; fi
+          echo "--- 镜像 /app 内敏感文件扫描 ---"
+          docker run --rm --entrypoint sh "$IMG" -c \
+            'find /app \( -name ".env" -o -name ".env.*" -o -name "*.db" -o -name "*.db-*" -o -name "bootstrap_admin.txt" -o -name "*.pem" -o -name "*.key" \) 2>/dev/null | head -40' \
+            > /tmp/found.txt || true
+          echo "命中数: $(wc -l < /tmp/found.txt)"
+          cat /tmp/found.txt
           if [ -s /tmp/found.txt ]; then
-            echo "::error::镜像中包含敏感文件"; cat /tmp/found.txt; exit 1
+            echo "::error::镜像 /app 内包含敏感文件"; exit 1
           fi
-          echo "OK：镜像内无 .env / *.db / 密钥文件"
+          echo "OK：镜像 /app 内无 .env / *.db / 密钥文件"
+
+      - name: 关键文件在位性检查
+        # 反向检查：排版上「什么都没漏」还不够，必要文件必须在。
+        # 少一个 web/dist/index.html 就是白屏，少语料就是索引建不出来。
+        run: |
+          IMG="ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          docker run --rm --entrypoint sh "$IMG" -c '
+            fail=0
+            for f in /app/app/api/server.py /app/config.yaml /app/requirements.txt \
+                     /app/web/dist/index.html /app/data/raw/minfadian /app/deploy/docker-entrypoint.sh; do
+              if [ -e "$f" ]; then echo "  有 $f"; else echo "::error::缺少 $f"; fail=1; fi
+            done
+            echo "--- web/dist 产物数 ---"; find /app/web/dist -type f | wc -l
+            echo "--- data/raw 文件数 ---"; find /app/data/raw -type f | wc -l
+            exit $fail
+          '
 
       - name: 镜像可启动性冒烟
         run: |
