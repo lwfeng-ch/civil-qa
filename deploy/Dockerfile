@@ -43,7 +43,14 @@ COPY web/dist ./web/dist
 COPY data/raw ./data/raw
 
 COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+# 兜底去 CRLF：即使 .gitattributes 没生效（例如有人从 Windows 直接 scp 文件、
+# 或 CI 的 core.autocrlf 被改），也要保证容器内这个脚本能被 exec。
+# 实测事故：CRLF 的脚本会让容器 Exit 127，报 "env: 'bash\r': No such file or directory"，
+# 而构建阶段一切正常，只有真跑容器才暴露。
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
+ && chmod +x /usr/local/bin/docker-entrypoint.sh \
+ && head -1 /usr/local/bin/docker-entrypoint.sh | grep -q '^#!/usr/bin/env bash$' \
+ && echo "entrypoint 换行符与 shebang 校验通过"
 
 # 非 root 运行（HF Spaces 强制 uid 1000，其它平台也建议）
 RUN useradd -m -u 1000 appuser && mkdir -p /app/data/index /app/logs && chown -R appuser:appuser /app

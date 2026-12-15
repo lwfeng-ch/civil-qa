@@ -1,0 +1,27 @@
+# 换行符归一化：防止 CRLF 把 Linux 容器里的 shell 脚本打死
+#
+# 实测事故（2026-12-15，GitHub Actions 首次真实容器冒烟）：
+#   env: 'bash\r': No such file or directory
+#   status=Exited (127)
+# 原因：本仓库在 Windows 上开发，deploy/docker-entrypoint.sh 落盘为 CRLF
+# （45 行全是）。镜像构建阶段不会报错，但容器一启动就 Exit 127，
+# 而且本地没有 Docker 时完全发现不了——只有真镜像里才暴露。
+#
+# 规则：shell 脚本一律 LF 入库，与开发机的 core.autocrlf 设置无关。
+*.sh        text eol=lf
+*.bash      text eol=lf
+Dockerfile  text eol=lf
+*.dockerfile text eol=lf
+
+# Python / 前端源码用 LF（跨平台解析器都认，但 LF 能避免 diff 噪音）
+*.py        text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+
+# 二进制与派生产物：不参与换行转换
+*.db        binary
+*.npz       binary
+*.pkl       binary
+*.docx      binary
+*.png       binary
+*.jpg       binary
