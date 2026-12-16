@@ -47,16 +47,16 @@ const canSend = computed(() => input.value.trim().length > 0 && !sending.value)
    chain_repair / chain_partial / support_gate），新增一种就落到末位兜底，
    不会把英文 token 直接吐给用户。 */
 const VERIFY_REASON = {
-  empty: '答案正文为空',
-  no_answer: '直接声称「无法回答」，但还没检索过',
-  anchor_blocking: '引用了不存在或已废止的法条',
-  all_dangling: '所有引用都不在本次检索到的条文里',
-  number_anchor: '答案里的数字在条文中找不到出处',
-  too_many_refs: '引用条数超过上限，正在删减',
-  no_citation: '答案没有标注任何出处',
-  chain_repair: '论证与所引条文对不上',
-  chain_partial: '部分论证缺少条文支撑',
-  support_gate: '结论缺少条文支撑'
+  empty: '回答正文是空的',
+  no_answer: '还没查法条就说「无法回答」',
+  anchor_blocking: '引用的法条不存在，或已经失效',
+  all_dangling: '引用的条号在本次查到的法条里都找不到',
+  number_anchor: '回答里的金额、期限等数字，法条原文中查不到',
+  too_many_refs: '引用条数过多，正在精简',
+  no_citation: '回答没有标注依据的法条',
+  chain_repair: '说的道理和被引用的法条对不上',
+  chain_partial: '有些说法缺少法条依据',
+  support_gate: '结论缺少法条依据'
 }
 
 /* 从 checks 里取「已删除的悬空引用条数」（`dangling_stripped:N`）。
@@ -75,7 +75,7 @@ function strippedCount(checks) {
    会被当成结论，而过程是确定性代码产出的、可核验的事实。 */
 function describe(e) {
   const d = e.data || {}
-  if (e.name === 'start') return { label: '受理问题', detail: '开始一次受控作答', tone: '' }
+  if (e.name === 'start') return { label: '收到问题', detail: '开始为你查找法条', tone: '' }
   if (e.name === 'intent') {
     const parts = []
     const domains = (d.domains || []).map(x => x.name)
@@ -90,36 +90,36 @@ function describe(e) {
          三态各有准确说法，不再自造「通用检索」。 */
     const route = d.route || (domains.length ? 'focused' : ((d.chapters || []).length ? 'chapter_only' : 'generic'))
     const tail = route === 'generic'
-      ? '未识别出明确案由或章，按全库语义检索'
-      : (route === 'chapter_only' ? '未定到编，按章线索加权检索' : '')
+      ? '未识别出明确案由，将在全库范围内查找'
+      : (route === 'chapter_only' ? '未定位到具体编，按相关章节优先查找' : '')
     const text = [parts.join(' · '), tail].filter(Boolean).join(' → ')
-    return { label: '理解问题', detail: text || '未识别出明确案由或章，按全库语义检索', tone: '' }
+    return { label: '理解问题', detail: text || '未识别出明确案由，将在全库范围内查找', tone: '' }
   }
   if (e.name === 'decision') {
     const args = d.args || {}
-    if (d.valid === false) return { label: '协议纠偏', detail: d.error || '模型输出不符合协议，已要求重试', tone: 'warn' }
+    if (d.valid === false) return { label: '重新尝试', detail: '本次输出未通过格式检查，已要求重新作答', tone: 'warn' }
     if (d.tool === 'submit_plan') {
       const qs = args.queries || []
-      return { label: '规划检索', detail: `${qs.length} 条查询：${qs.map(q => `「${q}」`).join(' ')}`, tone: '' }
+      return { label: '规划查找', detail: `准备查找 ${qs.length} 组关键词：${qs.map(q => `「${q}」`).join(' ')}`, tone: '' }
     }
-    if (d.tool === 'search_knowledge') return { label: '补充检索', detail: `「${args.query || ''}」`, tone: '' }
-    if (d.tool === 'submit_answer') return { label: '组织答案', detail: '按证据池作答，交由验收层核验引用', tone: '' }
-    return { label: '模型决策', detail: d.tool || '—', tone: '' }
+    if (d.tool === 'search_knowledge') return { label: '补充查找', detail: `再查一次「${args.query || ''}」`, tone: '' }
+    if (d.tool === 'submit_answer') return { label: '组织回答', detail: '依据查到的法条撰写回答，随后逐条核对引用', tone: '' }
+    return { label: '选择下一步', detail: d.tool || '—', tone: '' }
   }
   if (e.name === 'search') {
     const hits = d.hits || []
     const head = hits.slice(0, 3).map(h => String(h).replace(/^《[^》]*》#/, '')).join('、')
     return {
-      label: '检索条文',
-      detail: `「${d.query}」命中 ${hits.length} 条${head ? `：${head}${hits.length > 3 ? ' 等' : ''}` : ''}`,
+      label: '查找法条',
+      detail: `「${d.query}」找到 ${hits.length} 条${head ? `：${head}${hits.length > 3 ? ' 等' : ''}` : ''}`,
       tone: hits.length ? 'ok' : 'warn'
     }
   }
   if (e.name === 'evidence_delta') {
     const miss = d.no_progress_rounds
     return {
-      label: '证据入池',
-      detail: `新增 ${d.new} 条${miss ? ` · 连续 ${miss} 轮无新增` : ''}`,
+      label: '补充法条',
+      detail: `新增 ${d.new} 条${miss ? ` · 已连续 ${miss} 轮没有新发现` : ''}`,
       tone: d.new ? 'ok' : 'warn'
     }
   }
@@ -129,8 +129,8 @@ function describe(e) {
       const n = d.citations?.length || 0
       const stripped = strippedCount(d.checks)
       return {
-        label: '核验引用',
-        detail: `通过${n ? `，${n} 条引用可用` : ''}${stripped ? `，${stripped} 处无出处的引用已删除` : ''}`,
+        label: '核对引用',
+        detail: `通过${n ? `，${n} 条法条可核对` : ''}${stripped ? `，已删去 ${stripped} 处查不到出处的引用` : ''}`,
         raw,
         tone: 'ok'
       }
@@ -140,15 +140,15 @@ function describe(e) {
        用户既分不清哪个是错误、哪个是数量，真实原因还可能被 slice(0,2) 切掉。
        现在 L1 只给中文原因，原始 checks 留在「技术详情」里（raw 字段）。 */
     return {
-      label: '核验引用',
-      detail: VERIFY_REASON[d.step] || '未通过，正在按核验意见修订',
+      label: '核对引用',
+      detail: VERIFY_REASON[d.step] || '未通过，正在据此修改回答',
       raw: (d.checks || []).join(' · '),
       tone: 'bad'
     }
   }
-  if (e.name === 'gate_triggered') return { label: '资源门控', detail: `${d.gate} — ${d.reason}`, tone: 'bad' }
-  if (e.name === 'blocked') return { label: '范围检查', detail: `超出受理范围：${d.reason}`, tone: 'bad' }
-  if (e.name === 'nudge') return { label: '预算提醒', detail: `已调用 ${d.actions} 次工具，要求模型尽快交卷`, tone: 'warn' }
+  if (e.name === 'gate_triggered') return { label: '暂停作答', detail: `本次作答提前结束：${d.reason}`, tone: 'bad' }
+  if (e.name === 'blocked') return { label: '不在受理范围', detail: d.reason || '这不是民事法律问题', tone: 'bad' }
+  if (e.name === 'nudge') return { label: '提醒尽快作答', detail: '已查找多轮，要求尽快给出回答', tone: 'warn' }
   return { label: e.name, detail: '', tone: '' }
 }
 
@@ -169,13 +169,13 @@ function elapsedOf(m) {
 /** 等待期告诉用户「此刻在等什么」——首字延迟里最重要的一行字。 */
 function waitingLabel(m) {
   const last = (m.events || [])[m.events.length - 1]
-  if (!last) return '正在建立链路…'
-  if (last.name === 'start') return '正在理解问题…'
-  if (last.name === 'intent') return '正在规划检索…'
-  if (last.name === 'verify') return '按核验意见重写答案…'
-  if (last.name === 'decision' && last.data?.tool === 'submit_answer') return '正在逐条核验引用…'
+  if (!last) return '正在准备…'
+  if (last.name === 'start') return '正在理解你的问题…'
+  if (last.name === 'intent') return '正在查找相关法条…'
+  if (last.name === 'verify') return '正在根据核对结果修改回答…'
+  if (last.name === 'decision' && last.data?.tool === 'submit_answer') return '正在逐条核对引用的法条…'
   if (last.name === 'blocked' || last.name === 'gate_triggered') return '正在收尾…'
-  return '正在决定下一步…'
+  return '正在继续查找…'
 }
 
 /** 折叠状态下的一行摘要：最后一步动作 + 计时。 */
@@ -702,7 +702,7 @@ onUnmounted(() => {
         <span class="seal" aria-hidden="true">典</span>
         <div class="ch-brand-text">
           <span class="ch-name">民法典智能问答</span>
-          <span class="ch-meta">{{ articles || 1260 }} 条 · 引用可核验</span>
+          <span class="ch-meta">{{ articles || 1260 }} 条现行法条 · 每条引用都可核对</span>
         </div>
       </div>
       <div class="ch-actions">
@@ -717,7 +717,7 @@ onUnmounted(() => {
       <div class="dh">
         <div>
           <div class="hist-title">历史会话</div>
-          <div class="hist-sub">保存在服务端会话库 · 可随时删除</div>
+          <div class="hist-sub">保存在服务器上，仅你自己可见，可随时删除</div>
         </div>
         <button ref="histCloseEl" class="btn sm ghost" @click="closeHistory(true)">关闭</button>
       </div>
@@ -746,12 +746,12 @@ onUnmounted(() => {
 
       <div class="dh hist-foot">
         <button class="btn sm" @click="newChat(); closeHistory()">开新对话</button>
-        <span class="xsmall dim">清除浏览器身份 Cookie 后，这里的记录可能无法再访问</span>
+        <span class="xsmall dim">若清除浏览器数据，这里的记录可能无法再找回</span>
       </div>
     </aside>
 
     <div v-if="provider === 'fake'" class="banner chat-banner">
-      离线演示模式：未配置模型 API，回答由条文抽取模拟生成，仅用于验证链路与引用核验。
+      演示模式：当前未接入在线模型，回答由库内法条抽取生成，用于展示完整流程与引用核对，不作为正式答复。
     </div>
 
     <!-- 折叠后正文恢复原宽，右侧浮出一个「展开引用」把手：
@@ -773,8 +773,9 @@ onUnmounted(() => {
       <div v-if="isEmpty" class="hero">
         <h1 class="hero-title">遇到民事纠纷，<br />先把法条找对。</h1>
         <p class="hero-sub">
-          用日常语言描述你的问题。系统会先规划检索、再逐条核对引用；
-          找不到依据时宁可拒答，也不会编造条文号。
+          用日常语言说出你遇到的麻烦，不必懂法律术语。
+          每条回答都会附上依据的法条，可以点开逐条核对；
+          查不到可靠依据时，我们会直接告诉你，而不是编一个条号。
         </p>
       </div>
 
@@ -836,7 +837,7 @@ onUnmounted(() => {
                  （正文里的 [n] 个数）与「本条回答引用了几条法条」分开说：
                  前者是用户肉眼能数到的，后者是面板里的事实。 -->
             <div v-if="m.citations?.length" class="cite-bar">
-              <span class="cite-bar-label">本答引用 {{ m.citations.length }} 条法条</span>
+              <span class="cite-bar-label">本回答依据 {{ m.citations.length }} 条法条</span>
               <div class="cite-bar-list">
                 <button
                   v-for="(c, ci) in m.citations.slice(0, 3)"
@@ -867,19 +868,19 @@ onUnmounted(() => {
                  一片空白，既不知道「本来就没有依据」还是「系统忘了显示」。
                  这里按 status 说明**为什么没有**，并给出下一步。 -->
             <p v-else-if="!m.streaming && m.content" class="cite-empty">
-              <span class="cite-empty-label">本次未附法条依据</span>
-              <template v-if="m.status === 'give_up'">（系统未在库内找到能支撑结论的条文，已按「宁可不答」处理）</template>
-              <template v-else-if="m.status === 'degraded'">（模型未完成作答，下方仅为已检索到的候选条文）</template>
-              <template v-else-if="m.status === 'blocked'">（问题超出民事法律咨询范围）</template>
-              <template v-else>（本条回答没有标注可核对的条号，可要求它「给出法条依据」后重问）</template>
+              <span class="cite-empty-label">这次回答没有附法条</span>
+              <template v-if="m.status === 'give_up'">（在法条库里没找到能支撑结论的条文，按「查不到就不乱说」处理）</template>
+              <template v-else-if="m.status === 'degraded'">（回答没有完整走完，以下仅为已找到的相关法条）</template>
+              <template v-else-if="m.status === 'blocked'">（这不是民事法律问题，超出本系统受理范围）</template>
+              <template v-else>（这次回答没有标注条号。可以追问「请给出法条依据」再问一次）</template>
             </p>
 
             <div class="ans-foot">
               <span v-if="!m.streaming" class="tag" :class="statusMeta(m.status).cls">{{ statusMeta(m.status).text }}</span>
               <details v-if="m.trace_id || m.rounds" class="tech-details">
-                <summary>技术详情</summary>
-                <router-link v-if="m.trace_id" :to="`/obs/traces/${m.trace_id}`" class="ans-link">执行链路</router-link>
-                <span v-if="m.rounds" class="ans-stat">{{ m.rounds }} 轮 · {{ m.tokens }} tokens · {{ m.elapsed }}s</span>
+                <summary>技术信息</summary>
+                <router-link v-if="m.trace_id" :to="`/obs/traces/${m.trace_id}`" class="ans-link">查看完整作答记录</router-link>
+                <span v-if="m.rounds" class="ans-stat">{{ m.rounds }} 轮查找 · 消耗 {{ m.tokens }} 个单位 · 用时 {{ m.elapsed }} 秒</span>
               </details>
               <div class="spacer"></div>
 
@@ -920,8 +921,8 @@ onUnmounted(() => {
           ref="taEl"
           v-model="input"
           rows="1"
-          :placeholder="sending ? '正在检索与核验…' : '描述你遇到的民事法律问题…'"
-          aria-label="描述你的民事法律问题"
+          :placeholder="sending ? '正在查找与核对法条…' : '说说你遇到的民事法律问题…'"
+          aria-label="描述你遇到的民事法律问题"
           @keydown="onKeydown"
         ></textarea>
         <button class="send" :disabled="!canSend" aria-label="发送" @click="send()">
@@ -929,7 +930,7 @@ onUnmounted(() => {
           <span v-else class="send-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         </button>
       </div>
-      <div class="comp-note">回答基于现行有效法条生成，不构成法律意见；具体个案请咨询执业律师。</div>
+      <div class="comp-note">回答依据现行有效法条生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。</div>
     </div>
   </div>
 
@@ -955,19 +956,19 @@ onUnmounted(() => {
   >
     <header class="cp-head">
       <div class="cp-head-text">
-        <h2 id="cite-panel-title" class="cp-title">本次引用的法条</h2>
+        <h2 id="cite-panel-title" class="cp-title">这条回答依据的法条</h2>
         <p class="cp-sub">
-          {{ citeItems.length }} 条 · 条号已在本地语料库核对
-          <template v-if="citeStripped">· 另有 {{ citeStripped }} 处无法核实的引用已从答案删除</template>
+          共 {{ citeItems.length }} 条 · 条号与原文已核对
+          <template v-if="citeStripped">· 另有 {{ citeStripped }} 处查不到出处的引用，已从回答中删除</template>
         </p>
         <!-- 「可核验范围」是这块面板最容易过度承诺的地方：
              旧副标题写「原文可核对」，读起来像「逐字权威原文 + 经系统确认适用于你」。
              实际系统只做了五件确定性的事，其余都做不到。这里把边界摊开，
              默认一句话摘要，展开看完整清单——既不失可信度，也不藏短板。 -->
         <details class="cp-scope">
-          <summary>这些条号能核验到什么程度</summary>
-          <p><strong>已核验</strong>：条号真实存在于本地语料库；没有把别的法的条号安到这部法上；不是已列入废止清单的旧法；出现在本次检索命中里；答案里的金额、期限等数字能在被引条文中找到出处；引用条数未超过上限。</p>
-          <p><strong>未核验</strong>：这条法条是否适用于你的具体案情；法院是否会采纳；条文是否已有更新的修正或司法解释；与官方公布文本是否逐字一致。具体个案请咨询执业律师。</p>
+          <summary>这些条号核对到了什么程度</summary>
+          <p><strong>已经核对</strong>：条号确实存在于我们的法条库；没有把别的法律的条号算到这部法上；不是已废止的旧法；属于本次查找命中的法条；回答中提到的金额、期限等数字，在被引用的法条原文里能找到。</p>
+          <p><strong>尚未核对</strong>：这条法律是否适用于你的具体情况；法院是否会采纳这个观点；条文后来是否又被修订或有新的司法解释；与官方公布文本是否逐字一致。具体个案请咨询执业律师。</p>
         </details>
       </div>
       <div class="cp-head-actions">
@@ -1031,8 +1032,8 @@ onUnmounted(() => {
                  「原文没取到」读成「这个条号是编造的」。这里只说事实：
                  原文没取到，条号本身仍然有效，并给出可自行核对的路径。 -->
             <p v-else-if="c.error" class="state-err cp-err">
-              原文暂时取不到<span class="dim">（语料库或网络异常，不代表条号有误）</span>。
-              法名与条号已核对，可用下方按钮复制条号自查。
+              暂时没能取到法条原文<span class="dim">（可能是网络或数据服务波动，条号本身没有问题）</span>。
+              法律名称与条号已经核对过，可以复制条号自行查验。
             </p>
             <template v-else>
               <p v-if="c.full" class="law-text cp-law">{{ c.full }}</p>

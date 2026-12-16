@@ -159,13 +159,13 @@ export function openStream(path, { onEvent, onResult, onError, onDone }) {
 }
 
 export const STATUS = {
-  passed: { cls: 'ok', text: '通过' },
-  give_up: { cls: 'warn', text: '已拒答' },
-  degraded: { cls: 'warn', text: '门控降级' },
-  blocked: { cls: 'bad', text: '超范围' },
-  error: { cls: 'bad', text: '异常' },
+  passed: { cls: 'ok', text: '已完成' },
+  give_up: { cls: 'warn', text: '查无依据' },
+  degraded: { cls: 'warn', text: '未完整作答' },
+  blocked: { cls: 'bad', text: '超出范围' },
+  error: { cls: 'bad', text: '出错了' },
   running: { cls: 'info', text: '进行中' },
-  incomplete: { cls: 'neutral', text: '未收尾' },
+  incomplete: { cls: 'neutral', text: '未正常结束' },
   ok: { cls: 'ok', text: '正常' }
 }
 
@@ -304,6 +304,80 @@ export const KIND_LABEL = {
   eval: '评测',
   external: '外部调用',
   ingest: '建库'
+}
+
+
+/**
+ * 全站统一术语层（2026-12-16）。
+ *
+ * 为什么集中在这里：同一份后端字段在不同页面被各写一套中文，实测已出现
+ * 「验收 / 校验 / 核验」「轨迹 / 链路」「通过 / 合格」三种叫法混用，
+ * 演示时同一件事在两页有两个名字。这里单点定义，页面只引用不重写。
+ *
+ * 取舍原则：面向使用者，不面向实现。
+ *   - 说「回答质量检查」而不是「验收判定」（后者的主语是系统，不是用户关心的事）
+ *   - 说「作答过程」而不是「决策轨迹」（轨迹是日志术语）
+ *   - 说「引用的法条」而不是「引用核验结果」（好坏由状态标签承担，不必写进名词）
+ *   - 保留「法条 / 条号 / 案由」等法律域词，它们对目标读者是常用语，不是缩写
+ */
+export const TERMS = {
+  process: '作答过程',
+  qualityCheck: '回答质量检查',
+  qualityCheckShort: '质量检查',
+  citations: '引用的法条',
+  citationCheck: '引用核对',
+  runRecord: '作答记录',
+  runRecordDetail: '作答详情',
+  retrieval: '法条检索',
+  evidence: '已找到的法条'
+}
+
+/**
+ * 作答步骤 → 使用者能读懂的一步。
+ *
+ * 旧版各页各写一份（Chat 的 describe / Bench 的 labelOf / TraceDetail 的
+ * EVENT_LABEL），同一事件在三页叫三个名字。现在统一在此处定义。
+ */
+export const STEP_LABEL = {
+  start: '收到问题',
+  intent: '理解问题',
+  decision: '选择下一步',
+  search: '查找法条',
+  evidence_delta: '补充法条',
+  verify: '核对引用',
+  gate_triggered: '暂停作答',
+  blocked: '不在受理范围',
+  nudge: '提醒尽快作答',
+  final: '完成'
+}
+
+/**
+ * 回答状态 → 一句人话。`cls` 与既有样式绑定不动，只补 `desc` 说明。
+ * 原状态词如「门控降级」「超范围」「未收尾」偏内部，用户读不出发生了什么。
+ */
+/**
+ * 角色 → 中文名。
+ *
+ * 只用于显示，**不参与任何权限判断**（判断一律用 role 原值比对权限点）。
+ * 旧界面直接把 admin / auditor / user 印在侧栏，对非技术读者是未解释的英文代号。
+ */
+export const ROLE_LABEL = {
+  admin: '管理员',
+  auditor: '审计员',
+  user: '普通用户'
+}
+
+export function roleLabel(role) {
+  return ROLE_LABEL[role] || role || ''
+}
+
+export const STATUS_DESC = {
+  passed: '回答已完成，引用的法条已核对',
+  give_up: '库内没有能支撑结论的条文，按「宁可不答」处理',
+  degraded: '作答未完整走完，仅返回已找到的法条',
+  blocked: '问题超出民事法律咨询范围',
+  error: '本次作答出现异常',
+  incomplete: '本次作答未正常结束'
 }
 
 export const CALL_LABEL = {

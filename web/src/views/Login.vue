@@ -62,27 +62,32 @@ async function submit() {
       </div>
 
       <h1 class="login-title">
-        模型只负责<span class="accent-text">检索</span>与<span class="accent-text">作答</span>，<br />
-        停机与合格与否由代码判定。
+        每一条回答，<br />
+        都<span class="accent-text">有据可查</span>，也<span class="accent-text">有人负责</span>。
       </h1>
 
       <p class="login-muted">
-        本控制台用于查看运行事实：每次作答的决策轨迹、验收判定、引用核验结果与成本。
-        对外问答页无需登录，控制台内的参数与密钥需要管理员身份。
+        在这里可以查看每一次作答的完整过程：问题是怎么理解的、查到了哪些法条、
+        引用的条号是否属实、回答是否通过了质量检查，以及这次作答用了多少时间与成本。
+      </p>
+      <p class="login-muted login-boundary">
+        <strong>两类页面的访问范围不同：</strong>
+        <router-link to="/">问答页</router-link>对所有人开放，无需登录即可提问；
+        本控制台中的运行数据、参数与密钥只对管理员可见。
       </p>
 
       <dl class="login-facts">
         <div class="login-fact">
-          <dt>语料</dt>
-          <dd>《中华人民共和国民法典》7 编 1260 条，条号与正文可逐条核对</dd>
+          <dt>法条来源</dt>
+          <dd>《中华人民共和国民法典》7 编 1260 条，另含劳动合同法、消费者权益保护法等单行法，条号与正文可逐条核对</dd>
         </div>
         <div class="login-fact">
-          <dt>判定</dt>
-          <dd>门控、拒答与引用核验均由确定性代码执行，不经模型自评</dd>
+          <dt>回答标准</dt>
+          <dd>每个条号都会与库内原文核对；核不上就不写进回答，宁可说明「查不到依据」也不编造条号</dd>
         </div>
         <div class="login-fact">
-          <dt>凭据</dt>
-          <dd>API Key 只写不读，服务端加密存储，任何页面都不回显明文</dd>
+          <dt>密钥安全</dt>
+          <dd>模型 API 密钥只在后台保存，保存后任何页面都不再显示明文</dd>
         </div>
       </dl>
     </section>
@@ -91,8 +96,8 @@ async function submit() {
     <section class="login-form-col">
       <form class="card login-card" novalidate @submit.prevent="submit">
         <div class="card-head">
-          登录
-          <span class="hint">管理控制台 · 需登录</span>
+          管理员登录
+          <span class="hint">仅用于进入控制台 · 提问不需要登录</span>
         </div>
 
         <div class="card-body">
@@ -120,7 +125,7 @@ async function submit() {
               autocomplete="current-password"
               :disabled="loading"
             />
-            <div class="field-hint">连续失败会触发登录限流，错误提示不会说明是哪一项不对。</div>
+            <div class="field-hint">连续输错会被暂时限制登录。出于安全考虑，提示不会说明是用户名还是密码有误。</div>
           </div>
 
           <!-- 错误态走全站同一件 .state-err：左侧朱砂细线 + 标题即原因 -->
@@ -209,6 +214,20 @@ async function submit() {
   line-height: 2;
   max-width: 46ch;
 }
+
+/* 访问边界：比普通说明更宽、更实，并在左侧加一道发丝线，
+   让「哪些页面要登录」这件事实在视觉上成为一个独立段落，
+   而不是淹没在两段同样灰的正文里。 */
+.login-boundary {
+  max-width: 52ch;
+  margin-top: var(--sp-3);
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--accent-line, var(--line));
+  color: var(--muted);
+}
+
+.login-boundary strong { color: var(--text, inherit); font-weight: 600; }
+.login-boundary a { color: var(--accent, inherit); text-decoration: underline; text-underline-offset: 2px; }
 
 /* 三条事实：用发丝线分隔的账本式列表，不做成三张彩色小卡 */
 .login-facts {

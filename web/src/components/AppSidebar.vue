@@ -18,6 +18,7 @@
  */
 import { computed } from 'vue'
 import { useAuth } from '../useAuth'
+import { roleLabel } from '../api'
 
 const props = defineProps({
   health: { type: Object, default: null },
@@ -68,7 +69,7 @@ const who = computed(() => auth.user.value || null)
       <router-link to="/account" @click="emit('navigate')">
         {{ who.display_name || who.username }}
       </router-link>
-      <span class="tag accent">{{ who.role }}</span>
+      <span class="tag accent">{{ roleLabel(who.role) }}</span>
     </div>
     <div class="sf-actions">
       <router-link to="/" @click="emit('navigate')">问答页</router-link>

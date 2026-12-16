@@ -124,21 +124,21 @@ def expand(permissions: Iterable[str]) -> frozenset[str]:
 #: 顺序即前端渲染顺序，与改造前 AppSidebar 的 NAV 完全一致（新增页追加在末尾的
 #: 「身份与审计」组）。`flag` 沿用既有的「跑批 / 改配置」角标语义。
 MENU_SPEC: tuple[tuple[str, str, str, str, str], ...] = (
-    ("问答与质量", "/admin/dashboard", "概览", "admin.dashboard", ""),
-    ("问答与质量", "/admin/bench", "问答测试台", "admin.bench", ""),
-    ("问答与质量", "/admin/retrieval", "检索调试", "admin.retrieval", ""),
-    ("问答与质量", "/admin/corpus", "语料浏览", "admin.corpus", ""),
-    ("问答与质量", "/admin/eval", "评测集", "admin.eval", "跑批"),
-    ("问答与质量", "/admin/traces", "运行轨迹", "admin.traces", ""),
-    ("问答与质量", "/admin/settings", "参数配置", "admin.config.read", "改配置"),
-    ("问答与质量", "/admin/models", "模型与 API", "admin.models", ""),
-    ("监控平台", "/obs/overview", "指标看板", "monitor.read", ""),
-    ("监控平台", "/obs/traces", "调用链路", "monitor.read", ""),
+    ("问答与质量", "/admin/dashboard", "总览", "admin.dashboard", ""),
+    ("问答与质量", "/admin/bench", "单次作答", "admin.bench", ""),
+    ("问答与质量", "/admin/retrieval", "法条检索", "admin.retrieval", ""),
+    ("问答与质量", "/admin/corpus", "法条浏览", "admin.corpus", ""),
+    ("问答与质量", "/admin/eval", "质量评测", "admin.eval", "跑批"),
+    ("问答与质量", "/admin/traces", "作答记录", "admin.traces", ""),
+    ("问答与质量", "/admin/settings", "参数设置", "admin.config.read", "改配置"),
+    ("问答与质量", "/admin/models", "模型与密钥", "admin.models", ""),
+    ("监控平台", "/obs/overview", "运行概况", "monitor.read", ""),
+    ("监控平台", "/obs/traces", "作答明细", "monitor.read", ""),
     ("监控平台", "/obs/sessions", "会话记录", "monitor.read", ""),
-    ("监控平台", "/obs/calls", "外部调用", "monitor.read", ""),
-    ("身份与审计", "/admin/users", "用户管理", "admin.users", ""),
+    ("监控平台", "/obs/calls", "模型调用", "monitor.read", ""),
+    ("身份与审计", "/admin/users", "用户", "admin.users", ""),
     ("身份与审计", "/admin/roles", "角色权限", "admin.roles", ""),
-    ("身份与审计", "/admin/audit", "审计日志", "admin.audit", ""),
+    ("身份与审计", "/admin/audit", "操作日志", "admin.audit", ""),
 )
 
 #: 权限点 → 可直接进入的前端路由。用于前端 `router.beforeEach` 与服务端

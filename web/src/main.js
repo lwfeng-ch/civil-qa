@@ -58,64 +58,64 @@ const router = createRouter({
     {
       path: '/admin/dashboard',
       component: Dashboard,
-      meta: { title: '概览', sub: '语料规模、索引状态与最近运行', docTitle: '概览', perm: 'admin.dashboard' }
+      meta: { title: '总览', sub: '法条收录情况、回答质量与最近作答', docTitle: '总览', perm: 'admin.dashboard' }
     },
     {
       path: '/admin/bench',
       component: Bench,
-      meta: { title: '问答测试台', sub: '流式观察循环决策、证据入池与验收判定', docTitle: '问答测试台', perm: 'admin.bench' }
+      meta: { title: '单次作答', sub: '提问一次，逐步查看系统如何理解问题、查找法条与核对引用', docTitle: '单次作答', perm: 'admin.bench' }
     },
     {
       path: '/admin/retrieval',
       component: Retrieval,
-      meta: { title: '检索调试', sub: '查询理解、召回明细与元数据先验系数', docTitle: '检索调试', perm: 'admin.retrieval' }
+      meta: { title: '法条检索', sub: '输入一个问题，查看系统理解出的案由与找到的法条', docTitle: '法条检索', perm: 'admin.retrieval' }
     },
     {
       path: '/admin/corpus',
       component: Corpus,
-      meta: { title: '语料浏览', sub: '按编章筛选、全文检索与条文核对', docTitle: '语料浏览', perm: 'admin.corpus' }
+      meta: { title: '法条浏览', sub: '按编章筛选、全文查找与逐条核对', docTitle: '法条浏览', perm: 'admin.corpus' }
     },
     {
       path: '/admin/eval',
       component: Eval,
-      meta: { title: '评测集', sub: '逐题跑分与六项指标汇总', docTitle: '评测集', perm: 'admin.eval' }
+      meta: { title: '质量评测', sub: '用标准题库检验回答是否准确、是否找全法条、成本多少', docTitle: '质量评测', perm: 'admin.eval' }
     },
     {
       path: '/admin/traces',
       component: Traces,
-      meta: { title: '运行轨迹', sub: '一行一事件，可复算每次决策', docTitle: '运行轨迹', perm: 'admin.traces' }
+      meta: { title: '作答记录', sub: '每一次作答的完整经过，可逐条回看', docTitle: '作答记录', perm: 'admin.traces' }
     },
     {
       path: '/admin/settings',
       component: Settings,
-      meta: { title: '参数配置', sub: '门控阈值、检索策略与验收开关', docTitle: '参数配置', perm: 'admin.config.read' }
+      meta: { title: '参数设置', sub: '查找策略、回答质量要求与相关开关（仅管理员可见）', docTitle: '参数设置', perm: 'admin.config.read' }
     },
     // 模型与 API 单列一页：涉及密钥安全与「换向量模型要重建索引」，不适合混在参数配置里
     {
       path: '/admin/models',
       component: ModelSettings,
-      meta: { title: '模型与 API', sub: '切换对话模型、配置个人密钥与上下文窗口', docTitle: '模型与 API', perm: 'admin.models' }
+      meta: { title: '模型与密钥', sub: '切换作答模型、配置个人密钥（仅管理员可见）', docTitle: '模型与密钥', perm: 'admin.models' }
     },
     // 身份与审计：基础数据管理 + 日志审计 + 我的账号
     {
       path: '/admin/users',
       component: Users,
-      meta: { title: '用户管理', sub: '创建用户、调整角色、禁用与重置密码', docTitle: '用户管理', perm: 'admin.users' }
+      meta: { title: '用户', sub: '创建账号、调整角色、禁用与重置密码', docTitle: '用户', perm: 'admin.users' }
     },
     {
       path: '/admin/roles',
       component: Roles,
-      meta: { title: '角色权限', sub: '权限点目录、自定义角色与授权矩阵', docTitle: '角色权限', perm: 'admin.roles' }
+      meta: { title: '角色权限', sub: '谁能看到哪些页面、能改哪些设置', docTitle: '角色权限', perm: 'admin.roles' }
     },
     {
       path: '/admin/audit',
       component: Audit,
-      meta: { title: '审计日志', sub: '登录、越权、配置与授权变更的可追溯记录', docTitle: '审计日志', perm: 'admin.audit' }
+      meta: { title: '操作日志', sub: '登录、越权尝试、设置变更与授权的完整记录', docTitle: '操作日志', perm: 'admin.audit' }
     },
     {
       path: '/account',
       component: Account,
-      meta: { title: '我的账号', sub: '显示名、密码与会话管理', docTitle: '我的账号' }
+      meta: { title: '我的账号', sub: '显示名、密码与登录设备管理', docTitle: '我的账号' }
     },
 
     // 监控平台：与问答同进程同端口，数据来自 data/observability.db
@@ -123,27 +123,27 @@ const router = createRouter({
     {
       path: '/obs/overview',
       component: ObsOverview,
-      meta: { title: '指标看板', sub: '请求量、延迟分位、通过率与外部调用消耗', docTitle: '指标看板', perm: 'monitor.read' }
+      meta: { title: '运行概况', sub: '提问量、响应快慢、作答完成情况与模型调用消耗', docTitle: '运行概况', perm: 'monitor.read' }
     },
     {
       path: '/obs/traces',
       component: ObsTraces,
-      meta: { title: '调用链路', sub: '每次作答一条 trace，可下钻到 span 与事件', docTitle: '调用链路', perm: 'monitor.read' }
+      meta: { title: '作答明细', sub: '每次作答对应一条记录，可展开查看每一步', docTitle: '作答明细', perm: 'monitor.read' }
     },
     {
       path: '/obs/traces/:id',
       component: ObsTraceDetail,
-      meta: { title: '链路详情', sub: '调用瀑布、span 输入输出与编排事件', crumb: '链路详情', docTitle: '链路详情', perm: 'monitor.read' }
+      meta: { title: '作答详情', sub: '每一步的耗时、输入与输出', crumb: '作答详情', docTitle: '作答详情', perm: 'monitor.read' }
     },
     {
       path: '/obs/sessions',
       component: ObsSessions,
-      meta: { title: '会话与问答记录', sub: '消息正文来自会话库，状态与耗时来自观测库', docTitle: '会话记录', perm: 'monitor.read' }
+      meta: { title: '会话记录', sub: '每一次提问与回答的完整内容', docTitle: '会话记录', perm: 'monitor.read' }
     },
     {
       path: '/obs/calls',
       component: ObsCalls,
-      meta: { title: '外部接口调用', sub: '每次出网调用的完整输入输出与 token 用量', docTitle: '外部调用', perm: 'monitor.read' }
+      meta: { title: '模型调用', sub: '每次调用模型的输入输出与消耗', docTitle: '模型调用', perm: 'monitor.read' }
     },
 
     // 未匹配的路径不再静默跳回问答页：那会让「手误输错的 URL」看起来像系统故障。

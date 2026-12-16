@@ -64,13 +64,13 @@ const flow = computed(() => {
   const q = quality.value
   if (!q || q.available === false) return []
   return [
-    { label: '问答量', value: fmtInt(q.total), foot: '近 24 小时已结束', hot: true },
-    { label: '降级率', value: fmtPct(q.degrade_rate), foot: `重试率 ${fmtPct(q.retry_rate)}` },
-    { label: '拒答率', value: fmtPct(q.refusal_rate), foot: `错误 ${fmtPct(q.error_rate)}` },
+    { label: '提问数', value: fmtInt(q.total), foot: '近 24 小时已完成', hot: true },
+    { label: '未完整作答', value: fmtPct(q.degrade_rate), foot: `其中重试 ${fmtPct(q.retry_rate)}` },
+    { label: '查不到依据', value: fmtPct(q.refusal_rate), foot: `出错 ${fmtPct(q.error_rate)}` },
     {
-      label: 'P50 / P95',
+      label: '响应时间 典型 / 较慢',
       value: `${fmtMs(q.latency_ms.p50)} / ${fmtMs(q.latency_ms.p95)}`,
-      foot: `tokens ${fmtInt(q.tokens.in)} 入 / ${fmtInt(q.tokens.out)} 出`
+      foot: `消耗 ${fmtInt(q.tokens.in)} 读 / ${fmtInt(q.tokens.out)} 写`
     }
   ]
 })
@@ -154,8 +154,7 @@ async function retry() {
       <span class="small">{{ err }}</span>
     </div>
     <div class="empty">
-      语料库或轨迹文件不可读时会出现这个错误。若提示「语料库不存在」，先执行
-      <span class="mono">python -m app.cli ingest</span> 建库。
+      法条数据或作答记录暂时读不到。请稍后重试；若持续出现，请联系系统管理员检查法条库是否完好。
       <div style="margin-top: var(--sp-2)">
         <button class="btn sm" @click="retry">重试</button>
       </div>
@@ -169,41 +168,41 @@ async function retry() {
       <span class="skeleton" style="display: block; width: 64%; margin-top: var(--sp-3)"></span>
       <span class="skeleton" style="display: block; width: 51%; margin-top: var(--sp-3)"></span>
     </div>
-    <div class="empty sm">正在读取语料统计与最近运行…</div>
+    <div class="empty sm">正在读取法条统计与最近作答…</div>
   </div>
 
   <template v-else>
     <!-- ① 指标账本：静态事实。细线分隔，无卡片 -->
     <div class="grid grid-4" style="margin-bottom: var(--sp-4)">
       <div class="stat accent">
-        <div class="label">条文总数</div>
+        <div class="label">收录法条</div>
         <div class="value">{{ fmtInt(stats.total) }}</div>
-        <div class="foot">{{ stats.meta?.effective_date || '施行日期未记录' }} · 现行有效</div>
+        <div class="foot">自 {{ stats.meta?.effective_date || '（施行日期未记录）' }} 起施行 · 现行有效</div>
       </div>
       <div class="stat">
-        <div class="label">语料分组</div>
+        <div class="label">覆盖法律</div>
         <div class="value">{{ parts.length }}</div>
         <div class="foot">
-          民法典 {{ civilCodeCount }} 条
-          <template v-if="singleLawCount"> · 单行法与解释 {{ fmtInt(singleLawCount) }} 条</template>
+          民法典 {{ fmtInt(civilCodeCount) }} 条
+          <template v-if="singleLawCount"> · 其他法律与司法解释 {{ fmtInt(singleLawCount) }} 条</template>
         </div>
       </div>
       <div class="stat">
-        <div class="label">检索索引</div>
-        <div class="value sm">{{ stats.index.bm25_size_kb }} KB</div>
-        <div class="foot">BM25 + 条号通道 · DB {{ stats.index.db_size_kb }} KB</div>
+        <div class="label">检索可用性</div>
+        <div class="value sm">正常</div>
+        <div class="foot">关键词检索与条号检索均已就绪</div>
       </div>
       <div class="stat">
-        <div class="label">增强检索</div>
+        <div class="label">语义增强</div>
         <div class="value xs" style="padding-top: var(--sp-1)">
           <span class="tag" :class="stats.index.vector_enabled ? 'ok' : 'neutral'">
-            向量 {{ stats.index.vector_enabled ? '开' : '关' }}
+            语义检索 {{ stats.index.vector_enabled ? '已启用' : '未启用' }}
           </span>
           <span class="tag" :class="stats.index.rerank_enabled ? 'ok' : 'neutral'" style="margin-left: var(--sp-2)">
-            精排 {{ stats.index.rerank_enabled ? '开' : '关' }}
+            结果重排 {{ stats.index.rerank_enabled ? '已启用' : '未启用' }}
           </span>
         </div>
-        <div class="foot">可在参数配置中启用</div>
+        <div class="foot">未启用时仍可按关键词与条号检索</div>
       </div>
     </div>
 
@@ -220,16 +219,14 @@ async function retry() {
         </div>
         <div v-else-if="!quality" class="empty sm">正在读取观测库…</div>
         <div v-else-if="quality.available === false" class="empty">
-          观测层未启用。启用后这里显示降级率、拒答率与延迟分位；
-          开关在 <span class="mono">config.yaml</span> 的
-          <span class="mono">observability.enabled</span>，或环境变量
-          <span class="mono">CIVIL_QA_OBS</span>。
+          本次部署未开启运行数据记录，因此这里没有质量与耗时统计。
+          下方「条文总览」和「作答记录」不受影响，仍可正常查看。
         </div>
         <template v-else>
           <div
             class="pipeline"
             role="group"
-            :aria-label="`近 24 小时：问答量 ${quality.total}，降级率 ${fmtPct(quality.degrade_rate)}，拒答率 ${fmtPct(quality.refusal_rate)}，P50 ${fmtMs(quality.latency_ms.p50)}，P95 ${fmtMs(quality.latency_ms.p95)}`"
+            :aria-label="`近 24 小时：提问 ${quality.total} 次，未完整作答 ${fmtPct(quality.degrade_rate)}，查不到依据 ${fmtPct(quality.refusal_rate)}，典型响应 ${fmtMs(quality.latency_ms.p50)}，较慢时 ${fmtMs(quality.latency_ms.p95)}`"
           >
             <div v-for="s in flow" :key="s.label" class="stage" :class="{ hot: s.hot }">
               <div class="s-label">{{ s.label }}</div>
@@ -241,7 +238,7 @@ async function retry() {
           <div class="row wrap between">
             <span class="small dim">
               均 {{ quality.avg_rounds }} 轮 · 今日调用 {{ fmtInt(usage?.requests || 0) }} 次 ·
-              {{ fmtInt(usage?.tokens || 0) }} tokens
+              消耗 {{ fmtInt(usage?.tokens || 0) }} 个单位
             </span>
             <span class="small">
               <span class="dim">今日成本（估算）</span>
@@ -280,14 +277,13 @@ async function retry() {
       </div>
 
       <div class="card tight">
-        <div class="card-head">运行环境 <span class="hint">当前进程生效值</span></div>
+        <div class="card-head">当前配置 <span class="hint">正在生效的设置</span></div>
         <div class="card-body">
           <div class="kv">
-            <span class="k">模型端点</span><span class="v">{{ stats.provider.provider }}</span>
-            <span class="k">模型</span><span class="v mono">{{ stats.provider.model }}</span>
-            <span class="k">索引目录</span><span class="v mono small">{{ stats.index.dir }}</span>
-            <span class="k">时效状态</span><span class="v small">{{ statusLine }}</span>
-            <span class="k">最长条文</span><span class="v small">{{ longestLine }}</span>
+            <span class="k">模型服务</span><span class="v">{{ stats.provider.provider }}</span>
+            <span class="k">当前模型</span><span class="v mono small">{{ stats.provider.model }}</span>
+            <span class="k">法条时效</span><span class="v small">{{ statusLine }}</span>
+            <span class="k">最长法条</span><span class="v small">{{ longestLine }}</span>
           </div>
           <div class="divider"></div>
           <div class="row wrap">
@@ -302,21 +298,21 @@ async function retry() {
     <!-- ④ 最近运行 -->
     <div class="card tight">
       <div class="card-head">
-        最近运行
-        <span class="hint">取自 logs/traces.jsonl · 行可回车进入</span>
+        最近作答
+        <span class="hint">点击任意一行查看详情</span>
       </div>
       <div v-if="!sessions.length" class="empty">
-        还没有运行记录。
-        <router-link to="/admin/bench">去问答测试台跑一次</router-link>，
-        或直接在 <router-link to="/">问答页</router-link> 提一个问题。
+        还没有作答记录。
+        可以在 <router-link to="/admin/bench">问答测试台</router-link> 试一次，
+        或直接到 <router-link to="/">问答页</router-link> 提一个问题。
       </div>
       <div v-else class="table-scroll">
         <table class="table">
-          <caption>最近 6 次运行（按最后事件时间倒序）</caption>
+          <caption>最近 6 次作答（最新的在最上面）</caption>
           <thead>
             <tr>
-              <th>会话</th><th>问题</th><th>状态</th>
-              <th class="num">轮次</th><th class="num">事件</th>
+              <th>会话</th><th>问题</th><th>结果</th>
+              <th class="num">查找轮次</th><th class="num">步骤</th>
             </tr>
           </thead>
           <tbody>

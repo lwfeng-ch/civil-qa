@@ -33,11 +33,11 @@ const categoryLabel = {
 
 // 模式说明紧跟选择器：这些模式是「故意出错」的对照，选错会让人误以为系统坏了
 const MODES = [
-  { v: 'normal', label: '正常作答（基线）', note: '真实链路跑完整流程，用于基线跑分。' },
-  { v: 'fabricate', label: '编造条号（应被拦截）', note: '模型编造不存在的条号，应由条文锚定拦下。' },
-  { v: 'repealed', label: '引用废止法（应被拦截）', note: '引用《合同法》等已废止法律，应由时效守卫拦下。' },
-  { v: 'no_answer', label: '违规拒答（应被打回）', note: '有依据却拒答，应被验收层打回重写。' },
-  { v: 'auto', label: '真实模型', note: '走真实模型端点（需网络与 API Key）。' }
+  { v: 'normal', label: '正常作答', note: '跑完整流程，作为对比基准。' },
+  { v: 'fabricate', label: '故意编造条号', note: '让模型编一个不存在的条号，检验系统能否识别并拦下。' },
+  { v: 'repealed', label: '故意引用已废止法律', note: '让模型引用《合同法》等已废止法律，检验系统能否识别失效条文。' },
+  { v: 'no_answer', label: '故意拒答', note: '明明有法条依据却拒答，检验系统能否发现并要求重写。' },
+  { v: 'auto', label: '接入真实模型', note: '使用在线模型作答（需已配置模型密钥）。' }
 ]
 const modeNote = computed(() => MODES.find(m => m.v === mode.value)?.note || '')
 
@@ -101,7 +101,7 @@ onBeforeUnmount(() => { stop() })
   <div class="card">
     <div class="row wrap" style="align-items: flex-end">
       <div style="flex: 1 1 240px; min-width: 0; max-width: 340px">
-        <label class="field" for="ev-mode">驱动模式</label>
+        <label class="field" for="ev-mode">评测方式</label>
         <select id="ev-mode" v-model="mode" class="select" :disabled="running">
           <option v-for="m in MODES" :key="m.v" :value="m.v">{{ m.label }}</option>
         </select>
@@ -116,7 +116,7 @@ onBeforeUnmount(() => { stop() })
 
     <div class="field-hint">{{ modeNote }}</div>
 
-    <!-- 跑批进度：题数 + 百分比 + 已耗时，三样都在，才能判断「在跑」还是「卡住了」 -->
+    <!-- 进度：题数 + 百分比 + 已耗时，三样都在，才能判断「在跑」还是「卡住了」 -->
     <div v-if="running" class="run-progress" role="status">
       <div class="row between" style="margin-bottom: var(--sp-1)">
         <span class="small">
@@ -129,7 +129,7 @@ onBeforeUnmount(() => { stop() })
       <div class="bar-track">
         <div class="bar-fill" :style="{ width: progress + '%' }"></div>
       </div>
-      <div class="field-hint">逐题结果会实时追加到下方表格；中止只停止后续题目，已跑完的保留。</div>
+      <div class="field-hint">每题结果会实时出现在下方表格；点「中止」只停止后续题目，已完成的保留。</div>
     </div>
 
     <div v-if="error" class="state-err" role="alert" style="margin-top: var(--sp-3)">
@@ -141,45 +141,45 @@ onBeforeUnmount(() => { stop() })
   <!-- ② 结果账本：六项指标 -->
   <div v-if="summary" class="card tight" style="margin-top: var(--sp-3)">
     <div class="card-head">
-      汇总
-      <span class="hint">{{ summary.n }} 题 · 模式 {{ summary.mode }} · 口径与 judge.py 一致</span>
+      评测汇总
+      <span class="hint">共 {{ summary.n }} 题 · 方式：{{ summary.mode }}</span>
     </div>
     <div class="card-body">
       <div class="grid grid-3">
         <div class="stat accent">
-          <div class="label">完成率</div>
+          <div class="label">答出的比例</div>
           <div class="value sm">{{ fmtPct(summary.completion_rate) }}</div>
-          <div class="foot">{{ summary.n }} 题中通过验收并给出答案的比例</div>
+          <div class="foot">{{ summary.n }} 题中，通过质量检查并给出答案的比例</div>
         </div>
         <div class="stat">
-          <div class="label">引用精确率 P</div>
+          <div class="label">引用准确度</div>
           <div class="value sm">{{ fmtNum(summary.citation_precision, 2) }}</div>
-          <div class="foot">|预测 ∩ gold| / |预测|，与 gold_articles 比对</div>
+          <div class="foot">系统给出的条号中，正确条号所占比例（越接近 1 越准）</div>
         </div>
         <div class="stat">
-          <div class="label">引用召回率 R</div>
+          <div class="label">引用覆盖度</div>
           <div class="value sm">{{ fmtNum(summary.citation_recall, 2) }}</div>
-          <div class="foot">|预测 ∩ gold| / |gold|</div>
+          <div class="foot">标准答案应有的条号中，系统找出来的比例（越接近 1 越全）</div>
         </div>
         <div class="stat">
-          <div class="label">拒答准确率</div>
+          <div class="label">该拒答时拒答</div>
           <div class="value sm">{{ fmtPct(summary.refusal_accuracy) }}</div>
           <div class="foot">
-            分母 {{ fmtInt(summary.refusal_accuracy_denominator) }} 题（仅已自动判定）· 拦截率
+            基于可自动判定的 {{ fmtInt(summary.refusal_accuracy_denominator) }} 题 · 问题超出范围并被拦下
             {{ fmtPct(summary.blocked_rate) }}
           </div>
         </div>
         <div class="stat">
-          <div class="label">平均成本</div>
-          <div class="value sm">{{ summary.avg_rounds }} 轮</div>
+          <div class="label">平均作答成本</div>
+          <div class="value sm">{{ summary.avg_rounds }} 轮查找</div>
           <div class="foot">
-            {{ fmtInt(summary.avg_tokens) }} tokens · {{ fmtMs((summary.avg_elapsed || 0) * 1000) }}
+            消耗 {{ fmtInt(summary.avg_tokens) }} 个单位 · 用时 {{ fmtMs((summary.avg_elapsed || 0) * 1000) }}
           </div>
         </div>
         <div class="stat">
-          <div class="label">待人工核</div>
+          <div class="label">待人工复核</div>
           <div class="value sm">{{ fmtInt(summary.n_refusal_needs_review) }}</div>
-          <div class="foot">拒答题中两个信号都不可靠的题数，不计入准确率</div>
+          <div class="foot">这些题系统无法自动判断对错，未计入上面的准确率</div>
         </div>
       </div>
     </div>
@@ -188,31 +188,31 @@ onBeforeUnmount(() => { stop() })
   <!-- ③ 逐题表 -->
   <div class="card tight" style="margin-top: var(--sp-3)">
     <div class="card-head">
-      逐题结果
-      <span class="hint">{{ rows.length }} / {{ total }} 题</span>
+      每题结果
+      <span class="hint">已完成 {{ rows.length }} / {{ total }} 题</span>
     </div>
 
-    <div v-if="loadingQ" class="empty sm">正在读取评测题集…</div>
+    <div v-if="loadingQ" class="empty sm">正在读取评测题目…</div>
     <div v-else-if="!total" class="empty">
-      评测集为空。<span class="mono">data/eval/questions.jsonl</span> 不存在或没有内容。
+      还没有可用的评测题目，请联系管理员导入题集。
     </div>
     <div v-else-if="!rows.length" class="empty">
-      尚未运行评测 · 共 {{ total }} 题。选择模式后点「开始评测」。
+      尚未开始 · 共 {{ total }} 题。选择评测方式后点「开始评测」。
     </div>
 
     <div v-else class="table-scroll">
       <table class="table">
-        <caption>P / R 为 0–1 比例，条形按满分 1.0 绘制</caption>
+        <caption>准确度与覆盖度为 0–1 之间的小数，条形以 1.0 为满分</caption>
         <thead>
           <tr>
             <th class="num" style="width: 58px">题号</th>
-            <th style="width: 96px">类型</th>
+            <th style="width: 96px">题型</th>
             <th>问题</th>
-            <th style="width: 96px">状态</th>
-            <th style="width: 128px">P</th>
-            <th style="width: 128px">R</th>
-            <th class="num" style="width: 62px">轮次</th>
-            <th style="width: 150px">引用</th>
+            <th style="width: 96px">结果</th>
+            <th style="width: 128px">准确度</th>
+            <th style="width: 128px">覆盖度</th>
+            <th class="num" style="width: 62px">查找轮次</th>
+            <th style="width: 150px">引用的法条</th>
           </tr>
         </thead>
         <tbody>
