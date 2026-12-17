@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 940" width="1200" height="940" font-family="'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" role="img" aria-label="系统总览：检索管线、受控循环、五步验收与三出口">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8d857a"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b0432b"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="940" fill="#fdfbf7"/>
+
+  <!-- 标题 -->
+  <text x="48" y="46" font-size="25" font-weight="700" fill="#2b2723">系统总览：控制权在代码，不在模型</text>
+  <text x="48" y="74" font-size="13.5" fill="#6f6a61">模型只有两项权力 —— 提议检索、提交答案；何时停机、答案是否合格、引用是否可信，全部由确定性代码判定。</text>
+  <line x1="48" y1="88" x2="1152" y2="88" stroke="#e6ded1" stroke-width="1"/>
+
+  <!-- ① 用户提问 -->
+  <rect x="420" y="104" width="360" height="64" rx="10" fill="#ffffff" stroke="#d9d2c6"/>
+  <text x="600" y="131" font-size="16" font-weight="600" fill="#2b2723" text-anchor="middle">用户提问（日常口语）</text>
+  <text x="600" y="152" font-size="12.5" fill="#6f6a61" text-anchor="middle">「房东不退押金怎么办？」—— 不需要懂法律术语</text>
+  <line x1="600" y1="168" x2="600" y2="192" stroke="#8d857a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ② 受控循环 -->
+  <rect x="300" y="196" width="600" height="110" rx="10" fill="#fdf1ec" stroke="#e0b3a5"/>
+  <text x="324" y="222" font-size="16" font-weight="700" fill="#a63f28">受控循环 · app/loop/engine.py</text>
+  <text x="324" y="246" font-size="13" fill="#4a443c">模型每轮只能输出一个决策：plan_search（提议检索）或 submit_answer（提交答案）。</text>
+  <text x="324" y="267" font-size="13" fill="#4a443c">停机不由模型决定，而由六道门控判定：轮次 / 挂钟时间 / 行动预算 / 重复指纹 / 无进展 / 验收重试。</text>
+  <text x="324" y="288" font-size="12.5" fill="#6f6a61">决策解析在 app/loop/protocol.py；门控在 app/loop/gates.py；跨轮证据累计在 app/loop/evidence.py。</text>
+  <line x1="560" y1="306" x2="560" y2="330" stroke="#8d857a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="600" y1="306" x2="600" y2="330" stroke="#8d857a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ③ 检索管线 -->
+  <rect x="48" y="334" width="1024" height="210" rx="10" fill="#f7f5f0" stroke="#ddd6c9"/>
+  <text x="68" y="360" font-size="15" font-weight="700" fill="#2b2723">检索管线 · app/retrieval/</text>
+  <text x="360" y="360" font-size="12.5" fill="#6f6a61">顺序执行，每步可单独复算与诊断（python -m app.cli retrieval "问题"）</text>
+
+  <!-- 子步骤 -->
+  <g font-size="13">
+    <rect x="68" y="376" width="186" height="148" rx="8" fill="#ffffff" stroke="#e2dcd0"/>
+    <text x="84" y="400" font-weight="700" fill="#2b2723">① 查询理解</text>
+    <text x="84" y="422" fill="#6f6a61" font-size="11.5">understanding.py</text>
+    <text x="84" y="446" fill="#4a443c" font-size="12">超范围拦截</text>
+    <text x="84" y="466" fill="#4a443c" font-size="12">案由 / 编章先验</text>
+    <text x="84" y="486" fill="#4a443c" font-size="12">显式条号抽取</text>
+    <text x="84" y="506" fill="#4a443c" font-size="12">口语→法言法语</text>
+
+    <rect x="268" y="376" width="186" height="148" rx="8" fill="#ffffff" stroke="#e2dcd0"/>
+    <text x="284" y="400" font-weight="700" fill="#2b2723">② 多路召回</text>
+    <text x="284" y="422" fill="#6f6a61" font-size="11.5">bm25.py + vector.py</text>
+    <text x="284" y="446" fill="#4a443c" font-size="12">BM25 词法通道</text>
+    <text x="284" y="466" fill="#4a443c" font-size="12">向量语义通道</text>
+    <text x="284" y="486" fill="#4a443c" font-size="12">条号精确通道</text>
+    <text x="284" y="506" fill="#4a443c" font-size="12">FTS5 trigram</text>
+
+    <rect x="468" y="376" width="186" height="148" rx="8" fill="#ffffff" stroke="#e2dcd0"/>
+    <text x="484" y="400" font-weight="700" fill="#2b2723">③ 元数据治理</text>
+    <text x="484" y="422" fill="#6f6a61" font-size="11.5">hybrid.py</text>
+    <text x="484" y="446" fill="#4a443c" font-size="12">时效：硬过滤</text>
+    <text x="484" y="466" fill="#4a443c" font-size="12">编章：软先验加权</text>
+    <text x="484" y="486" fill="#4a443c" font-size="12">（1.0 + 0.30×置信度）</text>
+    <text x="484" y="506" fill="#6f6a61" font-size="11.5">不升级为 WHERE 条件</text>
+
+    <rect x="668" y="376" width="186" height="148" rx="8" fill="#ffffff" stroke="#e2dcd0"/>
+    <text x="684" y="400" font-weight="700" fill="#2b2723">④ 融合与精排</text>
+    <text x="684" y="422" fill="#6f6a61" font-size="11.5">hybrid.py + rerank.py</text>
+    <text x="684" y="446" fill="#4a443c" font-size="12">RRF 融合（k=60）</text>
+    <text x="684" y="466" fill="#4a443c" font-size="12">cross-encoder 重排</text>
+    <text x="684" y="486" fill="#4a443c" font-size="12">取 top-k 进池</text>
+    <text x="684" y="506" fill="#6f6a61" font-size="11.5">两路不依赖分数量纲</text>
+
+    <rect x="868" y="376" width="186" height="148" rx="8" fill="#ffffff" stroke="#e2dcd0"/>
+    <text x="884" y="400" font-weight="700" fill="#2b2723">⑤ 证据池回填</text>
+    <text x="884" y="422" fill="#6f6a61" font-size="11.5">evidence.py</text>
+    <text x="884" y="446" fill="#4a443c" font-size="12">跨轮累计不丢失</text>
+    <text x="884" y="466" fill="#4a443c" font-size="12">款级命中→回补父条</text>
+    <text x="884" y="486" fill="#4a443c" font-size="12">带完整条文正文</text>
+    <text x="884" y="506" fill="#6f6a61" font-size="11.5">作答与引用都读它</text>
+  </g>
+  <line x1="560" y1="544" x2="560" y2="568" stroke="#8d857a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ④ 五步验收 -->
+  <rect x="300" y="572" width="600" height="86" rx="10" fill="#eef4ef" stroke="#b9cfc0"/>
+  <text x="324" y="597" font-size="16" font-weight="700" fill="#2f6b48">五步验收判定树 · app/verify/verdict.py</text>
+  <text x="324" y="619" font-size="13" fill="#4a443c">条文号是否真实存在（L2 锚定）· 数值是否可核（L1 锚定）· 依据是否已废止（时效守卫）</text>
+  <text x="324" y="640" font-size="12.5" fill="#6f6a61">锚定只认外部引用断言；条文内部转引「依照本法第五百零九条」豁免，泛指不触发。</text>
+  <line x1="600" y1="658" x2="600" y2="682" stroke="#8d857a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ⑤ 三出口 -->
+  <g font-size="13">
+    <rect x="60" y="686" width="340" height="80" rx="9" fill="#eef4ef" stroke="#b9cfc0"/>
+    <circle cx="86" cy="714" r="5" fill="#3a7d54"/>
+    <text x="102" y="719" font-weight="700" fill="#2f6b48" font-size="14">正常交卷</text>
+    <text x="80" y="742" fill="#4a443c">答案 + 引用清单，每条引用可点开核对原文</text>
+
+    <rect x="430" y="686" width="340" height="80" rx="9" fill="#fdf6e8" stroke="#e0cba5"/>
+    <circle cx="456" cy="714" r="5" fill="#b8862b"/>
+    <text x="472" y="719" font-weight="700" fill="#8a6420" font-size="14">门控降级</text>
+    <text x="450" y="742" fill="#4a443c">说明为什么停 + 附已检索到的条文清单</text>
+
+    <rect x="800" y="686" width="340" height="80" rx="9" fill="#f2f1ee" stroke="#cfc9bd"/>
+    <circle cx="826" cy="714" r="5" fill="#7a746a"/>
+    <text x="842" y="719" font-weight="700" fill="#5a544b" font-size="14">合法拒答</text>
+    <text x="820" y="742" fill="#4a443c">超出民事法律范围，或确实查不到可核依据</text>
+  </g>
+
+  <!-- 验收未通过 → 补检索（虚线回边） -->
+  <path d="M900 600 L1112 600 L1112 250 L906 250" fill="none" stroke="#b0432b" stroke-width="1.5"
+        stroke-dasharray="6 5" marker-end="url(#arrowAccent)"/>
+  <text x="1128" y="430" font-size="11.5" fill="#a63f28" text-anchor="middle"
+        transform="rotate(-90 1128 430)">验收未通过 → 补检索重试</text>
+
+  <!-- 语料底座 -->
+  <rect x="48" y="790" width="1104" height="58" rx="9" fill="#ffffff" stroke="#ddd6c9" stroke-dasharray="5 4"/>
+  <text x="68" y="815" font-size="14" font-weight="700" fill="#2b2723">语料底座 · data/raw → data/index</text>
+  <text x="68" y="836" font-size="12.5" fill="#4a443c">民法典 1260 条 + 10 部单行法 1428 条 + 13 部司法解释 466 条 = 3154 条 / 24 部；原始 Markdown 入库，索引可重建、不入库。</text>
+
+  <!-- 观测旁路 -->
+  <rect x="48" y="862" width="1104" height="58" rx="9" fill="#f7f5f0" stroke="#ddd6c9" stroke-dasharray="5 4"/>
+  <text x="68" y="887" font-size="14" font-weight="700" fill="#2b2723">观测旁路 · app/observe/（写失败自动降级为 no-op）</text>
+  <text x="68" y="908" font-size="12.5" fill="#4a443c">logs/traces.jsonl（一行一事件，事实源）· data/observability.db（查询聚合）· data/sessions.db（会话正文）</text>
+</svg>

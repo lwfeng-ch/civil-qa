@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 820" width="1200" height="820" font-family="'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" role="img" aria-label="一次问答的时序：模型提议、代码判定、三出口">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8d857a"/>
+    </marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b0432b"/>
+    </marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3a7d54"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="820" fill="#fdfbf7"/>
+
+  <text x="48" y="46" font-size="25" font-weight="700" fill="#2b2723">一次问答的时序：谁在提议，谁在判定</text>
+  <text x="48" y="74" font-size="13.5" fill="#6f6a61">浅色＝模型输出（可错、可被拒），深色＝确定性代码（判定权所在）。左侧竖线是「事件」，右侧是每个事件产生的记录。</text>
+  <line x1="48" y1="88" x2="1152" y2="88" stroke="#e6ded1"/>
+
+  <!-- 泳道标题 -->
+  <text x="150" y="118" font-size="13" font-weight="700" fill="#a63f28" text-anchor="middle">模型（LLM）</text>
+  <text x="470" y="118" font-size="13" font-weight="700" fill="#2f6b48" text-anchor="middle">确定性代码</text>
+  <text x="900" y="118" font-size="13" font-weight="700" fill="#5a544b" text-anchor="middle">落库 / 可见产物</text>
+  <line x1="150" y1="130" x2="150" y2="742" stroke="#e0c0b5" stroke-width="2" stroke-dasharray="6 4"/>
+  <line x1="470" y1="130" x2="470" y2="742" stroke="#b9cfc0" stroke-width="2" stroke-dasharray="6 4"/>
+
+  <!-- 1 提问 -->
+  <rect x="60" y="142" width="180" height="46" rx="8" fill="#ffffff" stroke="#d9d2c6"/>
+  <text x="150" y="163" font-size="12.5" fill="#2b2723" text-anchor="middle">用户提问</text>
+  <text x="150" y="180" font-size="11.5" fill="#6f6a61" text-anchor="middle">口语、可超范围</text>
+  <line x1="240" y1="165" x2="356" y2="165" stroke="#8d857a" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <rect x="360" y="142" width="220" height="46" rx="8" fill="#eef4ef" stroke="#b9cfc0"/>
+  <text x="372" y="163" font-size="12.5" fill="#2f6b48" font-weight="600">输入护栏 + PII 脱敏</text>
+  <text x="372" y="180" font-size="11.5" fill="#4a443c">越狱 / 诱导违法 / 超长 / 手机号身份证</text>
+
+  <rect x="760" y="142" width="300" height="46" rx="8" fill="#f7f5f0" stroke="#ddd6c9"/>
+  <text x="772" y="163" font-size="12" fill="#4a443c">event: start · blocked</text>
+  <text x="772" y="180" font-size="11.5" fill="#6f6a61">命中即 status=blocked，不进循环</text>
+
+  <!-- 2 决策 -->
+  <line x1="470" y1="200" x2="470" y2="222" stroke="#8d857a" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="60" y="226" width="220" height="66" rx="8" fill="#fdf1ec" stroke="#e0b3a5"/>
+  <text x="72" y="248" font-size="12.5" fill="#a63f28" font-weight="600">输出一个 JSON 决策</text>
+  <text x="72" y="266" font-size="11.5" fill="#4a443c">{"tool":"plan_search", ...}</text>
+  <text x="72" y="283" font-size="11.5" fill="#4a443c">{"tool":"submit_answer", ...}</text>
+  <line x1="280" y1="259" x2="356" y2="259" stroke="#8d857a" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <rect x="360" y="226" width="220" height="66" rx="8" fill="#eef4ef" stroke="#b9cfc0"/>
+  <text x="372" y="248" font-size="12.5" fill="#2f6b48" font-weight="600">决策解析 + 白名单校验</text>
+  <text x="372" y="266" font-size="11.5" fill="#4a443c">protocol.py：非法 JSON / 越权工具</text>
+  <text x="372" y="283" font-size="11.5" fill="#4a443c">一律不执行，计入非法率</text>
+
+  <rect x="760" y="226" width="300" height="66" rx="8" fill="#f7f5f0" stroke="#ddd6c9"/>
+  <text x="772" y="248" font-size="12" fill="#4a443c">event: decision</text>
+  <text x="772" y="266" font-size="11.5" fill="#6f6a61">含 subtype：ok / invalid_json /</text>
+  <text x="772" y="283" font-size="11.5" fill="#6f6a61">no_tool_calls / unknown_tool</text>
+
+  <!-- 3 门控 -->
+  <line x1="470" y1="300" x2="470" y2="322" stroke="#8d857a" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="360" y="326" width="220" height="80" rx="8" fill="#eef4ef" stroke="#b9cfc0"/>
+  <text x="372" y="348" font-size="12.5" fill="#2f6b48" font-weight="600">六道资源门控</text>
+  <text x="372" y="366" font-size="11.5" fill="#4a443c">轮次 / 挂钟 / 行动预算</text>
+  <text x="372" y="383" font-size="11.5" fill="#4a443c">重复指纹 / 无进展 / 验收重试</text>
+  <text x="372" y="400" font-size="11.5" fill="#6f6a61">gates.py，任一命中即停</text>
+
+  <rect x="760" y="326" width="300" height="80" rx="8" fill="#f7f5f0" stroke="#ddd6c9"/>
+  <text x="772" y="348" font-size="12" fill="#4a443c">event: gate_triggered</text>
+  <text x="772" y="366" font-size="11.5" fill="#6f6a61">gate = max_turns / wall_time /</text>
+  <text x="772" y="383" font-size="11.5" fill="#6f6a61">action_budget / doom_repeat /</text>
+  <text x="772" y="400" font-size="11.5" fill="#6f6a61">no_progress / verify_retry</text>
+
+  <!-- 4 检索 -->
+  <line x1="470" y1="414" x2="470" y2="436" stroke="#8d857a" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="360" y="440" width="220" height="66" rx="8" fill="#eef4ef" stroke="#b9cfc0"/>
+  <text x="372" y="462" font-size="12.5" fill="#2f6b48" font-weight="600">执行检索（顺序，非并行）</text>
+  <text x="372" y="480" font-size="11.5" fill="#4a443c">BM25 + 向量 + 条号 → RRF</text>
+  <text x="372" y="497" font-size="11.5" fill="#4a443c">→ 精排 → 证据池</text>
+
+  <rect x="760" y="440" width="300" height="66" rx="8" fill="#f7f5f0" stroke="#ddd6c9"/>
+  <text x="772" y="462" font-size="12" fill="#4a443c">event: search · evidence_delta</text>
+  <text x="772" y="480" font-size="11.5" fill="#6f6a61">span: retrieval（查询 + 命中 + 分数）</text>
+  <text x="772" y="497" font-size="11.5" fill="#6f6a61">可直接用 cli retrieval 复现同一张表</text>
+
+  <!-- 5 验收 -->
+  <line x1="470" y1="514" x2="470" y2="536" stroke="#8d857a" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="360" y="540" width="220" height="80" rx="8" fill="#eef4ef" stroke="#b9cfc0"/>
+  <text x="372" y="562" font-size="12.5" fill="#2f6b48" font-weight="600">五步验收判定树</text>
+  <text x="372" y="580" font-size="11.5" fill="#4a443c">条号存在性 / 数值可核 / 时效</text>
+  <text x="372" y="597" font-size="11.5" fill="#4a443c">引用是否在证据池内</text>
+  <text x="372" y="614" font-size="11.5" fill="#6f6a61">未过 → 带原因回循环重试</text>
+
+  <rect x="760" y="540" width="300" height="80" rx="8" fill="#f7f5f0" stroke="#ddd6c9"/>
+  <text x="772" y="562" font-size="12" fill="#4a443c">event: verify</text>
+  <text x="772" y="580" font-size="11.5" fill="#6f6a61">checks：article_anchor / number_anchor</text>
+  <text x="772" y="597" font-size="11.5" fill="#6f6a61">/ repeal_guard / in_pool</text>
+
+  <!-- 验收未通过回边 -->
+  <path d="M360 580 L300 580 L300 259 L286 259" fill="none" stroke="#b0432b" stroke-width="1.5"
+        stroke-dasharray="6 5" marker-end="url(#ab)"/>
+  <text x="292" y="430" font-size="11.5" fill="#a63f28" text-anchor="middle" transform="rotate(-90 292 430)">未通过 → 重试</text>
+
+  <!-- 6 出口 -->
+  <line x1="470" y1="628" x2="470" y2="650" stroke="#8d857a" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="360" y="654" width="220" height="46" rx="8" fill="#eef4ef" stroke="#3a7d54"/>
+  <text x="372" y="675" font-size="12.5" fill="#2f6b48" font-weight="600">通过 → 允许交卷</text>
+  <text x="372" y="692" font-size="11.5" fill="#4a443c">模型只能「提交」，不能「宣布合格」</text>
+
+  <rect x="760" y="654" width="300" height="46" rx="8" fill="#f7f5f0" stroke="#ddd6c9"/>
+  <text x="772" y="675" font-size="12" fill="#4a443c">event: final · status=passed</text>
+  <text x="772" y="692" font-size="11.5" fill="#6f6a61">根 trace 关闭，引用清单随答案返回</text>
+
+  <!-- 三出口说明 -->
+  <rect x="48" y="726" width="1104" height="66" rx="9" fill="#ffffff" stroke="#ddd6c9" stroke-dasharray="5 4"/>
+  <text x="68" y="750" font-size="12.5" fill="#2b2723" font-weight="700">三个出口都必须可解释：</text>
+  <text x="68" y="772" font-size="12" fill="#4a443c">① 正常交卷（passed）；② 门控降级（degraded，说明为什么停 + 附已检索条文）；③ 合法拒答（give_up，超范围或确无可靠依据）。</text>
+
+  <!-- 侧注：模型权力边界 -->
+  <rect x="1080" y="130" width="72" height="570" rx="8" fill="#fdf6e8" stroke="#e0cba5"/>
+  <text x="1116" y="420" font-size="12" fill="#8a6420" text-anchor="middle" font-weight="600"
+        transform="rotate(90 1116 420)">模型只有两项权力</text>
+</svg>

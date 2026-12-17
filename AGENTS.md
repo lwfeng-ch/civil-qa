@@ -55,7 +55,7 @@
 
 **技术栈**：Python 3.11 · FastAPI · asyncio/SSE · SQLite · 自研受控循环（**不用** LangGraph / AutoGen）· Vue 3 + Vite（`web/`）。
 
-**语料**：`data/raw/minfadian/*.md` 为原始语料（**入库**，可复现前提）。民法典 7 编 1260 条；单行法登记表在 `app/corpus/parser.py::STATUTE_SOURCES`（6 部必做 + 4 部加做，共 1428 条）。交接文档记 11 部 2688 条——见 §11 待确认项。
+**语料**：`data/raw/**` 为原始语料（**入库**，可复现前提）。登记表在 `app/corpus/parser.py::STATUTE_SOURCES`。实测 `data/index/articles.jsonl` 为 **3154 条 / 24 部**：民法典 7 编 1260 条 + 10 部单行法 1428 条 + 13 部司法解释 466 条（司法解释于 2026-11-24 登记，commit `2c79cc2`）。
 
 **分层（改动前先定位属于哪一层）**
 
@@ -71,7 +71,7 @@
 
 **三种出口**（任何问答改动都要同时考虑）：正常交卷 / 门控降级 / 合法拒答。
 
-**模型现状**（`config.yaml`）：chat `nvidia/nemotron-3.5-bolt-e4b`（2026-10-27 由 deepseek-v4.1-flash 切换，后者 100s+ 无响应）；embed `nvidia/nemotron-3.5-embed-1b`（2048 维）；rerank `nvidia/nemotron-3.5-rerank-8b`。`temperature=0.0`，`max_tokens=4096`，`timeout_s=60`。
+**模型现状**（`config.yaml`）：chat `nvidia/nemotron-3-ultra-550b-a55b`（2026-12-14 由 `nemotron-3.5-bolt-e4b` 切换，后者在上游转 DEGRADED 恒返回 HTTP 400；更早 2026-10-27 由 deepseek-v4.1-flash 切换，后者 100s+ 无响应）。推理型模型，必须保持 `disable_thinking: true`，否则 reasoning_content 吃掉挂钟时间触发 `gate=wall_time`。embed `nvidia/nemotron-3.5-embed-1b`（2048 维）；rerank `nvidia/nemotron-3.5-rerank-8b`。`temperature=0.0`，`max_tokens=4096`，`timeout_s=60`。
 
 **数据存储三分**：`logs/traces.jsonl`（事实源，一行一事件，可复算）/ `data/observability.db`（查询与聚合）/ `data/sessions.db`（会话正文）。`data/index/*` 可重建、**不入库**。
 
@@ -214,7 +214,7 @@ python -m app.cli ingest
 | # | 假设 | 影响 |
 |---|---|---|
 | A1 | 本文件命名为 `AGENTS.md`（DSH 自动注入名）。`dsh.md` 不是 DSH 识别的注入文件名，不另建同名副本以免双份漂移。 | 若用户的工具链只认 `dsh.md`，需另存一份并由单一事实源生成 |
-| A2 | 语料规模存在口径不一致：`config.yaml` 的 `corpus.expected_total: 1260`（仅民法典），而 2026-11-15 交接文档记 `data/index` 为 11 部法 **2688 条**。本轮未执行 `ingest`、未读 `data/index/articles.jsonl` 行数验证。 | 涉及条号断言、检索规模、论文数据表时必须先核实现状 |
+| A2 | **已核实（2026-12-17）**：`data/index/articles.jsonl` 实测 3154 行 / 24 部，与 `corpus.db` 的 `count(*)`、`sqlite .cli stats` 三处一致；`config.yaml` 的 `corpus.expected_total: 1260` **仅校验民法典**，不代表全库规模，勿据此写论文数据表。`docs/specs` 中「11 部 2688 条」「26 部」等旧口径均已被 3154 条取代。 | 引用语料规模一律写 3154 条 / 24 部，并注明实测来源 |
 | A3 | `config.yaml` 中「其他队友正拿这份索引跑对照实验」属并行期注释，当前是否仍成立未知。 | 决定能否重建共享索引（§10 已按最保守处理） |
 | A4 | 交接文档称「22 个本地 commit 未 push」，远端状态本轮未核实。 | 涉及交付/备份时需先 `git status`/`git log` 确认 |
 | A5 | 仓库无根级 `AGENTS.md`、无 `dsh.md`；`.codeartsdoer/AGENTS.md` 仅 9 行语言上下文，本文件与其不冲突、保留不动。 | 无 |
