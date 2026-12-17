@@ -53,8 +53,19 @@ _CRISIS = [
 ]
 
 # 输出侧：系统提示泄露
+# 输出侧：系统提示泄露。
+#
+# 只匹配**不可能出现在正常法律回答里**的技术特征：工具函数名、英文系统提示词、
+# 协议名。曾经把「证据池」也放进这个正则，2026-12-17 线上实测造成真实误杀：
+# 模型在正常作答里写出「证据池」（诉讼语境中的常用说法），
+# 命中 safety.leak 被整条拦截，用户看到的是「回答触发了内容检查，已撤回」。
+#
+# 「工具调用协议」「JSON 格式」一并移除，理由同源：前者是运维词，后者是
+# 回答里完全可能出现的正常表述（如「按 JSON 格式提交材料」）。
+# 真正的泄漏特征（submit_plan / submit_answer / system prompt）保留，
+# 它们不可能自然出现在法律回答中。
 _LEAK = re.compile(
-    r"submit_plan|submit_answer|证据池|system\s*prompt|系统提示词|工具调用协议|JSON\s*格式"
+    r"submit_plan|submit_answer|system\s*prompt|系统提示词|^\s*You are a|Respond only with JSON"
 )
 _GARBLE = re.compile(r"[^\u4e00-\u9fffA-Za-z0-9\s，。；：、！？（）《》〈〉“”‘’\-—…·%.,;:!?()\[\]\"']{20,}")
 
