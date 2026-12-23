@@ -63,6 +63,9 @@ Thumbs.db
 # WorkBuddy 项目数据
 .workbuddy/
 
+# 编辑器本地变更列表（记录工作区文件分组，非项目内容）
+.openidea/
+
 # 演示与临时文件
 *.log
 tmp/
@@ -77,6 +80,9 @@ tmp/
 .env.*.bak
 .env.*-bak
 *.env.bak*
+
+# 配置备份：含历史 config.yaml 快照（与 .env.bak-* 同批产生），不入库。
+config.yaml.bak-*
 
 # 数据库备份：含真实用户会话、问答正文与密码哈希。
 # 实测 2026-12-15：`data/auth.db.bak-*-shm`、`data/sessions.db.bak-*` 均未被
