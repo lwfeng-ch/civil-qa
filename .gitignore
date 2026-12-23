@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.coverage
 .venv/
 venv/
 
@@ -89,3 +90,6 @@ data/*.db.*
 # 一旦新增日期就漏网，故改为通配。
 data/backup-*/
 data/backups/
+
+# source-dev 本机环境配置（含本机绝对路径与凭据位置，绝不入库；见 devhub/流程契约.md 0.14）
+.claude/conventions/dev-profile.md

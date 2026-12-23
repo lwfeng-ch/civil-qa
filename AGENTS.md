@@ -213,7 +213,7 @@ python -m app.cli ingest
 
 | # | 假设 | 影响 |
 |---|---|---|
-| A1 | 本文件命名为 `AGENTS.md`（DSH 自动注入名）。`dsh.md` 不是 DSH 识别的注入文件名，不另建同名副本以免双份漂移。 | 若用户的工具链只认 `dsh.md`，需另存一份并由单一事实源生成 |
+| A1 | 本文件命名为 `AGENTS.md`（DSH 自动注入名）。|
 | A2 | **已核实（2026-12-17）**：`data/index/articles.jsonl` 实测 3154 行 / 24 部，与 `corpus.db` 的 `count(*)`、`sqlite .cli stats` 三处一致；`config.yaml` 的 `corpus.expected_total: 1260` **仅校验民法典**，不代表全库规模，勿据此写论文数据表。`docs/specs` 中「11 部 2688 条」「26 部」等旧口径均已被 3154 条取代。 | 引用语料规模一律写 3154 条 / 24 部，并注明实测来源 |
 | A3 | `config.yaml` 中「其他队友正拿这份索引跑对照实验」属并行期注释，当前是否仍成立未知。 | 决定能否重建共享索引（§10 已按最保守处理） |
 | A4 | 交接文档称「22 个本地 commit 未 push」，远端状态本轮未核实。 | 涉及交付/备份时需先 `git status`/`git log` 确认 |

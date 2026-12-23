@@ -1,0 +1,9 @@
+# 拷进宿主项目后生效：保证脚本与文档保持 LF 换行。
+#
+# ⛔ 为什么必须有：Windows 宿主若开了 core.autocrlf，*.sh 会被检出成 CRLF，
+#    执行时报 `$'\r': command not found` —— 这类故障很隐蔽，查起来费时。
+#
+# ⛔ 别删这个文件。它只影响 workspace/ 子树，不干扰宿主其余目录。
+
+*.sh text eol=lf
+*.md text eol=lf
