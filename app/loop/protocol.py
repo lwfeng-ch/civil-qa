@@ -839,16 +839,20 @@ class Decision:
 
     @property
     def queries(self) -> list[str]:
+        from ..answer_quality import expand_query_terms
+
         q = self.args.get("queries")
+        if isinstance(q, str):
+            q = [q]
         if isinstance(q, list):
-            return [str(x).strip() for x in q if str(x).strip()]
-        if isinstance(q, str) and q.strip():
-            return [q.strip()]
+            return [expand_query_terms(str(x).strip()) for x in q if str(x).strip()]
         return []
 
     @property
     def query(self) -> str:
-        return str(self.args.get("query", "")).strip()
+        from ..answer_quality import expand_query_terms
+
+        return expand_query_terms(str(self.args.get("query", "")).strip())
 
     @property
     def answer(self) -> str:
@@ -1018,7 +1022,11 @@ def build_system_prompt(version: str | None = None) -> str:
     # （见 resolve_render_version），所以「选了 v10 但没开纪律」不会多出任何格式层要求。
     render = resolve_render_version(v)
     # 按版本渲染工具块：新增可选参数不得改变历史版本的最终提示词（可复现性）。
-    return PROMPTS.get(render, PROMPT_V4).replace("{{TOOLS}}", tools_block(render))
+    text = PROMPTS.get(render, PROMPT_V4).replace("{{TOOLS}}", tools_block(render))
+    if version is None and render == "v5":
+        from ..answer_quality import render as render_quality
+        return render_quality(text)
+    return text
 
 
 SYSTEM_PROMPT = PROMPT_V4  # 兼容旧引用
