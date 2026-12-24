@@ -221,6 +221,36 @@ class UserKeyStore:
         return KeyRecord(provider=provider, model=model.strip(), base_url=base_url.strip(),
                          api_style=api_style, updated_at=now)
 
+    def read_if_current(self, *, user_id: int, provider: str, model: str, matches):
+        """Validate the displayed destination before decrypting the same record."""
+        with self._cursor() as conn:
+            row = conn.execute(
+                "SELECT base_url,api_style,updated_at,key_cipher,key_nonce FROM user_provider_keys "
+                "WHERE user_id=? AND provider=? AND model=?", (user_id, provider, model),
+            ).fetchone()
+        if row is None:
+            return None, None
+        record = KeyRecord(provider=provider, model=model, base_url=row[0], api_style=row[1], updated_at=row[2])
+        if not matches(record):
+            return None, None
+        return record, decrypt_key(row[3], row[4], user_id=user_id, provider=provider, env=self._env)
+
+    def save_if_current(self, *, user_id: int, provider: str, model: str, base_url: str,
+                        api_style: str, api_key: str, expected_updated_at: float | None) -> KeyRecord | None:
+        """Atomically save only the record whose displayed destination was confirmed."""
+        with self._cursor() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute(
+                "SELECT updated_at FROM user_provider_keys WHERE user_id=? AND provider=? AND model=?",
+                (user_id, provider, model),
+            ).fetchone()
+            if (current[0] if current else None) != expected_updated_at:
+                return None
+            return UserKeyStore(conn, env=self._env).upsert(
+                user_id=user_id, provider=provider, model=model, base_url=base_url,
+                api_style=api_style, api_key=api_key,
+            )
+
     def delete(self, *, user_id: int, provider: str, model: str) -> bool:
         with self._cursor() as conn, conn:
             cur = conn.execute(
