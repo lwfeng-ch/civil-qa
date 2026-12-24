@@ -27,6 +27,9 @@ data/cases/cases.db
 # 评测跑批产物（含真实模型输出与逐题明细，体积大、可按需重跑，不入库）
 # 论文引用的定稿报告请放 docs/ 而不是这里
 reports/
+data/eval.db
+data/eval.db.lock
+data/eval/sets/
 
 # 文档与规格：按用户要求「docs 非必要不上传」，整体移出版本控制。
 # 注意 docs/specs/ 含交接文档、优化方案、内部口径讨论，
