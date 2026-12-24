@@ -10,6 +10,7 @@ pydantic>=2.6
 numpy>=1.26
 pytest>=8.0
 python-docx>=1.1
+openpyxl>=3.1.5
 # 用户自填 API key 的加密存储（AES-256-GCM）。见
 # docs/specs/可调配API-多用户设计-2026-11-15.md —— 密钥必须可还原才能调上游，
 # 故不能用 scrypt 单向哈希。
