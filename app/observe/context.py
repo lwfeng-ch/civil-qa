@@ -77,9 +77,26 @@ class ActiveTrace:
 
 
 _NOOP_TRACE = ActiveTrace()
+_PRIVATE_EVAL = contextvars.ContextVar('private_evaluation', default=False)
+
+
+@contextmanager
+def private_evaluation():
+    """隔离工作台中的内容和外调，退出时恢复原观测上下文。"""
+    token = _PRIVATE_EVAL.set(True)
+    try:
+        yield
+    finally:
+        _PRIVATE_EVAL.reset(token)
+
+
+def is_private_evaluation() -> bool:
+    return _PRIVATE_EVAL.get()
 
 
 def current_trace() -> ActiveTrace | None:
+    if is_private_evaluation():
+        return None
     tr = _CURRENT.get()
     return tr if tr is not None and tr.enabled else None
 
@@ -114,7 +131,7 @@ def trace(
     tags: dict | None = None,
 ):
     """开一次根 trace。观测不可用时退化为 no-op，调用方无需分支。"""
-    store = get_store()
+    store = None if is_private_evaluation() else get_store()
     if store is None:
         yield _NOOP_TRACE
         return

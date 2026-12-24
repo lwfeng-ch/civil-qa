@@ -89,6 +89,15 @@ class Tracer:
             "source": self.source,
             **payload,
         }
+        from ..observe.context import is_private_evaluation
+
+        if is_private_evaluation():
+            if self.on_event is not None:
+                try:
+                    self.on_event(rec)
+                except Exception:  # 采集失败不能改变判题
+                    pass
+            return
         # 锁内完成「序列化 + 单次 write」：序列化也在锁内，
         # 避免大对象在锁外序列化后仍被另一个线程的写插进来。
         try:

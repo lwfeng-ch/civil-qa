@@ -114,7 +114,9 @@ def external_call(
             resp = client.post(...)
             call.respond(status_code=resp.status_code, body=resp.json())
     """
-    store = get_store()
+    from .context import is_private_evaluation
+
+    store = None if is_private_evaluation() else get_store()
     if store is None:
         yield _NOOP_CALL
         return
