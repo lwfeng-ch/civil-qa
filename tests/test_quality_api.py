@@ -67,9 +67,35 @@ def test_quality_counts(admin_client, tmp_path, monkeypatch):
     assert body["degrade_rate"] == 0.3333
     assert body["error_rate"] == 0.0
     assert body["gate"]["llm_breaker"] == 1
-    assert body["retry_rate"] == 0.3333
+    assert body["retry_rate"] == 0.0  # 一次交卷，未发生再次提交
     assert body["latency_ms"]["p95"] >= body["latency_ms"]["p50"]
     assert body["tokens"] == {"in": 300, "out": 130}
+
+
+def test_retry_requires_a_second_submission(admin_client, tmp_path, monkeypatch):
+    db = tmp_path / "obs.db"
+    _make_obs_db(db, [
+        ("a", "passed", None, 10, 1, 0, 0),
+        ("b", "passed", None, 10, 1, 0, 0),
+        ("c", "passed", None, 10, 2, 0, 0),
+        ("d", "running", None, 10, 3, 0, 0),
+    ])
+    monkeypatch.setattr(runtime.cfg().observability, "enabled", True)
+    monkeypatch.setattr(runtime.cfg().observability, "db_path", str(db))
+    body = admin_client.get("/api/monitor/quality").json()
+    assert body["retry_rate"] == 0.3333
+    assert body["retry_count"] == 1 and body["retry_rate_denominator"] == 3
+    assert body["total"] == 3 and body["running"] == 1
+
+
+def test_empty_window_has_no_fabricated_denominators(admin_client, tmp_path, monkeypatch):
+    db = tmp_path / "obs.db"
+    _make_obs_db(db, [])
+    monkeypatch.setattr(runtime.cfg().observability, "enabled", True)
+    monkeypatch.setattr(runtime.cfg().observability, "db_path", str(db))
+    body = admin_client.get("/api/monitor/quality").json()
+    assert body["retry_rate"] == body["degrade_rate"] == 0
+    assert body["retry_count"] == body["retry_rate_denominator"] == body["degrade_rate_denominator"] == 0
 
 
 def test_degrade_rate_excludes_breaker_error(admin_client, tmp_path, monkeypatch):
@@ -89,6 +115,8 @@ def test_degrade_rate_excludes_breaker_error(admin_client, tmp_path, monkeypatch
     body = admin_client.get("/api/monitor/quality").json()
     assert body["total"] == 3
     assert body["degrade_rate"] == 1.0     # 1 / (3 - 2)
+    assert body["degrade_rate_denominator"] == 1
+    assert body["retry_rate_denominator"] == 3
     assert body["error_rate"] == 0.6667    # 2 / 3
 
 

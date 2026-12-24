@@ -84,7 +84,8 @@ def quality(
             gates[r["gate"]] = gates.get(r["gate"], 0) + 1
 
     latencies = [int(r["latency_ms"] or 0) for r in finished]
-    retries = sum(1 for r in finished if int(r["attempts"] or 0) > 0)
+    # attempts 从首次交卷开始累计。按请求计数，多次重交也只计一条。
+    retries = sum(1 for r in finished if int(r["attempts"] or 0) > 1)
 
     return {
         "available": True,
@@ -96,6 +97,9 @@ def quality(
         "degrade_rate": round(sum(1 for r in usable if r["status"] == "degraded") / (len(usable) or 1), 4),
         "error_rate": round(sum(1 for r in finished if r["status"] == "error") / base, 4),
         "retry_rate": round(retries / base, 4),
+        "retry_count": retries,
+        "retry_rate_denominator": len(finished),
+        "degrade_rate_denominator": len(usable),
         "gate": gates,
         "latency_ms": {"p50": _pct(latencies, 0.5), "p95": _pct(latencies, 0.95)},
         "avg_rounds": round(sum(int(r["rounds"] or 0) for r in finished) / base, 2),
