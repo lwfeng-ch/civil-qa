@@ -34,6 +34,7 @@ import os
 import time
 from typing import Any, Callable
 
+from .. import consultation
 from .protocol import Decision, TOOLS, parse_decision
 
 #: 结构化输出开关（Gemini 专用）。默认开——因为本 driver 只在显式选 gemini 时构造，
@@ -242,15 +243,23 @@ class GeminiDriver:
         url = f"{self.base_url}/interactions"
         last: Exception | None = None
         for attempt in range(3):
-            call_timeout = self.timeout_s if timeout_s is None else max(0.5, min(self.timeout_s, float(timeout_s)))
+            call_timeout = self.timeout_s
+            if timeout_s is not None:
+                call_timeout = min(self.timeout_s, float(timeout_s))
+                if not consultation.enabled("deadline"):
+                    call_timeout = max(0.5, call_timeout)
             if deadline_ts:
                 remaining = deadline_ts - time.time()
                 if remaining <= 0:
                     raise TimeoutError("deadline_exceeded: 总耗时超过 wall_time 上限")
-                call_timeout = max(0.5, min(call_timeout, remaining))
+                call_timeout = min(call_timeout, remaining)
+                if not consultation.enabled("deadline"):
+                    call_timeout = max(0.5, call_timeout)
             try:
                 with new_client(call_timeout) as client:
-                    r = client.post(url, headers=self._headers(), json=payload)
+                    r = client.post(
+                        url, headers=self._headers(), json=payload, **consultation.post_timeout(call_timeout, deadline_ts)
+                    )
                 if r.status_code >= 400:
                     body = (r.text or "")[:300]
                     # 429 是限流，值得退避重试；4xx 其它（400/401/403/404）重试无意义
@@ -287,7 +296,7 @@ class GeminiDriver:
     def decide(self, messages: list[dict], runtime: Any = None) -> Decision:
         """与 `OpenAIDriver.decide` 同契约：返回 `Decision`，非法不抛异常。"""
         self.last_fallback_reason = ""
-        deadline_ts = float(getattr(runtime, "deadline_ts", 0.0) or 0.0)
+        deadline_ts = consultation.earlier_deadline(float(getattr(runtime, "deadline_ts", 0.0) or 0.0))
         if deadline_ts and time.time() >= deadline_ts:
             return Decision(
                 "", {}, "", valid=False,

@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from .. import consultation
 from ..observe.recorder import external_call
 from .evidence import EvidencePool
 from .protocol import Decision, parse_decision
@@ -110,7 +111,7 @@ class OpenAIDriver:
         if not self.api_key:
             raise RuntimeError("未配置 API Key：请设置环境变量 CIVIL_QA_API_KEY 或写入 .env")
 
-        deadline_ts = float(getattr(runtime, "deadline_ts", 0.0) or 0.0)
+        deadline_ts = consultation.earlier_deadline(float(getattr(runtime, "deadline_ts", 0.0) or 0.0))
         if deadline_ts and time.time() >= deadline_ts:
             return Decision(
                 "", {}, "", valid=False,
@@ -176,7 +177,9 @@ class OpenAIDriver:
                         error="deadline_exceeded: 总耗时超过 wall_time 上限",
                         transport_error=True,
                     )
-                call_timeout = max(0.5, min(self.timeout_s, remaining))
+                call_timeout = min(self.timeout_s, remaining)
+                if not consultation.enabled("deadline"):
+                    call_timeout = max(0.5, call_timeout)
             try:
                 # 每次尝试都单独记录：重试本身就是要观测的对象，
                 # 只记最后一次会丢掉「前两次为什么失败」。
@@ -190,8 +193,12 @@ class OpenAIDriver:
                     request=payload,
                     meta={"attempt": attempt + 1},
                 ) as call:
+                    if consultation.enabled("deadline"):
+                        call_timeout = consultation.bounded(call_timeout, deadline_ts)
                     with new_client(call_timeout) as client:
-                        r = client.post(url, headers=self._headers(), json=payload)
+                        r = client.post(
+                            url, headers=self._headers(), json=payload, **consultation.post_timeout(call_timeout, deadline_ts)
+                        )
                     data = None
                     error_text = ""
                     if r.status_code >= 400:

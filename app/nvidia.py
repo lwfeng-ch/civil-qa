@@ -26,6 +26,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from . import consultation
 from .config import NvidiaConfig
 
 _RETRYABLE = {408, 409, 425, 429, 500, 502, 503, 504}
@@ -79,7 +80,12 @@ class NvidiaClient:
         # 端点即类型：embeddings 与 reranking 是两类不同的外部调用，监控里要分开统计
         kind = "embedding" if url.rstrip("/").endswith("/embeddings") else "rerank"
         last_err = ""
+        upper = timeout or self.cfg.timeout_s
+        if consultation.deadline():
+            upper = min(upper, self.cfg.timeout_s)
         for attempt in range(max(1, self.cfg.max_retries)):
+            if consultation.expired():
+                raise TimeoutError("deadline_exceeded")
             try:
                 with external_call(
                     f"nvidia.{kind}",
@@ -91,8 +97,10 @@ class NvidiaClient:
                     request=payload,
                     meta={"attempt": attempt + 1},
                 ) as call:
-                    with new_client(timeout or self.cfg.timeout_s) as client:
-                        r = client.post(url, headers=headers, json=payload)
+                    with new_client(consultation.bounded(upper)) as client:
+                        r = client.post(
+                            url, headers=headers, json=payload, **consultation.post_timeout(upper)
+                        )
                     data: dict | None = None
                     error_text = ""
                     if r.status_code >= 400:
@@ -116,7 +124,7 @@ class NvidiaClient:
                 if r.status_code in _RETRYABLE:
                     last_err = f"HTTP {r.status_code}: {error_text[:200]}"
                     if attempt < self.cfg.max_retries - 1:
-                        time.sleep(_retry_after(r) or min(2 ** (attempt + 1), 12))
+                        time.sleep(consultation.bounded(_retry_after(r) or min(2 ** (attempt + 1), 12)))
                     continue
 
                 if r.status_code >= 400:
@@ -129,9 +137,11 @@ class NvidiaClient:
             except NvidiaError:
                 raise
             except Exception as e:  # noqa: BLE001  网络类异常，指数退避重试
+                if consultation.expired():
+                    raise TimeoutError("deadline_exceeded") from e
                 last_err = f"{type(e).__name__}: {e}"
                 if attempt < self.cfg.max_retries - 1:
-                    time.sleep(min(2 ** (attempt + 1), 8))
+                    time.sleep(consultation.bounded(min(2 ** (attempt + 1), 8)))
         raise NvidiaError(f"调用失败（已重试 {self.cfg.max_retries} 次）: {last_err}{self._hint(last_err)}")
 
     @staticmethod
@@ -274,8 +284,14 @@ class NvidiaClient:
         else:
             from concurrent.futures import ThreadPoolExecutor
 
+            limit = consultation.deadline()
+
+            def scoped_run(item):
+                with consultation.worker_budget(limit):
+                    return _run(item)
+
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                results = list(pool.map(_run, enumerate(batches)))
+                results = list(pool.map(scoped_run if limit else _run, enumerate(batches)))
 
         results.sort(key=lambda x: x[0])
         vectors = [row for _, rows in results for row in rows]

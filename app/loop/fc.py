@@ -25,6 +25,7 @@ import json
 import os
 from typing import Any, Callable
 
+from .. import consultation
 from .protocol import TOOLS, Decision, tools_schema
 
 FC_ENV = "CIVIL_QA_FC"
@@ -160,7 +161,7 @@ class FCDriver:
         self.last_fallback_reason = ""
         import time
 
-        deadline_ts = float(getattr(runtime, "deadline_ts", 0.0) or 0.0)
+        deadline_ts = consultation.earlier_deadline(float(getattr(runtime, "deadline_ts", 0.0) or 0.0))
         if deadline_ts and time.time() >= deadline_ts:
             return Decision(
                 "", {}, "", valid=False,
@@ -173,6 +174,8 @@ class FCDriver:
             self.last_fallback_reason = str(e)
         except Exception as e:  # noqa: BLE001 - 传输层任何异常都只能降级，不能让主流程崩
             self.last_fallback_reason = f"{type(e).__name__}: {e}"
+        if consultation.enabled("deadline") and deadline_ts and time.time() >= deadline_ts:
+            return Decision("", valid=False, error="deadline_exceeded: 总耗时超过 wall_time 上限", transport_error=True)
         return self.inner.decide(messages, runtime)
 
     def _send(self, messages: list[dict], deadline_ts: float = 0.0) -> Any:
@@ -205,9 +208,11 @@ class FCDriver:
             remaining = deadline_ts - time.time()
             if remaining <= 0:
                 raise FCFallback("deadline_exceeded: 总耗时超过 wall_time 上限")
-            timeout_s = max(0.5, min(timeout_s, remaining))
+            timeout_s = min(timeout_s, remaining) if consultation.enabled("deadline") else max(0.5, min(timeout_s, remaining))
         with new_client(timeout_s) as client:
-            r = client.post(url, headers=headers, json=payload)
+            r = client.post(
+                url, headers=headers, json=payload, **consultation.post_timeout(timeout_s, deadline_ts)
+            )
         if r.status_code >= 400:
             raise FCFallback(f"HTTP {r.status_code}: {(r.text or '')[:200]}")
         return r.json()
