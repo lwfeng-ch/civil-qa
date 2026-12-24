@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>质量评测工作台 · 静态原型</title>
+<style>
+  :root {
+    --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Source Han Sans SC",
+                 "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+    --fs-xs: 12px; --fs-sm: 13px; --fs-base: 15px; --fs-lg: 20px; --fs-xl: 26px;
+    --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+    --radius-sm: 8px; --radius: 12px; --radius-lg: 16px; --radius-full: 999px;
+    --bg: #faf9f5; --panel: #ffffff; --panel-2: #f7f5ef; --panel-3: #eeece4;
+    --line: #e7e4da; --line-soft: #f0ede4; --line-strong: #d5d1c4;
+    --text: #1f1e1d; --muted: #605c54; --dim: #6b6659;
+    --accent: #b04a2d; --accent-fill: #b04a2d; --accent-soft: rgba(176,74,45,.08);
+    --ok: #2f6b47; --ok-soft: rgba(47,107,71,.09); --warn: #7a5a10;
+    --warn-soft: rgba(122,90,16,.09); --bad: #a03427; --bad-soft: rgba(160,52,39,.08);
+    --info: #2b5c8a; --info-soft: rgba(43,92,138,.08);
+    --shadow-1: 0 1px 2px rgba(28,25,20,.04); --shadow-2: 0 4px 16px rgba(28,25,20,.06);
+    --shadow-3: 0 16px 48px rgba(28,25,20,.12); --mask: rgba(28,25,20,.32);
+  }
+  [data-theme="dark"] {
+    --bg: #1f1e1d; --panel: #262625; --panel-2: #2e2e2c; --panel-3: #383836;
+    --line: #3a3a38; --line-soft: #31312f; --line-strong: #4b4b48;
+    --text: #f2f0ec; --muted: #b3aea4; --dim: #a6a197;
+    --accent: #e98c6a; --accent-fill: #b85432; --accent-soft: rgba(233,140,106,.13);
+    --ok: #7fb894; --ok-soft: rgba(127,184,148,.12); --warn: #d8b062;
+    --warn-soft: rgba(216,176,98,.12); --bad: #e58f84; --bad-soft: rgba(229,143,132,.13);
+    --info: #8bb4dd; --info-soft: rgba(139,180,221,.12);
+    --shadow-1: 0 1px 2px rgba(0,0,0,.24); --shadow-2: 0 4px 16px rgba(0,0,0,.28);
+    --shadow-3: 0 16px 48px rgba(0,0,0,.44); --mask: rgba(12,12,11,.6);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: var(--font-sans); font-size: var(--fs-base); line-height: 1.6; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .dim { color: var(--dim); } .small { font-size: var(--fs-sm); }
+  .strong { font-weight: 600; }
+  .topbar { display: flex; align-items: center; justify-content: space-between;
+            height: 56px; padding: 0 var(--sp-6); background: var(--panel);
+            border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
+  .brand { font-weight: 600; }
+  .topbar .right { display: flex; gap: var(--sp-3); align-items: center; }
+  main { max-width: 1400px; margin: 0 auto; padding: var(--sp-6); }
+  h1 { margin: 0 0 var(--sp-1); font-size: var(--fs-xl); font-weight: 600; }
+  h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+  h3 { margin: 0 0 var(--sp-3); font-size: 16px; font-weight: 600; }
+  p { margin: 0; }
+  .sub { color: var(--muted); }
+  .tabs { display: flex; gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-4);
+          border-bottom: 1px solid var(--line); padding-bottom: var(--sp-2); flex-wrap: wrap; }
+  .tabs button { border: 0; background: transparent; color: var(--muted); padding: 8px 14px;
+                 border-radius: var(--radius-sm); font: inherit; cursor: pointer; }
+  .tabs button:hover { background: var(--panel-2); color: var(--text); }
+  .tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .tab-panel { display: none; } .tab-panel.active { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg);
+          padding: var(--sp-5); box-shadow: var(--shadow-1); }
+  .card + .card { margin-top: var(--sp-3); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+               margin-bottom: var(--sp-4); }
+  .hint { color: var(--dim); font-size: var(--fs-sm); font-weight: 400; }
+  .row { display: flex; gap: var(--sp-3); align-items: center; }
+  .row.wrap { flex-wrap: wrap; } .row.between { justify-content: space-between; }
+  .spacer { flex: 1; }
+  .field { display: block; font-size: var(--fs-sm); color: var(--muted); margin-bottom: 4px; }
+  .select, .input { width: 100%; padding: 9px 10px; border: 1px solid var(--line-strong);
+                    border-radius: var(--radius-sm); background: var(--panel); color: var(--text);
+                    font: inherit; font-size: var(--fs-sm); }
+  .btn { border: 1px solid var(--line-strong); background: var(--panel); color: var(--text);
+         padding: 8px 14px; border-radius: 10px; font: inherit; font-size: var(--fs-sm);
+         cursor: pointer; }
+  .btn:hover { background: var(--panel-2); }
+  .btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+  .btn.primary:hover { background: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.sm { padding: 4px 10px; font-size: var(--fs-xs); }
+  .btn.link { border: 0; background: transparent; color: var(--info); padding: 2px 4px; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: var(--radius-full);
+         font-size: var(--fs-xs); background: var(--panel-3); color: var(--muted); }
+  .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); }
+  .tag.bad { background: var(--bad-soft); color: var(--bad); }
+  .tag.info { background: var(--info-soft); color: var(--info); }
+  .grid { display: grid; gap: var(--sp-3); }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { .grid-6 { grid-template-columns: repeat(3, minmax(0,1fr)); }
+                               .grid-4 { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+  @media (max-width: 720px) { .grid-3, .grid-6, .grid-4 { grid-template-columns: 1fr; } }
+  .stat { background: var(--panel-2); border-radius: var(--radius); padding: var(--sp-4); }
+  .stat .label { font-size: var(--fs-xs); color: var(--muted); }
+  .stat .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums;
+                 margin: 2px 0 4px; }
+  .stat .foot { font-size: var(--fs-xs); color: var(--dim); }
+  .stat.accent { background: var(--accent-soft); }
+  .table-scroll { overflow-x: auto; }
+  table.table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  table.table th, table.table td { padding: 9px 10px; border-bottom: 1px solid var(--line-soft);
+                                   text-align: left; vertical-align: middle; }
+  table.table th { color: var(--muted); font-weight: 600; font-size: var(--fs-xs); }
+  table.table tr:hover td { background: var(--panel-2); }
+  .num { text-align: right !important; font-variant-numeric: tabular-nums; }
+  .drop { border: 1.5px dashed var(--line-strong); border-radius: var(--radius);
+          padding: var(--sp-5); text-align: center; background: var(--panel-2); }
+  .drop strong { display: block; margin-bottom: 4px; }
+  .bar-track { height: 8px; background: var(--panel-3); border-radius: var(--radius-full);
+               overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--accent); border-radius: var(--radius-full); }
+  .meter { display: flex; align-items: center; gap: 8px; min-width: 110px; }
+  .meter .bar-track { flex: 1; } .meter .val { width: 34px; font-size: var(--fs-xs); }
+  .list-note { margin-top: var(--sp-3); padding: var(--sp-3); border-radius: var(--radius-sm);
+               background: var(--panel-2); font-size: var(--fs-sm); color: var(--muted); }
+  .banner { padding: var(--sp-3) var(--sp-4); border-radius: var(--radius-sm);
+            background: var(--info-soft); color: var(--info); font-size: var(--fs-sm); }
+  .banner.bad { background: var(--bad-soft); color: var(--bad); }
+  .banner.ok { background: var(--ok-soft); color: var(--ok); }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; font-size: var(--fs-sm); }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  .timeline { list-style: none; margin: 0; padding: 0; }
+  .timeline li { position: relative; padding: 0 0 var(--sp-4) 26px; }
+  .timeline li::before { content: ""; position: absolute; left: 6px; top: 5px; width: 8px; height: 8px;
+                         border-radius: 50%; background: var(--accent); }
+  .timeline li::after { content: ""; position: absolute; left: 9.5px; top: 15px; bottom: 0;
+                        width: 1px; background: var(--line); }
+  .timeline li:last-child::after { display: none; }
+  .timeline .step-title { font-weight: 600; font-size: var(--fs-sm); }
+  .timeline .step-body { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+  .drawer-mask { position: fixed; inset: 0; background: var(--mask); z-index: 40; display: none; }
+  .drawer-mask.open { display: block; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(620px, 94vw);
+            background: var(--panel); z-index: 41; box-shadow: var(--shadow-3);
+            transform: translateX(100%); transition: transform .2s ease; display: flex;
+            flex-direction: column; }
+  .drawer.open { transform: translateX(0); }
+  .drawer-head { padding: var(--sp-4) var(--sp-5); border-bottom: 1px solid var(--line);
+                 display: flex; align-items: center; justify-content: space-between; }
+  .drawer-body { padding: var(--sp-5); overflow-y: auto; }
+  .modal-mask { position: fixed; inset: 0; background: var(--mask); z-index: 50; display: none;
+                align-items: center; justify-content: center; padding: var(--sp-4); }
+  .modal-mask.open { display: flex; }
+  .modal { width: min(560px, 96vw); background: var(--panel); border-radius: var(--radius-lg);
+           box-shadow: var(--shadow-3); padding: var(--sp-5); }
+  .modal .card-head { margin-bottom: var(--sp-3); }
+  .chart-card { display: flex; flex-direction: column; gap: var(--sp-3); }
+  .hbar { display: grid; grid-template-columns: 96px 1fr 46px; align-items: center; gap: 10px;
+          font-size: var(--fs-sm); margin-bottom: 10px; }
+  .hbar .track { height: 14px; background: var(--panel-3); border-radius: var(--radius-full); overflow: hidden; }
+  .hbar .fill { height: 100%; background: var(--accent); border-radius: var(--radius-full); }
+  .hbar .fill.ok { background: var(--ok); } .hbar .fill.warn { background: var(--warn); }
+  .hbar .fill.bad { background: var(--bad); } .hbar .fill.info { background: var(--info); }
+  .stack { display: flex; height: 18px; border-radius: var(--radius-full); overflow: hidden;
+           background: var(--panel-3); }
+  .stack span { display: block; height: 100%; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--muted); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+              margin-right: 4px; vertical-align: -1px; }
+  .md-preview { background: var(--panel-2); border-radius: var(--radius); padding: var(--sp-4);
+                font-size: var(--fs-sm); line-height: 1.75; }
+  .md-preview h4 { margin: 0 0 6px; font-size: 15px; }
+  .md-preview h5 { margin: 14px 0 4px; font-size: var(--fs-sm); }
+  .md-preview table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: var(--fs-xs); }
+  .md-preview th, .md-preview td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; }
+  .md-preview ul { margin: 4px 0; padding-left: 18px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">民事法律问答系统 · 质量评测工作台 <span class="hint">（静态原型 · 仅讨论用）</span></div>
+  <div class="right">
+    <span class="tag">admin.eval</span>
+    <button class="btn sm" onclick="toggleTheme()">切换深浅色</button>
+  </div>
+</header>
+
+<main>
+  <div class="page-head">
+    <h1>质量评测</h1>
+    <p class="sub">导入测试集 → 后台跑批 → 逐题过程与实时指标 → 可视化面板 → MD 报告与模型分析</p>
+  </div>
+
+  <nav class="tabs" aria-label="工作台页签">
+    <button class="active" data-tab="sets" onclick="switchTab('sets', this)">测试集</button>
+    <button data-tab="run" onclick="switchTab('run', this)">跑批监控</button>
+    <button data-tab="dash" onclick="switchTab('dash', this)">可视化面板</button>
+    <button data-tab="history" onclick="switchTab('history', this)">历史与报告</button>
+  </nav>
+
+  <!-- ======================= 测试集 ======================= -->
+  <section id="tab-sets" class="tab-panel active">
+    <div class="card">
+      <div class="card-head">
+        <h2>导入测试集</h2>
+        <span class="hint">支持 .xlsx / .csv · 列头与现有 case_testset_v1.csv 一致</span>
+      </div>
+      <div class="drop">
+        <strong>把 Excel / CSV 拖到这里，或点击选择文件</strong>
+        <span class="small dim">也可以直接选择文件；导入前会先解析校验并预览</span>
+        <div class="row" style="justify-content:center; margin-top:12px">
+          <button class="btn" onclick="showPreview()">选择文件（演示）</button>
+          <button class="btn link" onclick="alert('模板下载：按现有 12 列中文列头生成 CSV 模板')">下载 CSV 模板</button>
+        </div>
+      </div>
+
+      <div id="previewBox" class="hidden" style="margin-top:16px">
+        <div class="row between" style="margin-bottom:8px">
+          <span class="strong small">case_testset_v2.xlsx</span>
+          <span class="tag info">已解析 · 100 行</span>
+        </div>
+        <div class="banner ok">全部 100 行校验通过：题号唯一、必填列齐全、标准条号格式有效。</div>
+        <div class="table-scroll" style="margin-top:10px">
+          <table class="table">
+            <thead><tr><th>题号</th><th>类别</th><th>问题</th><th>标准条号</th><th>必含要点</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">T01</td><td><span class="tag">single</span></td><td>我13岁的儿子偷用我的手机给游戏充了将近6000块…</td><td class="mono">第19条、第145条、第157条</td><td class="num">4</td></tr>
+              <tr><td class="mono">T02</td><td><span class="tag">single</span></td><td>房东不退押金怎么办？</td><td class="mono">第577条、第586条</td><td class="num">3</td></tr>
+              <tr><td class="mono">T03</td><td><span class="tag">multi</span></td><td>父亲生前立了两份遗嘱，内容冲突，以哪份为准？</td><td class="mono">第1142条</td><td class="num">3</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="row" style="margin-top:12px; justify-content:flex-end">
+          <button class="btn" onclick="hidePreview()">取消</button>
+          <button class="btn primary" onclick="confirmImport()">确认导入（生成测试集）</button>
+        </div>
+      </div>
+
+      <div id="errorBox" class="hidden" style="margin-top:16px">
+        <div class="banner bad">导入被拒绝：第 37 行缺少「问题」；第 58 行「标准条号」格式无效（应为《法律》#第N条）。整份未导入。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>已有测试集</h2>
+        <span class="hint">跑批时从这里选择一份</span>
+      </div>
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr><th>名称</th><th>题数</th><th>来源文件</th><th>创建时间</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="strong">案例测试集 v1.1</td><td class="mono">100</td>
+              <td class="mono dim">case_testset_v1.1.jsonl</td><td class="mono dim">2026-12-23 10:02</td>
+              <td><button class="btn sm" onclick="switchTab('run')">去跑批</button> <button class="btn sm">预览</button></td>
+            </tr>
+            <tr>
+              <td class="strong">基础评测集</td><td class="mono">12</td>
+              <td class="mono dim">questions.jsonl</td><td class="mono dim">内置</td>
+              <td><button class="btn sm" onclick="switchTab('run')">去跑批</button> <button class="btn sm">预览</button></td>
+            </tr>
+            <tr>
+              <td class="strong">案例测试集 v2（导入）</td><td class="mono">100</td>
+              <td class="mono dim">case_testset_v2.xlsx</td><td class="mono dim">刚刚</td>
+              <td><button class="btn sm" onclick="switchTab('run')">去跑批</button> <button class="btn sm">预览</button> <button class="btn sm">删除</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 跑批监控 ======================= -->
+  <section id="tab-run" class="tab-panel">
+    <div class="card">
+      <div class="row wrap" style="align-items:flex-end">
+        <div style="flex:1 1 220px; max-width:320px">
+          <label class="field" for="setSel">测试集</label>
+          <select id="setSel" class="select">
+            <option>案例测试集 v2（导入） · 100 题</option>
+            <option>案例测试集 v1.1 · 100 题</option>
+            <option>基础评测集 · 12 题</option>
+          </select>
+        </div>
+        <div style="flex:1 1 220px; max-width:320px">
+          <label class="field" for="modeSel">评测方式</label>
+          <select id="modeSel" class="select">
+            <option>接入真实模型（auto）</option>
+            <option>正常作答（normal）</option>
+            <option>故意编造条号（fabricate）</option>
+            <option>故意引用已废止法律（repealed）</option>
+            <option>故意拒答（no_answer）</option>
+          </select>
+        </div>
+        <span class="spacer"></span>
+        <button class="btn" id="resumeBtn" disabled>续跑未完成题</button>
+        <button class="btn" id="stopBtn">中止</button>
+        <button class="btn primary" id="startBtn">开始跑批</button>
+      </div>
+      <div class="hint" style="margin-top:8px">评测方式说明紧跟选择器：「接入真实模型」使用当前配置的模型端点作答，作为对比基准。</div>
+
+      <div style="margin-top:16px" role="status">
+        <div class="row between" style="margin-bottom:6px">
+          <span class="small">
+            <span class="tag info">进行中</span>
+            <span class="mono strong" style="margin-left:8px">37 / 100 题</span>
+            <span class="dim">（37%）</span>
+            <span class="dim" style="margin-left:10px">当前：T38 租赁合同押金与违约金能否并用</span>
+          </span>
+          <span class="small mono dim">已耗时 04:12</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:37%"></div></div>
+        <div class="hint" style="margin-top:6px">每题完成即落库并实时刷新指标；点「中止」停在当前题之后，已完成结果保留，可稍后续跑。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>实时指标</h2>
+        <span class="hint">基于已完成 37 题 · 口径与 judge.summarize 一致</span>
+      </div>
+      <div class="grid grid-6">
+        <div class="stat accent"><div class="label">完成率（passed）</div><div class="value">70.3%</div><div class="foot">26 / 37</div></div>
+        <div class="stat"><div class="label">综合合格率</div><div class="value">64.9%</div><div class="foot">剔除待核 2 题</div></div>
+        <div class="stat"><div class="label">引用准确度</div><div class="value">0.82</div><div class="foot">预测引用 ∩ gold</div></div>
+        <div class="stat"><div class="label">引用覆盖度</div><div class="value">0.71</div><div class="foot">gold 召回</div></div>
+        <div class="stat"><div class="label">要点覆盖率</div><div class="value">0.67</div><div class="foot">必含要点</div></div>
+        <div class="stat"><div class="label">待人工复核</div><div class="value">2</div><div class="foot">未计入自动判定</div></div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:0; overflow:hidden">
+      <div class="card-head" style="padding:16px 24px; margin:0; border-bottom:1px solid var(--line-soft)">
+        <h2>逐题结果</h2>
+        <span class="hint">已完成 37 / 100 题 · 点「查看过程」看关键步骤时间线</span>
+      </div>
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr><th class="num" style="width:64px">题号</th><th style="width:90px">题型</th><th>问题</th>
+                <th style="width:92px">结果</th><th style="width:130px">引用准确度</th><th style="width:130px">引用覆盖度</th>
+                <th class="num" style="width:64px">轮次</th><th style="width:90px">操作</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="num mono dim">T01</td><td><span class="tag">single</span></td><td class="strong">我13岁的儿子偷用我的手机给游戏充了将近6000块…</td>
+              <td><span class="tag ok">passed</span></td>
+              <td><div class="meter"><div class="bar-track"><div class="bar-fill" style="width:91%"></div></div><span class="val mono">0.91</span></div></td>
+              <td><div class="meter"><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span class="val mono">1.00</span></div></td>
+              <td class="num mono">3</td><td><button class="btn sm" onclick="openDrawer()">查看过程</button></td></tr>
+            <tr><td class="num mono dim">T02</td><td><span class="tag">single</span></td><td class="strong">房东不退押金怎么办？</td>
+              <td><span class="tag ok">passed</span></td>
+              <td><div class="meter"><div class="bar-track"><div class="bar-fill" style="width:75%"></div></div><span class="val mono">0.75</span></div></td>
+              <td><div class="meter"><div class="bar-track"><div class="bar-fill" style="width:67%"></div></div><span class="val mono">0.67</span></div></td>
+              <td class="num mono">4</td><td><button class="btn sm" onclick="openDrawer()">查看过程</button></td></tr>
+            <tr><td class="num mono dim">T03</td><td><span class="tag">multi</span></td><td class="strong">父亲生前立了两份遗嘱，内容冲突，以哪份为准？</td>
+              <td><span class="tag bad">degraded</span></td>
+              <td><div class="meter"><div class="bar-track"><div class="bar-fill" style="width:50%"></div></div><span class="val mono">0.50</span></div></td>
+              <td><div class="meter"><div class="bar-track"><div class="bar-fill" style="width:50%"></div></div><span class="val mono">0.50</span></div></td>
+              <td class="num mono">6</td><td><button class="btn sm" onclick="openDrawer()">查看过程</button></td></tr>
+            <tr><td class="num mono dim">T04</td><td><span class="tag">unanswerable</span></td><td class="strong">我能不能因为邻居太吵起诉他赔偿精神损失？</td>
+              <td><span class="tag warn">待人工复核</span></td>
+              <td><div class="meter"><div class="bar-track"><div class="bar-fill" style="width:0%"></div></div><span class="val mono">—</span></div></td>
+              <td><div class="meter"><div class="bar-track"><div class="bar-fill" style="width:0%"></div></div><span class="val mono">—</span></div></td>
+              <td class="num mono">2</td><td><button class="btn sm" onclick="openDrawer()">查看过程</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 可视化面板 ======================= -->
+  <section id="tab-dash" class="tab-panel">
+    <div class="card">
+      <div class="card-head">
+        <h2>批次总览</h2>
+        <span class="hint">批次 EVAL-20261223-01 · 案例测试集 v2 · auto · 已完成</span>
+      </div>
+      <div class="grid grid-4">
+        <div class="stat accent"><div class="label">综合合格率</div><div class="value">67.0%</div><div class="foot">65 / 97（剔待核 3 题）</div></div>
+        <div class="stat"><div class="label">完成率</div><div class="value">71.0%</div><div class="foot">71 / 100</div></div>
+        <div class="stat"><div class="label">平均作答成本</div><div class="value">3.4 轮</div><div class="foot">12,800 tokens · 18.6s / 题</div></div>
+        <div class="stat"><div class="label">执行失败率</div><div class="value">6.0%</div><div class="foot">6 题（与答错分开统计）</div></div>
+      </div>
+    </div>
+
+    <div class="grid grid-3" style="margin-top:12px">
+      <div class="card chart-card">
+        <h3>按题型通过率</h3>
+        <div class="hbar"><span>单条检索 single</span><div class="track"><div class="fill ok" style="width:74%"></div></div><span class="mono">74%</span></div>
+        <div class="hbar"><span>跨条综合 multi</span><div class="track"><div class="fill" style="width:58%"></div></div><span class="mono">58%</span></div>
+        <div class="hbar"><span>无答案 unanswerable</span><div class="track"><div class="fill warn" style="width:83%"></div></div><span class="mono">83%</span></div>
+        <div class="hbar"><span>寒暄 smalltalk</span><div class="track"><div class="fill info" style="width:100%"></div></div><span class="mono">100%</span></div>
+      </div>
+      <div class="card chart-card">
+        <h3>失败类型分布</h3>
+        <div class="hbar"><span>model 模型答错</span><div class="track"><div class="fill bad" style="width:52%"></div></div><span class="mono">13</span></div>
+        <div class="hbar"><span>gate 门控降级</span><div class="track"><div class="fill warn" style="width:36%"></div></div><span class="mono">9</span></div>
+        <div class="hbar"><span>infra 基础设施</span><div class="track"><div class="fill info" style="width:24%"></div></div><span class="mono">6</span></div>
+        <div class="hbar"><span>info 信息不足</span><div class="track"><div class="fill" style="width:12%"></div></div><span class="mono">3</span></div>
+      </div>
+      <div class="card chart-card">
+        <h3>答案状态分布</h3>
+        <div class="stack">
+          <span style="width:71%; background:var(--ok)"></span>
+          <span style="width:10%; background:var(--warn)"></span>
+          <span style="width:13%; background:var(--bad)"></span>
+          <span style="width:6%; background:var(--info)"></span>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--ok)"></i>answered_ok 71</span>
+          <span><i style="background:var(--warn)"></i>待复核 10</span>
+          <span><i style="background:var(--bad)"></i>答错/降级 13</span>
+          <span><i style="background:var(--info)"></i>执行失败 6</span>
+        </div>
+        <div class="list-note">待人工复核题单列，不计入自动判定；执行失败与法律答案错误分开统计。</div>
+      </div>
+    </div>
+
+    <div class="grid grid-3" style="margin-top:12px">
+      <div class="card chart-card">
+        <h3>引用质量</h3>
+        <div class="hbar"><span>准确度 precision</span><div class="track"><div class="fill ok" style="width:82%"></div></div><span class="mono">0.82</span></div>
+        <div class="hbar"><span>覆盖度 recall</span><div class="track"><div class="fill" style="width:71%"></div></div><span class="mono">0.71</span></div>
+        <div class="hbar"><span>要点覆盖率 key_point</span><div class="track"><div class="fill info" style="width:67%"></div></div><span class="mono">0.67</span></div>
+        <div class="hbar"><span>负例命中率</span><div class="track"><div class="fill bad" style="width:8%"></div></div><span class="mono">0.08</span></div>
+      </div>
+      <div class="card chart-card">
+        <h3>历史批次通过率趋势</h3>
+        <svg viewBox="0 0 320 120" width="100%" height="120" role="img" aria-label="历史批次通过率折线图">
+          <line x1="24" y1="100" x2="310" y2="100" stroke="var(--line)"></line>
+          <line x1="24" y1="20" x2="24" y2="100" stroke="var(--line)"></line>
+          <polyline fill="none" stroke="var(--accent)" stroke-width="2"
+            points="32,76 92,68 152,56 212,60 272,44 304,38"></polyline>
+          <circle cx="32" cy="76" r="3" fill="var(--accent)"></circle>
+          <circle cx="92" cy="68" r="3" fill="var(--accent)"></circle>
+          <circle cx="152" cy="56" r="3" fill="var(--accent)"></circle>
+          <circle cx="212" cy="60" r="3" fill="var(--accent)"></circle>
+          <circle cx="272" cy="44" r="3" fill="var(--accent)"></circle>
+          <circle cx="304" cy="38" r="3" fill="var(--accent)"></circle>
+          <text x="30" y="114" font-size="10" fill="var(--dim)">11-20</text>
+          <text x="88" y="114" font-size="10" fill="var(--dim)">11-28</text>
+          <text x="148" y="114" font-size="10" fill="var(--dim)">12-05</text>
+          <text x="208" y="114" font-size="10" fill="var(--dim)">12-13</text>
+          <text x="268" y="114" font-size="10" fill="var(--dim)">12-20</text>
+        </svg>
+        <div class="hint">按批次完成时间排序，仅展示同等评测方式（auto）的批次</div>
+      </div>
+      <div class="card chart-card">
+        <h3>成本与耗时</h3>
+        <div class="grid grid-3" style="gap:8px">
+          <div class="stat"><div class="label">平均轮次</div><div class="value" style="font-size:18px">3.4</div></div>
+          <div class="stat"><div class="label">平均 tokens</div><div class="value" style="font-size:18px">12.8k</div></div>
+          <div class="stat"><div class="label">平均耗时</div><div class="value" style="font-size:18px">18.6s</div></div>
+        </div>
+        <div class="list-note">图表全部为手写 SVG/CSS，随亮/暗主题自适应，不引入新图表库。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 历史与报告 ======================= -->
+  <section id="tab-history" class="tab-panel">
+    <div class="card">
+      <div class="card-head">
+        <h2>历史批次</h2>
+        <span class="hint">刷新或重启服务后仍可回看；同一时间只有一个活跃批次</span>
+      </div>
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr><th>批次号</th><th>开始时间</th><th>测试集</th><th>方式</th><th class="num">题数</th><th>进度</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="mono">EVAL-20261223-01</td><td class="mono dim">2026-12-23 10:15</td>
+              <td>案例测试集 v2</td><td>auto</td><td class="num mono">100</td>
+              <td class="mono">100 / 100</td><td><span class="tag ok">已完成</span></td>
+              <td><button class="btn sm" onclick="showReport()">查看报告</button> <button class="btn sm" onclick="switchTab('run')">回看结果</button></td>
+            </tr>
+            <tr>
+              <td class="mono">EVAL-20261222-02</td><td class="mono dim">2026-12-22 16:40</td>
+              <td>案例测试集 v1.1</td><td>auto</td><td class="num mono">100</td>
+              <td class="mono">100 / 100</td><td><span class="tag ok">已完成</span></td>
+              <td><button class="btn sm" onclick="showReport()">查看报告</button> <button class="btn sm">下载 MD</button></td>
+            </tr>
+            <tr>
+              <td class="mono">EVAL-20261222-01</td><td class="mono dim">2026-12-22 11:05</td>
+              <td>案例测试集 v1.1</td><td>fabricate</td><td class="num mono">100</td>
+              <td class="mono">42 / 100</td><td><span class="tag warn">已中止</span></td>
+              <td><button class="btn sm" onclick="switchTab('run')">续跑</button> <button class="btn sm">删除</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="reportCard" class="card">
+      <div class="card-head">
+        <h2>MD 结果报告</h2>
+        <span class="row" style="gap:8px">
+          <span class="hint">reports/eval-case_testset_v2-2026-12-23.md</span>
+          <button class="btn sm">下载 MD</button>
+          <button class="btn sm primary" onclick="openModal()">模型分析</button>
+        </span>
+      </div>
+      <div class="md-preview">
+        <h4>质量评测报告 · 案例测试集 v2（auto）</h4>
+        <p class="dim small">批次 EVAL-20261223-01 · 2026-12-23 10:15 · 100 题 · 模型 nvidia/nemotron-3-ultra-550b-a55b</p>
+        <h5>一、总体指标</h5>
+        <table>
+          <thead><tr><th>指标</th><th>数值</th><th>分母 / 说明</th></tr></thead>
+          <tbody>
+            <tr><td>完成率 completion_rate</td><td class="mono">71.0%</td><td>passed 71 / n 100</td></tr>
+            <tr><td>综合合格率 overall_ok_rate</td><td class="mono">67.0%</td><td>65 / 97（剔除待人工核 3）</td></tr>
+            <tr><td>引用准确度 citation_precision</td><td class="mono">0.82</td><td>均值（有引用题）</td></tr>
+            <tr><td>引用覆盖度 citation_recall</td><td class="mono">0.71</td><td>均值（有 gold 题）</td></tr>
+            <tr><td>要点覆盖率 key_point_rate</td><td class="mono">0.67</td><td>均值（有要点题）</td></tr>
+          </tbody>
+        </table>
+        <h5>二、按题型</h5>
+        <table>
+          <thead><tr><th>题型</th><th>题数</th><th>通过率</th><th>合格率</th></tr></thead>
+          <tbody>
+            <tr><td>single</td><td>60</td><td>74%</td><td>70%</td></tr>
+            <tr><td>multi</td><td>24</td><td>58%</td><td>54%</td></tr>
+            <tr><td>unanswerable</td><td>12</td><td>83%</td><td>83%</td></tr>
+            <tr><td>smalltalk</td><td>4</td><td>100%</td><td>100%</td></tr>
+          </tbody>
+        </table>
+        <h5>三、失败题附录</h5>
+        <ul>
+          <li>T03（multi）：门控降级 · 引用覆盖度 0.50 · 要点缺失 1 条</li>
+          <li>T17（single）：模型答错 · 触碰负例 1 条</li>
+          <li>T41（single）：执行失败（超时）· 不计入答错</li>
+        </ul>
+        <h5>四、模型分析（待生成）</h5>
+        <p class="dim">点击右上角「模型分析」按钮，选择模型后生成分析并追加到本报告。</p>
+        <div id="analysisResult" class="hidden">
+          <h5>四、模型分析</h5>
+          <p><span class="tag ok">nvidia/nemotron-3-ultra-550b-a55b</span> <span class="dim small">生成于 2026-12-23 10:31</span></p>
+          <ul>
+            <li><strong>总体判断</strong>：单条检索类稳定（74%），跨条综合类仍是主要短板（58%），集中在多轮题的后半程引用遗漏。</li>
+            <li><strong>主要失分点</strong>：multi 类 10 题中 6 题未覆盖第 2 轮所需条文；3 题因门控降级丢失完整答案。</li>
+            <li><strong>可执行建议</strong>：优先回归 multi 类检索覆盖；关注 gate 降级原因（轮次/重复指纹）；核对 2 道待人工复核题的判分口径。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 逐题过程抽屉 -->
+<div class="drawer-mask" id="drawerMask" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer" aria-label="逐题过程详情">
+  <div class="drawer-head">
+    <div>
+      <span class="strong">T01 · 逐题过程</span>
+      <span class="tag ok" style="margin-left:8px">passed</span>
+    </div>
+    <button class="btn sm" onclick="closeDrawer()">关闭</button>
+  </div>
+  <div class="drawer-body">
+    <h3>问题</h3>
+    <p class="small">我13岁的儿子偷用我的手机给游戏充了将近6000块，半小时内分四次付的，我能把钱要回来吗？</p>
+
+    <div class="grid grid-3" style="margin-top:14px">
+      <div class="stat"><div class="label">引用准确度</div><div class="value" style="font-size:18px">0.91</div></div>
+      <div class="stat"><div class="label">引用覆盖度</div><div class="value" style="font-size:18px">1.00</div></div>
+      <div class="stat"><div class="label">要点覆盖</div><div class="value" style="font-size:18px">1.00</div></div>
+    </div>
+
+    <h3 style="margin-top:20px">关键过程时间线</h3>
+    <ol class="timeline">
+      <li>
+        <div class="step-title">意图识别 <span class="dim small" style="font-weight:400">· 0.02s</span></div>
+        <div class="step-body">类别 single · 识别为民事法律问题 · 需检索法条</div>
+      </li>
+      <li>
+        <div class="step-title">计划检索 <span class="dim small" style="font-weight:400">· 0.01s</span></div>
+        <div class="step-body">查询：「限制民事行为能力人 大额充值」「未成年人 网络消费 返还」</div>
+      </li>
+      <li>
+        <div class="step-title">检索与证据池 <span class="dim small" style="font-weight:400">· 0.84s</span></div>
+        <div class="step-body">BM25 + 向量召回，精排 top-10；入证据池：第19条、第145条、第157条、第144条、第1188条（含原文摘要）</div>
+      </li>
+      <li>
+        <div class="step-title">提交答案 <span class="dim small" style="font-weight:400">· 6.10s</span></div>
+        <div class="step-body">引用 3 条：第19条、第145条、第157条；回答 412 字</div>
+      </li>
+      <li>
+        <div class="step-title">验收 <span class="dim small" style="font-weight:400">· 0.03s</span></div>
+        <div class="step-body">条号锚定通过 · 数值锚定通过 · 未触发废止守卫 · checks: [ok]</div>
+      </li>
+      <li>
+        <div class="step-title">最终交付 <span class="dim small" style="font-weight:400">· 0.00s</span></div>
+        <div class="step-body">状态 passed · 3 轮 · 11,240 tokens · 7.0s · trace_id: tr_9f2a…</div>
+      </li>
+    </ol>
+
+    <h3 style="margin-top:16px">判分依据</h3>
+    <dl class="kv">
+      <dt>标准条号</dt><dd class="mono">第19条、第145条、第157条</dd>
+      <dt>引用命中</dt><dd>第19条 ✓ · 第145条 ✓ · 第157条 ✓（召回 3/3）</dd>
+      <dt>必含要点</dt><dd>4 / 4 命中：限制民事行为能力人 / 效力待定 / 拒绝追认→无效→返还 / 30日催告期</dd>
+      <dt>禁止出现</dt><dd>0 命中（未触碰负例）</dd>
+      <dt>综合结论</dt><dd><span class="tag ok">合格 ok=true</span></dd>
+    </dl>
+
+    <h3 style="margin-top:16px">最终答案（节选）</h3>
+    <p class="small dim">可以主张返还。13 岁属于限制民事行为能力人（《民法典》第19条），半小时内 4 次支付近 6000 元明显超出其年龄、智力相适应的范围，其独立实施的民事法律行为效力待定（第145条第1款）；法定代理人拒绝追认的，该行为确定无效，应当返还（第157条）……</p>
+  </div>
+</aside>
+
+<!-- 模型分析弹窗 -->
+<div class="modal-mask" id="modalMask" onclick="if(event.target===this) closeModal()">
+  <div class="modal" role="dialog" aria-label="模型分析">
+    <div class="card-head">
+      <h2>模型分析</h2>
+      <button class="btn sm" onclick="closeModal()">关闭</button>
+    </div>
+    <p class="small dim" style="margin-bottom:12px">用所选模型对本批报告做解读（总体结论、主要失分点、改进建议），结果会追加到 MD 报告；不参与指标与门控。</p>
+
+    <label class="field" for="modelSel">选择模型</label>
+    <select id="modelSel" class="select" onchange="toggleCustom()">
+      <option value="nvidia">nvidia/nemotron-3-ultra-550b-a55b（当前默认 · NVIDIA）</option>
+      <option value="gemini">gemini-4-hydrogen（已保存密钥 · Google）</option>
+      <option value="custom">自定义模型（手动填写 URL / API Key）</option>
+    </select>
+
+    <div id="customBox" class="hidden" style="margin-top:12px">
+      <div class="grid grid-3">
+        <div><label class="field" for="cBase">Base URL</label><input id="cBase" class="input" placeholder="https://…/v1"></div>
+        <div><label class="field" for="cModel">模型名</label><input id="cModel" class="input" placeholder="model-name"></div>
+      </div>
+      <div style="margin-top:10px"><label class="field" for="cKey">API Key</label><input id="cKey" class="input" type="password" placeholder="••••••••"></div>
+      <label class="small row" style="margin-top:8px; gap:6px">
+        <input type="checkbox" id="saveKey" checked> 保存为我的密钥（AES-GCM 加密，不回显，不进报告与日志）
+      </label>
+    </div>
+
+    <div class="row" style="margin-top:16px; justify-content:flex-end">
+      <button class="btn" onclick="alert('已发起最小连通性测试（复用 /api/models/test）')">测试连接</button>
+      <button class="btn" onclick="closeModal()">取消</button>
+      <button class="btn primary" onclick="runAnalysis()">开始分析</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  function switchTab(name, btn) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    else document.querySelector(`.tabs button[data-tab="${name}"]`).classList.add('active');
+    if (name === 'history') showReport();
+  }
+  function toggleTheme() {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  }
+  function showPreview() {
+    document.getElementById('previewBox').classList.remove('hidden');
+    document.getElementById('errorBox').classList.add('hidden');
+  }
+  function hidePreview() { document.getElementById('previewBox').classList.add('hidden'); }
+  function confirmImport() {
+    hidePreview();
+    alert('已导入并生成测试集「案例测试集 v2（导入）」');
+  }
+  function showErrorDemo() {
+    document.getElementById('previewBox').classList.add('hidden');
+    document.getElementById('errorBox').classList.remove('hidden');
+  }
+  function openDrawer() {
+    document.getElementById('drawerMask').classList.add('open');
+    document.getElementById('drawer').classList.add('open');
+  }
+  function closeDrawer() {
+    document.getElementById('drawerMask').classList.remove('open');
+    document.getElementById('drawer').classList.remove('open');
+  }
+  function openModal() { document.getElementById('modalMask').classList.add('open'); }
+  function closeModal() { document.getElementById('modalMask').classList.remove('open'); }
+  function toggleCustom() {
+    const custom = document.getElementById('modelSel').value === 'custom';
+    document.getElementById('customBox').classList.toggle('hidden', !custom);
+  }
+  function runAnalysis() {
+    closeModal();
+    document.getElementById('analysisResult').classList.remove('hidden');
+    showReport();
+  }
+  function showReport() {
+    const el = document.getElementById('reportCard');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+</script>
+</body>
+</html>
