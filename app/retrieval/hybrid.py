@@ -132,9 +132,10 @@ class ChapterRecallSettings:
     top_terms: int = 6           # 章内谱签名取前 N 个词
     df_cap: float = 0.05         # 章内词的 DF 上限（占语料比例）；超过即视为通用词丢弃
     weight: float = 1.0          # 章通道在 RRF 里的权重（1.0 = 与 BM25 主路等权）
+    head: int = 0                # 仅合并预排前 N 名可获章加分，0 沿用整路召回
 
     def describe(self) -> dict:
-        return {
+        settings = {
             "enabled": self.enabled,
             "min_strength": self.min_strength,
             "min_cover": self.min_cover,
@@ -142,6 +143,9 @@ class ChapterRecallSettings:
             "df_cap": self.df_cap,
             "weight": self.weight,
         }
+        if self.head:
+            settings["head"] = self.head
+        return settings
 
 
 def _as_float(value: object, default: float, lo: float, hi: float) -> float:
@@ -154,12 +158,12 @@ def _as_float(value: object, default: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 
 
-def _as_int(value: object, default: int, lo: int, hi: int) -> int:
+def _as_int(value: object, default: int, lo: int, hi: int | None = None) -> int:
     try:
         n = int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return default
-    return max(lo, min(hi, n))
+    return max(lo, min(hi, n) if hi is not None else n)
 
 
 def chapter_recall_settings(cfg: object | None = None) -> ChapterRecallSettings:
@@ -190,8 +194,9 @@ def chapter_recall_settings(cfg: object | None = None) -> ChapterRecallSettings:
     env_w = os.getenv("CIVIL_QA_CHAPTER_RECALL_WEIGHT")
     if env_w is not None:
         w = _as_float(env_w, w, 0.0, 5.0)
+    head = _as_int(os.getenv("CIVIL_QA_CHAPTER_RECALL_HEAD", "0"), 0, 0) if enabled else 0
     return ChapterRecallSettings(
-        enabled=enabled, min_strength=ms, min_cover=mc, top_terms=tt, df_cap=dc, weight=w
+        enabled=enabled, min_strength=ms, min_cover=mc, top_terms=tt, df_cap=dc, weight=w, head=head
     )
 
 
@@ -606,9 +611,30 @@ class Retriever:
         # `fused` / `sources` / `ranks` 与改动前逐位相同。
         chapter_meta: dict = {"chapter_recall": False}
         if self._chapter_recall.enabled and self._chapter_sig is not None:
+            head = self._chapter_recall.head
+            # 限额时隔离试算的章来源和特征，避免浅拷贝污染未获加分的原命中。
+            trial = fused.copy() if head else fused
+            chapter_sources = {} if head else sources
+            chapter_ranks = {} if head else ranks
             chapter_meta = self._inject_chapter_recall(
-                query, intent, fused, sources, ranks, depth, pool
+                query, intent, trial, chapter_sources, chapter_ranks, depth, pool
             )
+            if head:
+                chapter_meta["chapter_recall_promoted"] = 0
+                if chapter_ranks and self._chapter_recall.weight > 0:
+                    # 保留原章内名次，失效条文不占名额。稳定排序让同分沿用两路合并顺序。
+                    scores = {
+                        d: score * self._prior(self.by_id[d], intent, use_domain_prior)
+                        for d, score in trial.items()
+                        if d in self.by_id and (allowed is None or d in allowed)
+                    }
+                    for doc_id in sorted(scores, key=scores.__getitem__, reverse=True)[:head]:
+                        if doc_id not in chapter_ranks:
+                            continue
+                        fused[doc_id] = trial[doc_id]
+                        sources.setdefault(doc_id, set()).update(chapter_sources[doc_id])
+                        ranks.setdefault(doc_id, {}).update(chapter_ranks[doc_id])
+                        chapter_meta["chapter_recall_promoted"] += 1
 
         # 显式条号通道：用户/模型点名「第X条」，该条必须进候选并置顶
         explicit: list[SearchHit] = []

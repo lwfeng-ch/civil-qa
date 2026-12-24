@@ -18,9 +18,12 @@
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from app.config import Config, load_config
+from app.corpus.parser import Article
 from app.retrieval.hybrid import (
     CHAPTER_RECALL_ENV,
     ChapterRecallSettings,
@@ -31,6 +34,7 @@ from app.retrieval.hybrid import (
     chapter_recall_settings,
     chapter_title,
 )
+from app.retrieval.understanding import QueryIntent
 
 # T25 = 「1998 年借出去的钱，去年才起诉，对方说超过 20 年最长保护期」
 # 这是本轮根因题：analyze() 正确给出 chapters=['诉讼时效']，但 BM25 top10 全是无关法域。
@@ -481,3 +485,76 @@ def test_health_reports_disabled_when_off(index_ready, monkeypatch):
     h = Retriever(load_config()).health
     assert h["chapter_recall"]["enabled"] is False
     assert h["chapter_recall_last"] == {}
+
+
+# ---------------- 章加分限额只看合并预排 ----------------
+
+
+def _head_case(monkeypatch, tmp_path, head, *, enabled=True):
+    monkeypatch.setenv(CHAPTER_RECALL_ENV, "1" if enabled else "0")
+    monkeypatch.setenv("CIVIL_QA_CHAPTER_RECALL_WEIGHT", "1")
+    if head is None:
+        monkeypatch.delenv("CIVIL_QA_CHAPTER_RECALL_HEAD", raising=False)
+    else:
+        monkeypatch.setenv("CIVIL_QA_CHAPTER_RECALL_HEAD", head)
+    cfg = Config()
+    cfg.corpus.index_dir = str(tmp_path)
+    articles = [Article("测试法", "测试法", n, str(n), "条文") for n in range(1, 8)]
+    articles[2].chapter = "仓储合同"
+    intent = QueryIntent("测试", chapters=["仓储合同"], chapter_scores={"仓储合同": 2.0})
+    r = Retriever(cfg, articles)
+
+    # 2、3 的两路名次分别是 (4, 2)、(2, 4)，原始融合分相同，只有 3 获章先验。
+    def bm25(query, top_k, allowed=None):
+        order = [1, 4, 7, 2] if query == intent.question else [5, 2, 6, 3]
+        return [(articles[n - 1].id, 10.0 - i) for i, n in enumerate(order)
+                if allowed is None or articles[n - 1].id in allowed][:top_k]
+
+    monkeypatch.setattr(r.bm25, "search", bm25)
+    r.vector = SimpleNamespace(search=lambda query, top_k: [(articles[0].id, 1.0), (articles[2].id, 0.5)])
+    return r, intent
+
+
+def test_chapter_head_only_applies_to_merged_top_n(monkeypatch, tmp_path):
+    off, intent = _head_case(monkeypatch, tmp_path, "2", enabled=False)
+    base = off.search(intent.question, intent=intent)
+    assert "head" not in off.health["chapter_recall"]
+    assert off.health["chapter_recall_last"] == {}
+
+    r, intent = _head_case(monkeypatch, tmp_path, "2")
+    hits = r.search(intent.question, intent=intent)
+    # 1 只命中原两路也占一个名额。2 保留原分、来源、特征和次序，章独有的 5、6 不入池。
+    assert [h.article.article_no for h in hits] == [3, 1, 4, 7, 2]
+    assert hits[1:] == [h for h in base if h.article.article_no != 3]
+    assert hits[0].source == "chapter+vector"
+    assert hits[0].features["chapter_rank"] == 4
+    assert hits[0].features["chapter"] == 7.0
+    assert hits[0].score == pytest.approx((1 / 62 + 1 / 64) * 1.3)
+    assert r.health["chapter_recall"]["head"] == 2
+    assert r.health["chapter_recall_last"]["chapter_recall_promoted"] == 1
+
+
+def test_chapter_head_ties_follow_base_order_without_prior(monkeypatch, tmp_path):
+    r, intent = _head_case(monkeypatch, tmp_path, "2")
+    hits = r.search(intent.question, intent=intent, use_domain_prior=False)
+    assert [h.article.article_no for h in hits if "chapter" in h.source] == [2]
+
+
+def test_chapter_head_filters_expired_before_cut_and_keeps_explicit_prefix(monkeypatch, tmp_path):
+    r, intent = _head_case(monkeypatch, tmp_path, "6")
+    r.articles[4].status = "已废止"
+    intent.explicit_articles = [7]
+    # 预排中 7 和 6 同分，7 先入池。若废止的 5 占位，6 会被挤到第七名。
+    hits = r.search(intent.question, top_k=8, intent=intent)
+    assert [h.article.article_no for h in hits] == [7, 3, 1, 2, 4, 6]
+    assert hits[0].source == "article_no" and hits[-1].source == "chapter"
+    assert hits[-1].features["chapter_rank"] == 3
+    assert r.search(intent.question, top_k=3, intent=intent) == hits[:3]
+
+
+@pytest.mark.parametrize("head", [None, "0", "-1", "bad"])
+def test_chapter_head_unlimited_fallback(monkeypatch, tmp_path, head):
+    r, intent = _head_case(monkeypatch, tmp_path, head)
+    hits = r.search(intent.question, intent=intent)
+    assert {h.article.article_no for h in hits if "chapter" in h.source} == {2, 3, 5, 6}
+    assert "head" not in r.health["chapter_recall"]
