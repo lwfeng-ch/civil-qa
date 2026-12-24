@@ -16,6 +16,7 @@ from ..auth.deps import (
     owner_cookie_kwargs,
 )
 from . import errors as _errors
+from . import evaluation
 from .admin import router as admin_router
 from .audit import router as audit_router
 from .auth import router as auth_router
@@ -31,7 +32,8 @@ from .users import router as users_router
 ROOT = Path(__file__).resolve().parent.parent.parent
 DIST = ROOT / "web" / "dist"
 
-app = FastAPI(title="民法典民事法律智能问答系统", version="0.3.0")
+app = FastAPI(title="民法典民事法律智能问答系统", version="0.3.0", lifespan=evaluation.lifespan)
+app.include_router(evaluation.router)
 
 app.add_middleware(
     CORSMiddleware,

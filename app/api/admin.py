@@ -274,15 +274,40 @@ def eval_run(mode: str = "normal") -> StreamingResponse:
             q.put({"type": "row", "data": row})
 
         def work() -> None:
+            from ..eval_worker import EVAL_LOCK, execution_config
+            from ..guard import BreakerDriver, breaker
+            from ..loop.driver import FakeDriver, build_driver
+            from ..loop.engine import Engine
+            from .evaluation import service
+
+            acquired = False
             try:
+                workbench = service()
+                workbench.recover()
+                acquired = EVAL_LOCK.acquire(False)
+                if not acquired or workbench.closing.is_set():
+                    q.put({"type": "error", "code": "busy", "message": "评测服务忙碌"})
+                    return
+
+                def checked_engine(selected):
+                    selected = selected or "auto"
+                    with _config_lock():
+                        cfg, _ = execution_config(selected)
+                        driver = build_driver(cfg) if selected == "auto" else FakeDriver(mode=selected)
+                        if selected == "auto" and cfg.guard.enabled:
+                            driver = BreakerDriver(driver, breaker())
+                        return Engine(cfg, retriever=_retriever(), driver=driver)
+
                 with _lock:
-                    summary = run_eval(_cfg(), mode, on_row=progress, engine_factory=_make_engine)
+                    summary = run_eval(_cfg(), mode, on_row=progress, engine_factory=checked_engine)
                 q.put({"type": "summary", "data": summary})
             except ServiceDegraded:
                 q.put({"type": "error", "code": "llm_breaker", "message": "模型服务已熔断"})
-            except Exception as e:  # noqa: BLE001
-                q.put({"type": "error", "message": str(e)})
+            except Exception:  # noqa: BLE001
+                q.put({"type": "error", "message": "评测失败，请检查模型绑定或运行环境"})
             finally:
+                if acquired:
+                    EVAL_LOCK.release()
                 q.put(None)
 
         threading.Thread(target=work, daemon=True).start()
