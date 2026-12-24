@@ -492,6 +492,108 @@ class Verifier:
         ever_searched: bool,
         question: str = "",
     ) -> VerdictResult:
+        result = self._verify_quality(answer, evidence_ids, ever_searched, question)
+        if not result.passed:
+            return result
+
+        from .. import consultation
+
+        facts, plan = consultation.enabled("facts"), consultation.enabled("plan")
+        trial = consultation.trial_enabled()
+        if not trial and not (result.citations and (facts or plan)):
+            return result
+
+        # 金额重拟、范围限定均可能换稿，只审核最后返回的正文与展示引文。
+        if trial:
+            from .legal_rules import catalog, matches_source
+
+            managed = {rule.source_id: rule for rule in catalog(trial=True)}
+        cited = {}
+        for citation in result.citations:
+            key = citation.article_id
+            article = self.retriever.get(key)
+            if (key in evidence_ids and article is not None and article.id == key
+                    and getattr(article, "status", None) == "现行有效" and article.text.strip()):
+                if trial and key in managed and not matches_source(managed[key], article):
+                    continue
+                cited[key] = article
+        turns = consultation.user_turns(question)
+        feedback = ""
+        if facts and result.citations:
+            from .consultation_facts import review_facts
+
+            step = "consultation_facts"
+            feedback = review_facts(turns, result.answer, cited)
+        if plan and result.citations and not feedback:
+            from .consultation_plan import review_plan
+
+            step = "consultation_plan"
+            feedback = review_plan(turns, result.answer, cited, len(result.citations))
+        if trial and not feedback:
+            from .legal_rule_trial import review_trial
+
+            step = "legal_rules"
+            feedback = review_trial(turns, result.answer, cited)
+            # 同稿只删掉局部错引时，不能让另一句的正确引文替它背书。
+            if not feedback and result.stripped and _strip_refs(answer, result.stripped).strip() == result.answer:
+                feedback = review_trial(turns, answer, cited)
+        if feedback:
+            result.step = step
+            result.checks.append(step)
+            result.status = "retry"
+            result.feedback = "［验收反馈］" + feedback
+        return result
+
+    def _verify_quality(
+        self, answer: str, evidence_ids: set[str], ever_searched: bool, question: str
+    ) -> VerdictResult:
+        result = self._verify_once(answer, evidence_ids, ever_searched, question)
+        from ..answer_quality import STAGES, stage
+
+        if result.passed and result.citations and stage() in ("facts", "all"):
+            from ..answer_quality import consistency_feedback, qualify_scope
+
+            # 只看最终实际引用的现行正文。候选改写不沿用原稿的通过判定。
+            texts = {}
+            for citation in result.citations:
+                key = citation.article_id
+                article = self.retriever.get(key)
+                if article is not None and article.id == key and getattr(article, "status", None) == "现行有效":
+                    texts[key] = article.text
+            feedback = consistency_feedback(result.answer, bool(result.stripped), texts)
+            if not feedback:
+                qualified, feedback = qualify_scope(question, result.answer, texts)
+                if qualified:
+                    return self._verify_once(qualified, evidence_ids, ever_searched, question)
+            if feedback:
+                result.status = "retry"
+                result.step = "consistency"
+                result.checks.append("consistency_repair")
+                result.feedback = "［验收反馈］" + feedback
+                return result
+        if not ever_searched or "amount_unverified" not in result.checks:
+            return result
+
+        from .amount import CAP, PENALTY, deposit_draft
+
+        # 仅对有有效引用的金额退稿另拟一份，零引用补救和其他失败出口保持原样。
+        if stage() not in STAGES[2:] or not {CAP, PENALTY} <= evidence_ids:
+            return result
+        texts = {}
+        for key in (CAP, PENALTY):
+            article = self.retriever.get(key)
+            if article is None or article.id != key or article.status != "现行有效":
+                return result
+            texts[key] = article.text
+        draft = deposit_draft(question, texts)
+        if not draft:
+            return result
+        # 只重提一次，不能沿用退稿的锚定结果，也不能在新稿未通过时回填旧稿。
+        return self._verify_once(draft, evidence_ids, ever_searched, question)
+
+    def _verify_once(
+        self, answer: str, evidence_ids: set[str], ever_searched: bool, question: str
+    ) -> VerdictResult:
         res = VerdictResult(status="retry", answer=answer)
         # 三层核验需要「剥离悬空引用之前」的原文：只有原文在，才能区分
         # 「改了结论」（正当修法）与「只删引用、结论一字未动」（掩盖错误）。
@@ -574,6 +676,41 @@ class Verifier:
             answer = _strip_refs(answer, raws)
             res.answer = answer
 
+        from ..answer_quality import enabled as quality_enabled
+        amount_check = self.cfg.number_anchor and quality_enabled() and "定金" in (question or "")
+        if amount_check and not report.ok and report.missing_numbers:
+            from .amount import is_deposit_request
+            if is_deposit_request(question):
+                # 保留原数字阻断，同时让引擎看见零引用，补引后仍需重走完整核验。
+                res.step = "no_citation"
+                res.missing_numbers = list(report.missing_numbers)
+                res.checks.extend(["no_citation", "number_anchor_failed"])
+                res.feedback = "［验收反馈］请补充池内定金上限和返还规则的引用，保留可核算式后重新提交。"
+                return res
+        if report.ok and amount_check:
+            from .amount import CAP, PENALTY, verify_amount
+            from .anchor import check_numbers
+
+            cited = {chk.ref.id for chk in report.ok if chk.ref.id}
+            texts = {
+                key: article.text for key in (cited | {CAP, PENALTY}) & evidence_ids
+                if (article := self.retriever.get(key)) is not None
+            }
+            proof = verify_amount(question, answer, texts, cited)
+            if proof is not None:
+                residual, error = proof
+                if error:
+                    res.step = "number_anchor"
+                    res.checks.append("amount_unverified")
+                    if report.missing_numbers:
+                        res.missing_numbers = list(report.missing_numbers)
+                        res.checks.append("number_anchor_failed")
+                    res.feedback = "［验收反馈］" + error
+                    return res
+                report.missing_numbers = check_numbers(
+                    residual, [texts[k] for k in cited if k in texts], question=question
+                )
+
         if report.missing_numbers:
             res.step = "number_anchor"
             nums = "、".join(report.missing_numbers)
@@ -615,7 +752,10 @@ class Verifier:
         # 修法：按 `ref.id`（法名+条号）保序去重后再比上限。`refs:N` 作为信息项保持原样
         # （它记录全部写法，§3.4 已定案）；编造条号（blocking）与悬空（dangling）都在本段
         # 之前分流，不受影响；同一法条被引多次本身也不该算「罗列式引用」。
-        if self.cfg.max_refs:
+        from .. import consultation
+
+        plan = consultation.enabled("plan")
+        if self.cfg.max_refs or plan:
             seen_ids: set[str] = set()
             distinct = []
             for chk in report.ok:
@@ -626,6 +766,25 @@ class Verifier:
                 distinct.append(chk)
         else:
             distinct = list(report.ok)
+
+        if plan:
+            from .consultation_plan import capacity, lost_support
+
+            # 引擎依赖 too_many_refs:N 统计连续超限，剥离引文不能覆盖该诊断。
+            limit = capacity(self.cfg)
+            if len(distinct) > limit:
+                res.step = "too_many_refs" if self.cfg.max_refs and len(distinct) > self.cfg.max_refs else "citation_display"
+                res.checks.append(f"{res.step}:{len(distinct)}")
+                res.feedback = (
+                    f"［验收反馈］当前引用 {len(distinct)} 条，可展示上限 {limit} 条。"
+                    "请合并重复依据，同时收窄主张与引用，不得只删标注。保留决定性例外，说明未覆盖项并引导拆问。"
+                )
+                return res
+            if res.stripped and lost_support(original_answer, res.stripped):
+                res.step = "consultation_plan"
+                res.checks.append(res.step)
+                res.feedback = "［验收反馈］主张依赖的引文被剥离。请补齐有效依据或一并收窄主张。"
+                return res
 
         if self.cfg.max_refs and len(distinct) > self.cfg.max_refs:
             over = [c.ref.raw for c in distinct]
