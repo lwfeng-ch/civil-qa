@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
+from .. import consultation
 from ..config import Config
 from ..corpus.parser import Article, load_jsonl
 from ..observe import span as obs_span
@@ -541,7 +542,7 @@ class Retriever:
             ranks.setdefault(doc_id, {})["bm25_rank"] = rank
             ranks[doc_id]["bm25"] = round(s, 4)
 
-        if self.vector is not None and time.time() >= self._vector_down_until:
+        if self.vector is not None and time.time() >= self._vector_down_until and not consultation.expired():
             try:
                 vec = self.vector.search(query, top_k=depth)
                 # 成功即清除「当前不可用」的原因，否则一次瞬时抖动会让 degraded 永久为 True。
@@ -549,13 +550,14 @@ class Retriever:
                 self._degrade_reason.pop("vector", None)
             except Exception as e:  # noqa: BLE001
                 # 向量是可选层：端点抖动时本轮退回纯词法，不能让整次问答失败
-                self._vector_down_until = time.time() + self.cooldown_s
-                reason = f"search_failed: {type(e).__name__}"
-                self._degrade_reason["vector"] = reason
-                self._degrade_history["vector"] = f"{reason} @ {time.strftime('%H:%M:%S')}"
-                log.warning(
-                    "向量检索失败，%.0fs 内跳过向量层（仅用词法）：%s", self.cooldown_s, e
-                )
+                if not consultation.expired():
+                    self._vector_down_until = time.time() + self.cooldown_s
+                    reason = f"search_failed: {type(e).__name__}"
+                    self._degrade_reason["vector"] = reason
+                    self._degrade_history["vector"] = f"{reason} @ {time.strftime('%H:%M:%S')}"
+                    log.warning(
+                        "向量检索失败，%.0fs 内跳过向量层（仅用词法）：%s", self.cooldown_s, e
+                    )
                 vec = []
             for rank, (doc_id, s) in enumerate(vec, start=1):
                 if doc_id not in self.by_id:
@@ -632,7 +634,8 @@ class Retriever:
         # 在 top_k=10 时走精排、在 top_k=30 时跳过，前缀因此分裂（实测 30/30 题不一致）。
         # 进入条件只用承载候选通道的 pool：候选池本身够不够多是唯一真实的边界。
         # 精排对全池重新打分、返回全序，最终才 `hits[:top_k]`——这才是「top_k 只影响截断」。
-        if self.reranker is not None and len(hits) >= pool and time.time() >= self._rerank_down_until:
+        if (self.reranker is not None and len(hits) >= pool
+                and time.time() >= self._rerank_down_until and not consultation.expired()):
             # 送精排的候选数恒为 pool（不随 top_k 变化），保证归一化基准稳定。
             # 返回条数也恒为 len(cand)：精排必须交回**整个候选集**的全序，
             # 若按 top_k 截断，top_k=10 与 30 拿到的尾段不同，前缀又会被截断差异带偏。
@@ -663,14 +666,15 @@ class Retriever:
                     else:
                         self._degrade_reason.pop("rerank", None)
             except Exception as e:  # noqa: BLE001
-                self._rerank_down_until = time.time() + self.cooldown_s
-                reason = f"failed: {type(e).__name__}"
-                self._degrade_reason["rerank"] = reason
-                self._degrade_history["rerank"] = f"{reason} @ {time.strftime('%H:%M:%S')}"
-                log.warning(
-                    "NVIDIA 精排失败，%.0fs 内退回融合排序：%s", self.cooldown_s, e
-                )
-        elif self.reranker is not None:
+                if not consultation.expired():
+                    self._rerank_down_until = time.time() + self.cooldown_s
+                    reason = f"failed: {type(e).__name__}"
+                    self._degrade_reason["rerank"] = reason
+                    self._degrade_history["rerank"] = f"{reason} @ {time.strftime('%H:%M:%S')}"
+                    log.warning(
+                        "NVIDIA 精排失败，%.0fs 内退回融合排序：%s", self.cooldown_s, e
+                    )
+        elif self.reranker is not None and not consultation.expired():
             # 精排被跳过时也要记原因：候选不足、冷却窗、判别力不足三种
             if time.time() < self._rerank_down_until:
                 self._degrade_reason["rerank"] = "cooldown"
