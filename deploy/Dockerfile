@@ -19,28 +19,29 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# build-essential 只在装依赖时需要；jieba/numpy 有 wheel，保留最小集即可
-RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential curl \
- && rm -rf /var/lib/apt/lists/*
-
-# 依赖先于源码拷贝，改代码不触发重装（缓存层）
+# Linux x86_64 使用预编译的推理库。jieba 为纯 Python，无需系统编译器。
 COPY requirements.txt constraints.txt ./
-RUN pip install -r requirements.txt -c constraints.txt && apt-get purge -y build-essential && apt-get autoremove -y
+RUN pip install --timeout 90 --only-binary=onnxruntime,tokenizers,numpy -r requirements.txt -c constraints.txt && pip check
 
+# 只将公开检索资源放入该层。源码、版本或语料变化才需要重新生成。
+ENV CIVIL_QA_RETRIEVAL_PROFILE=onnx \
+    CIVIL_QA_ONNX_DIR=/opt/qa-retrieval \
+    OPENBLAS_NUM_THREADS=1 \
+    TOKENIZERS_PARALLELISM=false
 COPY pyproject.toml config.yaml ./
 COPY app ./app
+COPY scripts/build_retrieval.py ./scripts/
+COPY data/raw ./data/raw
+RUN python -m scripts.build_retrieval "$CIVIL_QA_ONNX_DIR"
+
 COPY scripts ./scripts
 
 # 前端产物：CI 里先在宿主机构建好 web/dist 再进镜像。
 # scripts/build_web.py 是为 Windows 中文路径准备的 workaround，容器内直接 npm ci && npm run build。
 COPY web/dist ./web/dist
 
-# 语料与索引：
-#   语料（data/raw/**）随镜像走，约 2.2MB，保证 ingest 可复现；
-#   索引（data/index/**）由 entrypoint 首次启动时构建（BM25-only 约 3 秒），
-#   这样镜像不必包含 25MB 的 vectors.npz，也不会把二进制入库。
-COPY data/raw ./data/raw
+# 公开语料与分词索引随镜像发布。SQLite 文件只在容器运行时创建。
+RUN python -m scripts.prepare_corpus lexical
 
 COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # 兜底去 CRLF：即使 .gitattributes 没生效（例如有人从 Windows 直接 scp 文件、
@@ -66,6 +67,6 @@ EXPOSE 8000
 
 # 平台会用自己的健康检查覆盖；本地 docker run 也有一个可用探针
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD curl -fsS "http://127.0.0.1:${PORT}/api/ready" || exit 1
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/api/ready',timeout=4).close()"
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

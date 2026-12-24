@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 容器入口：确保索引存在 → 起 uvicorn。
 #
-# 为什么在启动期建索引而不是打进镜像：
+# 本地量化模式在构建期预计算向量，运行时只生成 BM25 和 SQLite。
+# 以下为传统 NVIDIA 模式的启动策略：
 #   1) `data/index/*` 在 .gitignore 里，索引是「可由语料重建」的派生产物；
 #      把它塞进镜像等于把派生数据升格为源码，重建流程一旦改动两边就会不一致。
 #   2) BM25-only 建库实测 2.9 秒（3154 条 / 12MB 产物，2026-12-15 本机），
@@ -20,18 +21,23 @@ for f in articles.jsonl bm25.pkl corpus.db; do
   [ -f "data/index/$f" ] || need_index=1
 done
 
-if [ "$need_index" = "1" ]; then
-  echo "[entrypoint] 索引缺失，开始构建（BM25-only）…"
-  if [ "${BUILD_VECTORS:-0}" = "1" ] && [ -n "${NVIDIA_API_KEY:-}" ]; then
+if [ -f data/index/articles.jsonl ] && [ -f data/index/bm25.pkl ] && [ ! -e data/index/corpus.db ]; then
+  echo "[entrypoint] 复用预建法条和 BM25，仅创建 SQLite 语料库"
+  python -m scripts.prepare_corpus sqlite
+elif [ "$need_index" = "1" ]; then
+  echo "[entrypoint] 基础索引缺失，开始构建…"
+  if [ "${CIVIL_QA_RETRIEVAL_PROFILE:-}" = "onnx" ]; then
+    # 预建向量独立于临时 SQLite。禁止把 ingest 的临时开关传给服务进程。
+    CIVIL_QA_VECTOR=0 python -m app.cli ingest
+    echo "[entrypoint] 基础索引就绪，服务将读取镜像内的本地模型和向量"
+  elif [ "${BUILD_VECTORS:-0}" = "1" ] && [ -n "${NVIDIA_API_KEY:-}" ]; then
     echo "[entrypoint] BUILD_VECTORS=1 且存在 NVIDIA_API_KEY，将额外构建向量索引"
-    VECTOR_FLAG=""
+    python -m app.cli ingest
   else
-    # 向量索引构建要逐条调用 embedding 接口，冷启动期做这件事等于把首屏拖到分钟级
     export CIVIL_QA_VECTOR=0
-    VECTOR_FLAG="(BM25-only；向量层由 CIVIL_QA_VECTOR=0 关闭)"
+    python -m app.cli ingest
+    echo "[entrypoint] 建库完成 (BM25-only)"
   fi
-  python -m app.cli ingest
-  echo "[entrypoint] 建库完成 $VECTOR_FLAG"
 else
   echo "[entrypoint] 索引已就绪，跳过建库"
 fi

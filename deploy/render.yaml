@@ -47,11 +47,13 @@ services:
       # 让四个页面不可用。
       - key: CIVIL_QA_OBS
         value: "1"
-      # 0.1 CPU 下 jieba 建前缀树明显变慢，向量层留给专业档再开
+      # 权重与向量在构建期固化，实例重建不调用外部检索 API。
+      - key: CIVIL_QA_RETRIEVAL_PROFILE
+        value: onnx
       - key: CIVIL_QA_VECTOR
-        value: "0"
+        value: "1"
       - key: CIVIL_QA_RERANK
-        value: "0"
+        value: "1"
       # 登录/匿名 Cookie 加 Secure：Render 的所有 *.onrender.com 都强制 HTTPS，
       # 不加这一项的话会话 Cookie 会随明文 HTTP 请求发送。
       # 本地开发（http://127.0.0.1）必须保持 0，否则浏览器直接丢弃 Cookie、登录当场失效。

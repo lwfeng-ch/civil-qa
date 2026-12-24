@@ -53,6 +53,10 @@ tests/_tmp/
 # ---------- 版本控制、本地环境、依赖缓存 ----------
 .git/
 .github/
+.gstack/
+.claude/
+docs/
+devhub/
 .venv/
 venv/
 node_modules/
