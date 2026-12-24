@@ -63,10 +63,13 @@ const singleLawCount = computed(() =>
 const flow = computed(() => {
   const q = quality.value
   if (!q || q.available === false) return []
+  const fraction = (n, total) => total && n != null ? `${fmtInt(n)} / ${fmtInt(total)}` : '暂无样本'
+  const retry = q.retry_rate_denominator ? fmtPct(q.retry_rate) : '—'
+  const degrade = q.degrade_rate_denominator
   return [
-    { label: '提问数', value: fmtInt(q.total), foot: '近 24 小时已完成', hot: true },
-    { label: '未完整作答', value: fmtPct(q.degrade_rate), foot: `其中重试 ${fmtPct(q.retry_rate)}` },
-    { label: '查不到依据', value: fmtPct(q.refusal_rate), foot: `出错 ${fmtPct(q.error_rate)}` },
+    { label: '已结束请求', value: fmtInt(q.total), foot: `再次交卷 ${retry}（${fraction(q.retry_count, q.retry_rate_denominator)}）`, hot: true },
+    { label: '降级率', value: fmtPct(degrade ? q.degrade_rate : null), foot: `降级 / 可用请求　${fraction(q.status?.degraded, degrade)}` },
+    { label: '放弃作答率', value: fmtPct(q.total ? q.refusal_rate : null), foot: `放弃 ${fraction(q.status?.give_up, q.total)}，出错 ${fmtPct(q.total ? q.error_rate : null)}（${fraction(q.status?.error, q.total)}）` },
     {
       label: '响应时间 典型 / 较慢',
       value: `${fmtMs(q.latency_ms.p50)} / ${fmtMs(q.latency_ms.p95)}`,
@@ -226,7 +229,7 @@ async function retry() {
           <div
             class="pipeline"
             role="group"
-            :aria-label="`近 24 小时：提问 ${quality.total} 次，未完整作答 ${fmtPct(quality.degrade_rate)}，查不到依据 ${fmtPct(quality.refusal_rate)}，典型响应 ${fmtMs(quality.latency_ms.p50)}，较慢时 ${fmtMs(quality.latency_ms.p95)}`"
+            :aria-label="`近 24 小时，${flow.map(item => `${item.label} ${item.value}，${item.foot}`).join('，')}`"
           >
             <div v-for="s in flow" :key="s.label" class="stage" :class="{ hot: s.hot }">
               <div class="s-label">{{ s.label }}</div>
@@ -338,6 +341,8 @@ async function retry() {
 </template>
 
 <style scoped>
+.pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
+.pipeline .stage { min-width: 0; overflow-wrap: anywhere; }
 /* 编章分布的名称列：允许收缩 + 单行省略，否则超长司法解释名会把整行撑高。
    min-width:0 是 flex 子项能真正收缩的前提（默认 min-width:auto 会拒绝收缩）。 */
 .part-name {
