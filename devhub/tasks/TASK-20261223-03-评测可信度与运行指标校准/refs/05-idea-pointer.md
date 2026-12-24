@@ -1,0 +1,1 @@
+[IDEA-20261223-03 业务与架构诊断](../../../ideas/IDEA-20261223-03-业务与架构诊断/idea-info.md) · [诊断与优先级](../../../refs/PATHFINDER-2026-12-23/00-features.md) · [复算依据](../../../refs/PATHFINDER-2026-12-23/05-evidence.md)
