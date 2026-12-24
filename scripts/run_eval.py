@@ -248,7 +248,7 @@ DEGRADED_RATIO_LIMIT = 0.10
 def _item_degraded(row: dict) -> bool:
     """单题是否降级（从 row 上带的 health 快照判断）。"""
     h = row.get("retrieval_health") or {}
-    return bool(h.get("degraded")) if h else False
+    return h.get("degraded") is True if isinstance(h, dict) else h == "degraded"
 
 
 def _classify_degrade(per_item: list[dict]) -> dict:
@@ -262,6 +262,10 @@ def _classify_degrade(per_item: list[dict]) -> dict:
     n = len(per_item)
     degraded_ids = [r.get("id") for r in per_item if _item_degraded(r)]
     n_deg = len(degraded_ids)
+    n_unknown = sum(
+        not isinstance(h, dict) or type(h.get("degraded")) is not bool
+        for h in (r.get("retrieval_health") for r in per_item)
+    )
     ratio = (n_deg / n) if n else 0.0
     if n_deg == 0:
         verdict = "clean"
@@ -272,6 +276,7 @@ def _classify_degrade(per_item: list[dict]) -> dict:
     return {
         "n_items": n,
         "n_degraded_items": n_deg,
+        "n_unknown_items": n_unknown,
         "degraded_ratio": round(ratio, 4),
         "degraded_ids": degraded_ids,
         "verdict": verdict,
@@ -292,6 +297,8 @@ def _degrade_banner(summary: dict) -> list[str]:
     lines = [
         f"> 检索健康：n_degraded_items = {n_deg} / {n}（ratio = {ratio * 100:.1f}%）",
     ]
+    if cls.get("n_unknown_items"):
+        lines.append(f"> {cls['n_unknown_items']} 题缺少检索健康证据，跨批比较受限。")
     if cls.get("degraded_ids"):
         lines.append(f"> 降级题：{'、'.join(cls['degraded_ids'][:20])}"
                      + ("…" if len(cls["degraded_ids"]) > 20 else ""))
@@ -319,11 +326,11 @@ def _degrade_banner(summary: dict) -> list[str]:
 
     verdict = cls.get("verdict")
     if verdict == "clean":
-        lines.append("> 判定：**无降级题，数据可用于论文结论**。")
+        lines.append("> 逐题快照未记录降级。跨批比较还需核对检索配置、模型及题集版本。")
     elif verdict == "partial":
         lines += [
             f"> ⚠️ 判定：**含 {n_deg} 题降级（{ratio * 100:.1f}% ≤ {cls.get('limit', 0) * 100:.0f}%），"
-            "可用但必须在论文中标注这部分题的口径差异**。",
+            "比较时须标注这些题的检索条件差异**。",
         ]
     else:
         lines += [
@@ -385,6 +392,8 @@ def _add_quality_tiers(summary: dict, rows: list[dict]) -> None:
     summary["key_point_rate_in_passed"] = (
         round(sum(kp_passed) / len(kp_passed), 4) if kp_passed else None
     )
+    summary["gold_cover_in_passed_denominator"] = len(denom)
+    summary["key_point_in_passed_denominator"] = len(kp_passed)
     summary["n_with_gold"] = len(with_gold)
     summary["n_passed"] = len(passed)
     # 三层口径一句话说明，报告与 JSON 都带，避免被单看 completion_rate 误读
@@ -416,15 +425,21 @@ def _attribute_failures(summary: dict, rows: list[dict], trace_dir: str | Path =
     if not n:
         return
 
-    # 1) 默认按 checks 归类（保守，只能识别显式记录了错误的行）
+    # 以逐题执行判定为准。旧行缺少该字段时才退回终态判定。
+    def failed(row):
+        if "execution_failure" in row:
+            return row["execution_failure"] is True
+        return row.get("status") != "passed" and row.get("refusal_ok") is not True
+
+    def infrastructure(row):
+        text = " ".join(str(c) for c in (row.get("checks") or [])).lower()
+        return any(k in text for k in ("gate:transport_failure", "connecterror", "ssl", "timeout", "模型调用失败", "runner_error"))
+
     infra: list[str] = []
     other: list[str] = []
     for r in rows:
-        if r.get("status") == "passed":
-            continue
-        text = " ".join(str(c) for c in (r.get("checks") or [])).lower()
-        (infra if any(k in text for k in ("connecterror", "ssl", "timeout", "模型调用失败", "runner_error"))
-         else other).append(r.get("id"))
+        if failed(r):
+            (infra if infrastructure(r) else other).append(r.get("id"))
 
     # 2) 读 trace 修正：从 decision 事件里识别端点故障
     detail: dict[str, dict] = {}
@@ -445,13 +460,13 @@ def _attribute_failures(summary: dict, rows: list[dict], trace_dir: str | Path =
         if len(keys) == n:
             infra, other, detail = [], [], {}
             for sess, r in zip(keys, rows):
-                if r.get("status") == "passed":
+                if not failed(r):
                     continue
                 errs = [str(x.get("error") or "") for x in sessions[sess]
                         if x.get("event") == "decision" and x.get("valid") is False]
                 net = sum(1 for e in errs if "connecterror" in e.lower() or "ssl" in e.lower())
                 js = sum(1 for e in errs if "json" in e.lower())
-                if net > js:
+                if infrastructure(r) or net > js:
                     infra.append(r.get("id"))
                 else:
                     other.append(r.get("id"))
@@ -464,7 +479,7 @@ def _attribute_failures(summary: dict, rows: list[dict], trace_dir: str | Path =
         "infra_failure_ids": infra,
         "model_or_orchestration_ids": other,
         "per_item": detail,
-        "method": "trace_order_match（session 与题号按顺序对齐，仅供定位）",
+        "method": "trace_order_match（顺序对齐，仅供定位）" if detail else "逐题检查项",
         "note": (
             "`infra_failure_ids` 是模型/检索端点故障（网络、SSL、超时），"
             "不应算作系统能力缺陷；`model_or_orchestration_ids` 才是模型或编排层的问题。"
@@ -550,7 +565,7 @@ def _add_comparable_subset(summary: dict, rows: list[dict], items: list[dict]) -
 
     if legacy:
         note = (
-            "`comparable` 组的 gold/key_point 指标可直接用于论文；"
+            "`comparable` 组的标注与执行轮次一致。"
             "`multi_turn_mismatch` 组的这两项指标偏低是**口径错配**（标注按两轮、评测只跑首轮），"
             "不是答案质量问题——引用该组数字时必须同时说明这一点。"
             "该缺陷已在 app/eval.py 修复（turns 非空时逐轮执行），新数据不再需要拆分。"
@@ -635,8 +650,7 @@ def _add_over_cite_by_turn(summary: dict, rows: list[dict], max_refs: int) -> No
         f"三个口径并列：① `over_cite_rate`（最终 citations>3）= {cumulative}/{n}；"
         f"② `over_cite_rate_last_turn`（末轮 refs>3，与 max_refs 同对象）= {len(last_turn)}/{n}；"
         f"③ `over_cite_excess_rate`（citations > gold条数+1，真正的多余引用）= {len(excess)}/{n}。"
-        "本数据集 gold 均值 2.56/中位 3，阈值 3 偏严——"
-        "口径①会把「多引但 gold 引全」的合理补充计入，判断 v5 代价时以口径③为准。"
+        "口径①包含多引且引全标注依据的情形。是否冗余需结合实际论证复核。"
     )
     if max_refs:
         summary["max_refs"] = max_refs
@@ -733,15 +747,13 @@ def _add_overall_ok_ex_review(summary: dict, rows: list[dict]) -> None:
     review = [r for r in rows if r.get("answerable") is False and r.get("refusal_ok") is None]
     denom = n - len(review)
     ok_count = sum(1 for r in rows if r.get("ok"))
-    summary["overall_ok_rate_incl_review"] = summary.get("overall_ok_rate")
+    summary["overall_ok_rate_incl_review"] = round(ok_count / n, 4)
     summary["n_refusal_needs_review"] = len(review)
     summary["refusal_needs_review_ids"] = [r.get("id") for r in review]
     summary["overall_ok_rate_ex_review"] = round(ok_count / denom, 4) if denom else None
     summary["overall_ok_note"] = (
-        f"含待人工核题：{ok_count}/{n} = {summary.get('overall_ok_rate')}；"
-        f"剔除 {len(review)} 道待核题：{ok_count}/{denom} = {summary.get('overall_ok_rate_ex_review')}。"
-        "待核题是「应拒答但作了实质回答」——判据不可靠故不自动裁决，"
-        "但 `ok = bool(refusal_ok)` 会把它们计为失败，故两个口径并列。"
+        f"含待人工核题 {ok_count}/{n} = {summary['overall_ok_rate_incl_review']}。"
+        f"排除 {len(review)} 道待核题后的合格率为 {_fmt(summary['overall_ok_rate_ex_review'], 4)}（分母 {denom} 题）。"
     )
 
 
@@ -865,7 +877,13 @@ def print_token_budget(cfg, n_items: int, mode: str = "auto") -> None:
 
 
 def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
-    """生成论文可用的表格。数字全部来自 summary，不在这里重算。"""
+    """引用本批汇总值。旧快照缺少分母时按同批逐题记录补充有效样本数。"""
+    def denominator(key, alias=None):
+        counts = summary.get("denominators") or {}
+        if key in counts:
+            return counts[key]
+        return sum(r.get(key, r.get(alias)) is not None for r in rows) if rows else "—"
+
     lines = [f"# {title}", ""]
 
     # 代码状态自证：版本号 + 指纹 + 模型。只记版本号抓不到「正文被改但版本号没动」，
@@ -879,6 +897,9 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
             f"（provider={summary.get('gen_provider', '?')}）",
             "",
         ]
+
+    if summary.get("resumed_items"):
+        lines += [f"> 续用了 {summary['resumed_items']} 道已保存的判定。当前模型和运行配置仅代表本次执行。", ""]
 
     # 抽样口径必须写在报告里：不然读者无从判断这 N 题的代表性
     sampling = summary.get("sampling") or {}
@@ -909,14 +930,14 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
             "|---|---|---|---|",
             f"| 第 1 层 | 流程完成率 completion_rate | {_fmt(summary.get('completion_rate'))} | 走出验收闸门（**不等于答对**） |",
             f"| 第 2 层 | 且至少引到 1 条 gold gold_hit_rate | {_fmt(summary.get('gold_hit_rate'))} | 找对了至少一条依据 |",
-            f"| 第 3 层 | 且 gold 全覆盖 gold_cover_rate | {_fmt(summary.get('gold_cover_rate'))} | **依据引全 —— 论文引质量结论用这一行** |",
+            f"| 第 3 层 | 且 gold 全覆盖 gold_cover_rate | {_fmt(summary.get('gold_cover_rate'))} | 已引全标注条文，仍需核对法律结论 |",
             "",
             f"> {summary.get('tier_note', '')}",
             "",
-            "| 辅助指标 | 全部题 | 仅在 passed 题 |",
+            "| 辅助指标 | 全部题 | 通过题中的有效样本 |",
             "|---|---|---|",
-            f"| 要点覆盖率 key_point_rate | {_fmt(summary.get('key_point_rate'))} | {_fmt(summary.get('key_point_rate_in_passed'))} |",
-            f"| gold 覆盖率 | {_fmt(summary.get('gold_cover_rate'))} | {_fmt(summary.get('gold_cover_rate_in_passed'))} |",
+            f"| 要点覆盖率 key_point_rate | {_fmt(summary.get('key_point_rate'))} | {_fmt(summary.get('key_point_rate_in_passed'))}（分母 {summary.get('key_point_in_passed_denominator', '—')}） |",
+            f"| gold 覆盖率 | {_fmt(summary.get('gold_cover_rate'))} | {_fmt(summary.get('gold_cover_rate_in_passed'))}（有标注条文，分母 {summary.get('gold_cover_in_passed_denominator', '—')}） |",
             "",
         ]
         if summary.get("gold_missed_ids"):
@@ -927,52 +948,10 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
                 "",
             ]
 
-    # 样本量说明：24 题抽样与全量的偏差是实测的，不是估计。
-    # 这段刻意写了对我们自己**最不利**的一句（真实提升只有 +0.075 而非 +0.125）——
-    # 审稿人一定会问「你怎么知道 24 题的 +0.125 是真的」，这段就是答案。
-    # 不要为了数字好看而省略。
-    if summary.get("n") and summary["n"] >= 50:
+    # 样本量无法证明两批实验可比，历史对照留在对应实验报告中。
+    if summary.get("gold_cover_rate") is not None:
         lines += [
-            "> **样本量说明**：本报告为 100 题全量。与此前 24 题分层抽样（同一 v5 版本）的差异：",
-            "> completion +0.048、gold_cover **−0.050**、overall_ok **+0.107**、gold_hit +0.003。",
-            "> 24 题对 `gold_cover` 与 `overall_ok` 存在显著偏差——**待核题在小样本中权重被放大**",
-            ">（1 道待核题在 24 题里占 4.2%，全量只占 1%），故两者不可混用。",
-            ">",
-            "> **由此推出的重要修正**：v5 相对 v3 的 `gold_cover` 提升，",
-            "> 24 题口径为 0.125→0.250（+0.125），但全量为 0.200，",
-            "> **真实提升约 +0.075，不是 +0.125**（后者含约 40% 的抽样高估）。",
-            ">",
-            "> **论文只能引用本报告的全量数字**；24 题结果仅用于链路验证与冒烟，不作结论。",
-            "",
-        ]
-
-    # 已知局限：gold_cover 的口径边界（实测数据，不是免责声明）
-    gold_cover = summary.get("gold_cover_rate")
-    if gold_cover is not None and (summary.get("n") or 0) >= 50:
-        lines += [
-            "## 已知局限：`gold_cover_rate` 是严格下界，不等于答案正确率",
-            "",
-            f"- 本报告 `gold_cover_rate = {_fmt(gold_cover)}`（{summary.get('n_passed')} passed 里少数把 gold 引全）",
-            "- 该指标要求**引用全部标注的相关条文**；但 `gold_articles` 标的是「与题目相关的条文集合」，",
-            "  而一个聚焦正确的答案并不必然引用全部相关条文（省掉一条边缘关联条文，可能比硬塞更专业）。",
-            "",
-            "对「passed 但只漏 1 条 gold」的题实测（lead 用只跑检索的方式核 40 道）：",
-            "",
-            "| 缺失条文位置 | 占 40 道 | 含义 | 修法 |",
-            "|---|---|---|---|",
-            "| **top-10 内有排名却未被引用** | 47.5%（19 题） | 引用选择问题 | 提示词/引用纪律，可修 |",
-            "| 仅 top-20 内（top-10 没有） | 2.5%（1 题） | 候选深度不足 | 调 `recall_depth` |",
-            "| **根本没进候选** | 50.0%（20 题） | 关联扩展缺失 | **需二跳/关联检索，本轮不做** |",
-            "",
-            "未进候选的 20 题集中于少数「题目未问、论证需要」的关联条文：",
-            "`第577条`（违约责任通则）×3、`第1198条`（安全保障义务）×3、`第985条`×2、`第1042条`×2、`第1173条`（过失相抵）×2。",
-            "",
-            "**人工抽读 5 道「gold 检索排名最高」的缺失案例**（`reports/audit-gold-omission-5cases-2026-11-07.md`）：",
-            "**4/5 的省略可辩护**（被省的是上位定义性条文、不适用于本题事实的相邻规则、或与争议焦点无关的处分限制），",
-            "1/5 为真实遗漏（T28：第499条悬赏广告规则检索排第 1 却未引用，答案误用第317条遗失物规则）。",
-            "",
-            "> 结论：`gold_cover_rate` 偏低**既包含合法精炼，也包含真实遗漏**，二者比例约 4:1（n=5，方向性估计）。",
-            "> **论文不得把它作为「答案质量差」的直接证据**；它是「引用完备性的下界」。",
+            f"> 三层指标分母为本批 {summary.get('n', '—')} 题。标注可能包含补充依据，全部覆盖率仅反映引用完整性。",
             "",
         ]
 
@@ -988,7 +967,7 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
             "|---|---|---|---|---|---|---|",
             f"| 标注与所跑轮次一致 | {cmp_a.get('n')} | {_fmt(cmp_a.get('completion_rate'))} | "
             f"{_fmt(cmp_a.get('gold_hit_rate'))} | {_fmt(cmp_a.get('gold_cover_rate'))} | "
-            f"{_fmt(cmp_a.get('key_point_rate_in_passed'))} | ✅ 可用于论文 |",
+            f"{_fmt(cmp_a.get('key_point_rate_in_passed'))} | 轮次一致 |",
             f"| 多轮题但只跑首轮 | {cmp_m.get('n')} | {_fmt(cmp_m.get('completion_rate'))} | "
             f"{_fmt(cmp_m.get('gold_hit_rate'))} | {_fmt(cmp_m.get('gold_cover_rate'))} | "
             f"{_fmt(cmp_m.get('key_point_rate_in_passed'))} | ❌ gold/kp 不可比 |",
@@ -1003,7 +982,7 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
         lines += [
             "## 失败归因",
             "",
-            f"- 失败题共 {fa['n_failed']} 道",
+            f"- 执行失败标记共 {fa['n_failed']} 道",
             f"- 基础设施故障（网络/SSL/超时，**不应算作系统能力缺陷**）："
             f"{len(fa.get('infra_failure_ids') or [])} 道 "
             f"{'、'.join(fa.get('infra_failure_ids') or []) or '—'}",
@@ -1020,14 +999,14 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
         "| 指标 | 数值 | 说明 |",
         "|---|---|---|",
         f"| 题目数 | {summary.get('n')} | 应答题 {summary.get('n_answerable')} / 应拒答 {summary.get('n_refusable')} |",
-        f"| 完成率 completion_rate | {_fmt(summary.get('completion_rate'))} | 通过验收并给出答案 |",
-        f"| 综合正确率 overall_ok_rate | {_fmt(summary.get('overall_ok_rate'))} | 验收通过且未触碰负例、无内部话语 |",
+        f"| 完成率 completion_rate | {_fmt(summary.get('completion_rate'))} | 分母 {summary.get('n', '—')} 题，表示通过验收 |",
+        f"| 综合合格率 overall_ok_rate | {_fmt(summary.get('overall_ok_rate'))} | 分母 {summary.get('n_ok_rate_denominator', '—')} 题，排除待人工核的题目 |",
         f"| 　└ 剔除待人工核题 overall_ok_rate_ex_review | {_fmt(summary.get('overall_ok_rate_ex_review'))} | 待核题是「应拒答但作了实质回答」，判据不可靠故不自动裁决 |",
         f"| 　└ 待人工核题数 n_refusal_needs_review | {summary.get('n_refusal_needs_review')} | "
         f"{'、'.join(summary.get('refusal_needs_review_ids') or []) or '—'} |",
-        f"| 引用精确率 citation_precision | {_fmt(summary.get('citation_precision'))} | \\|预测∩gold\\| / \\|预测\\| |",
-        f"| 引用召回率 citation_recall | {_fmt(summary.get('citation_recall'))} | \\|预测∩gold\\| / \\|gold\\| |",
-        f"| 要点覆盖率 key_point_rate | {_fmt(summary.get('key_point_rate'))} | 按要点共现判定 |",
+        f"| 引用精确率 citation_precision | {_fmt(summary.get('citation_precision'))} | 分母 {denominator('precision', 'citation_precision')} 题，按题计算命中数 / 引用数后取均值 |",
+        f"| 引用召回率 citation_recall | {_fmt(summary.get('citation_recall'))} | 分母 {denominator('recall', 'citation_recall')} 题，按题计算命中数 / 标注数后取均值 |",
+        f"| 要点覆盖率 key_point_rate | {_fmt(summary.get('key_point_rate'))} | 分母 {denominator('key_point_rate')} 题，按要点共现判定 |",
         f"| 拒答准确率 refusal_accuracy | {_fmt(summary.get('refusal_accuracy'))} | 应拒答题中正确拒答/降级；**分母 {summary.get('refusal_accuracy_denominator')}**（仅已自动裁决的题） |",
         f"| 负例命中 must_not_hits | {summary.get('must_not_hits')} | 语义：{summary.get('must_not_kind')} |",
         f"| 内部话语泄漏率 meta_speech_rate | {_fmt(summary.get('meta_speech_rate'))} | {summary.get('meta_speech_scope') or '是否暴露编排内部状态'} |",
@@ -1045,6 +1024,10 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
         f"| 待人工核 n_review_required | {summary.get('n_review_required')} | {'、'.join(summary.get('review_required_ids') or []) or '—'} |",
         "",
     ]
+
+    if summary.get("n_attribution_calibrated"):
+        lines += [f"> 新版归因覆盖 {summary['n_attribution_calibrated']} 题。其中 {summary['n_stripped_items']} 题"
+                  f"清理了悬空引用，共 {summary['n_stripped_refs']} 处。其他故障独立计数。", ""]
 
     # P0-1 状态语义拆分：把「没答」「答错」「执行失败」分开摆出来。
     # 只报 completion_rate / overall_ok_rate 会让读者把「流程没走完」读成「答错」。
@@ -1110,7 +1093,7 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
         lines += [
             "## 分题型指标",
             "",
-            "| 题型 | 题数 | 完成率 | 综合正确率 | 被剔除(待核) | 引用精确率 | 引用召回率 | 要点覆盖率 | 负例命中 |",
+            "| 题型 | 题数 | 完成率 | 综合合格率 | 被剔除(待核) | 引用精确率 | 引用召回率 | 要点覆盖率 | 负例命中 |",
             "|---|---|---|---|---|---|---|---|---|",
         ]
         for cat, s in by_cat.items():
@@ -1122,14 +1105,11 @@ def to_markdown(summary: dict, rows: list[dict], title: str) -> str:
             )
         lines += [
             "",
-            "> 综合正确率 `ok_rate` 的分母已与 `overall_ok_rate` 同口径（剔除待人工核题，"
-            "被剔除题数见「被剔除」列）；**旧口径**值仍在 JSON 的 `ok_rate_incl_review` 里，",
-            "> 变更记录见本报告「口径变更声明」。未剔除时 refuse 类会被压到 0.4167，"
-            "同口径实际为 5/5=1.0——这是审计报告 P2 指出的分母陷阱。",
+            "> 题型合格率与总体合格率均排除待人工核的题目。含待核的旧口径保留在 `ok_rate_incl_review`。",
             "",
         ]
 
-    failed = [r for r in rows if not r.get("ok")]
+    failed = [r for r in rows if r.get("ok") is False]
     if failed:
         lines += [
             f"## 未通过明细（{len(failed)} 题）",
@@ -1289,7 +1269,8 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.pop("CIVIL_QA_OBS", None)
 
     from app.config import load_config
-    from app.eval import load_questions, run_eval
+    from app.eval import add_costs, load_questions, run_eval
+    from app.judge import must_not_kind, summarize_rows
 
     items = load_questions(args.set)
     # M5（任务 5.7）：--ids 病题定向跑批与 --stratified 语义互斥（同时给出即报错）。
@@ -1361,19 +1342,21 @@ def main(argv: list[str] | None = None) -> int:
     # 逐题采集检索健康：起止快照不可靠（vector_reason 粘滞），理由见
     # `make_health_capturing_factory` 的注释。每题跑完就记一次当时的 health。
     factory, engines = make_health_capturing_factory(cfg)
-    per_item_health: list[dict] = []
+    resumed = len(done)
+    if resumed and set(done).difference(it.get("id") for it in items):
+        print("[x] 已保存的题号超出本次题集范围，请核对题集及筛选条件。")
+        return 2
 
     def on_row(row: dict) -> None:
         done[row["id"]] = row
         # 逐题快照：Engine 是每题新建的，所以这份 health 只反映该题自己的失败
         health = _safe_health(engines[-1]) if engines else {}
         row["retrieval_health"] = health
-        per_item_health.append({"id": row.get("id"), "retrieval_health": health})
         # 每题落盘：中断最多损失一题成本
         out.parent.mkdir(parents=True, exist_ok=True)
         payload = {"rows": list(done.values()), "summary": {"partial": True, "n": len(done)}}
         out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        mark = "OK " if row.get("ok") else "FAIL"
+        mark = "REVIEW" if row.get("ok") is None else "OK " if row["ok"] else "FAIL"
         deg = "  [降级]" if health.get("degraded") else ""
         print(
             f"  [{len(done)}/{len(items)}] {mark} {row['id']:<5} {row['status']:<9} "
@@ -1418,13 +1401,16 @@ def main(argv: list[str] | None = None) -> int:
             items=todo,
             engine_factory=factory,
         )
-        # run_eval 跑的是全量；续跑时以累积结果为准
-        if args.resume:
-            merged = {r["id"]: r for r in result["rows"]}
-            merged.update(done)
-            result["rows"] = [merged[k] for k in merged]
 
-    summary = result.get("summary") or {}
+    # 续跑时 run_eval 只处理余题。按原顺序合并判定，防止只补报告时分母变为零。
+    if resumed:
+        rows = [done[it["id"]] for it in items]
+        summary = summarize_rows(rows, preserve_saved=True)
+        add_costs(summary, rows, args.mode, must_not_kind(items))
+        summary["resumed_items"] = resumed
+        result = {"summary": summary, "rows": rows}
+    else:
+        summary = result.get("summary") or {}
     # 抽样口径随结果落盘：报告要能自证「这 24 题是怎么来的」
     if sampling:
         summary["sampling"] = sampling
@@ -1452,7 +1438,7 @@ def main(argv: list[str] | None = None) -> int:
     # 代码状态自证三件套（版本/指纹/模型）：任何一份历史报告都要能自证它是哪次代码状态跑出来的
     summary.update(_prompt_identity(cfg))
     health_end = _retrieval_probe(cfg)
-    degrade = _classify_degrade(per_item_health)
+    degrade = _classify_degrade(result["rows"])
     degrade["snapshot_begin"] = health_begin
     degrade["snapshot_end"] = health_end
     summary["retrieval_degrade"] = degrade
