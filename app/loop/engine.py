@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import consultation
 from ..config import Config
 from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever
@@ -31,6 +32,7 @@ from . import (
     repair,
     retry_stop,
 )
+from . import degraded
 from .driver import Driver, Runtime, build_driver, estimate_tokens
 from .evidence import Evidence, EvidencePool
 from .gates import GateEvaluator, LoopState
@@ -204,6 +206,14 @@ def _trim(messages: list[dict], keep_pairs: int = 6, token_limit: int = 0) -> li
     return trimmed
 
 
+def prepare_submission(messages, question, pool, verify_cfg):
+    if not consultation.enabled("plan"):
+        return messages
+    from ..verify.consultation_plan import prepare_messages
+
+    return prepare_messages(messages, question, pool, verify_cfg)
+
+
 class Engine:
     def __init__(self, cfg: Config, retriever: Retriever | None = None, driver: Driver | None = None) -> None:
         self.cfg = cfg
@@ -251,7 +261,8 @@ class Engine:
             provider=self.cfg.llm.provider,
             meta=trace_meta,
         ) as tr:
-            res = self._run(question, session_id, trace_dir, on_event, history, source)
+            with consultation.context(question, history):
+                res = self._run(question, session_id, trace_dir, on_event, history, source)
             self._enrich(res, question)
             res.trace_id = tr.id
             tr.set_session(res.session_id)
@@ -324,6 +335,7 @@ class Engine:
         # 与 no_cite_streak 同形态、互斥累加：一次打回只有一个主因。
         ref_overlimit_streak = 0
         state = LoopState(start_ts=time.time())
+        consultation.start_budget(state.start_ts + float(self.cfg.loop.wall_time_s))
         pool = EvidencePool()
         # 生成纪律（默认关，三个开关彼此独立）：
         #   - `frame`/`tracker`：作答前拆解 + 错误驱动修复（discipline / repair）
@@ -395,6 +407,8 @@ class Engine:
 
         while True:
             state.turn += 1
+            if consultation.expired():
+                return self._degrade("wall_time", "问答时间已用尽", pool, state, tracer, t0)
             gate = self.gates.evaluate(state, time.time())
             if gate.triggered:
                 tracer.event("gate_triggered", gate=gate.name, reason=gate.reason, turn=state.turn)
@@ -449,12 +463,20 @@ class Engine:
                 question=question,
                 evidence=pool,
                 turn=state.turn,
-                deadline_ts=state.start_ts + float(self.cfg.loop.wall_time_s),
+                deadline_ts=consultation.deadline() or state.start_ts + float(self.cfg.loop.wall_time_s),
             )
-            decision = self.driver.decide(
-                _trim(messages, self.cfg.loop.history_pairs, self.context_limit), runtime
+            sent = prepare_submission(
+                _trim(messages, self.cfg.loop.history_pairs, self.context_limit), question, pool, self.cfg.verify
             )
-            state.tokens += estimate_tokens(messages, decision.raw)
+            if consultation.expired():
+                return self._degrade("wall_time", "生成前时间已用尽", pool, state, tracer, t0)
+            try:
+                decision = self.driver.decide(sent, runtime)
+            except degraded.NETWORK_ERRORS as exc:
+                if not degraded.enabled():
+                    raise
+                return self._degrade("transport_failure", degraded.transport_reason(exc), pool, state, tracer, t0)
+            state.tokens += estimate_tokens(sent if consultation.enabled("plan") else messages, decision.raw)
             if decision.args.get("_completion_tokens"):
                 state.tokens += int(decision.args["_completion_tokens"])
             tracer.event(
@@ -533,7 +555,7 @@ class Engine:
                         )
                     # 退避后重试同一步：不再往历史里灌「你写错了」的纠偏提示，
                     # 因为模型没写错——灌纠偏反而会让它怀疑自己的正确输出。
-                    remaining = state.start_ts + float(self.cfg.loop.wall_time_s) - time.time()
+                    remaining = runtime.deadline_ts - time.time()
                     if remaining <= 0:
                         return self._degrade(
                             "wall_time",
@@ -789,7 +811,7 @@ class Engine:
             # 为什么必须在代码层做：verdict.py:208 的 `len(report.ok) > max_refs` 是唯一的
             # 硬执行点，只改提示词（protocol.py:207 那句硬编码「最多引 6 条」）等于没改。
             # 只删 `<ref/>` 标签，不动正文——与 verdict「删的是引用，不是论证内容」同一立场。
-            if budget is not None:
+            if budget is not None and not consultation.enabled("plan"):
                 trim = refbudget.trim_answer(answer_for_verify, budget)
                 answer_for_verify = trim.answer
                 state_trace = trim.to_dict()
@@ -1223,7 +1245,7 @@ class Engine:
             }
         )
         trial = max(1, attempts)
-        deadline_ts = state.start_ts + float(self.cfg.loop.wall_time_s)
+        deadline_ts = consultation.deadline() or state.start_ts + float(self.cfg.loop.wall_time_s)
         for i in range(2):
             if time.time() >= deadline_ts:
                 tracer.event(
@@ -1235,13 +1257,18 @@ class Engine:
                     f"强制作答前已超墙钟上限 {self.cfg.loop.wall_time_s:.0f}s",
                     pool, state, tracer, t0,
                 )
-            decision = self.driver.decide(
-                _trim(probe, self.cfg.loop.history_pairs, self.context_limit),
-                Runtime(
-                    question=question, evidence=pool, turn=state.turn, deadline_ts=deadline_ts
-                ),
+            sent = prepare_submission(
+                _trim(probe, self.cfg.loop.history_pairs, self.context_limit), question, pool, self.cfg.verify
             )
-            state.tokens += estimate_tokens(probe, decision.raw)
+            if consultation.expired():
+                return self._degrade("wall_time", "强制作答前时间已用尽", pool, state, tracer, t0)
+            try:
+                decision = self.driver.decide(sent, Runtime(question, pool, state.turn, deadline_ts))
+            except degraded.NETWORK_ERRORS as exc:
+                if not degraded.enabled():
+                    raise
+                return self._degrade("transport_failure", degraded.transport_reason(exc), pool, state, tracer, t0)
+            state.tokens += estimate_tokens(sent if consultation.enabled("plan") else probe, decision.raw)
             tracer.event(
                 "force_answer",
                 attempt=i + 1,
@@ -1249,6 +1276,10 @@ class Engine:
                 valid=decision.valid,
                 error=decision.error,
             )
+            if decision.transport_error and degraded.enabled():
+                if i == 0 and not consultation.expired():
+                    continue
+                return self._degrade("transport_failure", "强制作答时模型服务中断", pool, state, tracer, t0)
             if not decision.valid or decision.tool != "submit_answer":
                 probe.append(
                     assistant_message(decision)
@@ -1293,6 +1324,8 @@ class Engine:
     ) -> list[dict]:
         out: list[dict] = []
         for raw_q in queries:
+            if consultation.expired():
+                break
             # 模型常在查询里「猜条号」（如第七百一十三条）。这是臆测而非事实，
             # 若原样送进检索，条号通道会把它当成硬命中并放大噪声，必须先剥离。
             q = _ARTICLE_MENTION.sub("", raw_q).strip() or raw_q
@@ -1308,6 +1341,7 @@ class Engine:
                 question=question or None,
             )
             ids = [h.article.id for h in hits]
+            degraded.record(ids)
             state.fingerprints.append(_fingerprint(q, ids))
             state.actions += 1
             # raw_query 也落轨迹：否则「模型写了条号被剥掉」这件事在实验数据里看不见
@@ -1524,25 +1558,31 @@ class Engine:
         )
 
     def _degrade(self, gate: str, reason: str, pool: EvidencePool, state: LoopState, tracer: Tracer, t0: float) -> RunResult:
-        answer = (
-            f"抱歉，本次回答未能完成。系统在第 {state.turn} 轮触发资源门控【{gate}】（{reason}），"
-            "为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。"
-        )
-        citations: list[Citation] = []
-        if len(pool) > 0:
-            answer += f"\n\n已检索到 {len(pool)} 条相关条文，可供你自行核对："
-            for ev in sorted(pool.items.values(), key=lambda x: x.article_no)[:3]:
-                citations.append(
-                    Citation(
-                        article_id=ev.id,
-                        law=ev.law,
-                        article_no=ev.article_no,
-                        article_no_cn=ev.article_no_cn,
-                        snippet=ev.text[:120].replace("\n", " "),
+        if gate == "transport_failure" and consultation.expired():
+            gate, reason = "wall_time", "模型调用时问答时间已用尽"
+        if gate in {"wall_time", "transport_failure"} and degraded.enabled():
+            answer, citations = degraded.delivery(gate, pool, self.retriever, reason)
+        else:
+            answer = (
+                f"抱歉，本次回答未能完成。系统在第 {state.turn} 轮触发资源门控【{gate}】（{reason}），"
+                "为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。"
+            )
+            citations: list[Citation] = []
+            visible = degraded.display_pool(pool, self.retriever)
+            if len(visible) > 0:
+                answer += f"\n\n已检索到 {len(visible)} 条相关条文，可供你自行核对："
+                for ev in sorted(visible.items.values(), key=lambda x: x.article_no)[:3]:
+                    citations.append(
+                        Citation(
+                            article_id=ev.id,
+                            law=ev.law,
+                            article_no=ev.article_no,
+                            article_no_cn=ev.article_no_cn,
+                            snippet=ev.text[:120].replace("\n", " "),
+                        )
                     )
-                )
-                answer += f"\n- {ev.id}"
-        answer += "\n\n> " + DISCLAIMER
+                    answer += f"\n- {ev.id}"
+            answer += "\n\n> " + DISCLAIMER
         tracer.event("final", status="degraded", rounds=state.turn, tokens=state.tokens, gate=gate)
         return RunResult(
             status="degraded",

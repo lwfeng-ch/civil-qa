@@ -37,12 +37,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .. import consultation
 from ..config import Config
+from ..guard.breaker import ServiceDegraded
 from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever
 from ..retrieval.understanding import analyze
 from ..verify.verdict import DISCLAIMER, Verifier, is_smalltalk, out_of_scope
-from .engine import SCOPE_GUIDANCE
+from .engine import SCOPE_GUIDANCE, prepare_submission
+from . import degraded
 from .driver import Driver, Runtime, build_driver, estimate_tokens
 from .evidence import Evidence, EvidencePool
 from .protocol import assistant_message, build_system_prompt, protocol_error_message
@@ -131,7 +134,8 @@ class FixedPipeline:
             provider=self.cfg.llm.provider,
             meta={**(trace_meta or {}), "mode": "pipeline"},
         ) as tr:
-            res = self._run(question, session_id, trace_dir, on_event, history, source)
+            with consultation.context(question, history):
+                res = self._run(question, session_id, trace_dir, on_event, history, source)
             res.trace_id = tr.id
             tr.set_session(res.session_id)
             tr.finish(res)
@@ -154,6 +158,7 @@ class FixedPipeline:
         )
         sid = tracer.session_id
         t0 = time.time()
+        consultation.start_budget(t0 + float(self.cfg.loop.wall_time_s))
         tracer.event("start", question=question, mode="pipeline")
 
         # 与 Loop 完全一致的前置分支：超范围与寒暄都不进检索
@@ -181,12 +186,26 @@ class FixedPipeline:
 
         res = PipelineResult(session_id=sid, trace_path=str(tracer.path), mode="pipeline")
 
+        def interrupted(reason: str = "模型服务连接中断") -> PipelineResult:
+            res.status = "degraded"
+            timed_out = consultation.expired()
+            res.gate = "wall_time" if timed_out else "llm_error"
+            res.gate_reason = "问答时间已用尽" if timed_out else reason
+            res.checks = [f"gate:{res.gate}"]
+            res.evidence_ids = pool.id_list()
+            res.answer, res.citations = degraded.delivery(res.gate, pool, self.retriever, reason)
+            tracer.event("final", status=res.status, reason=res.gate_reason)
+            return self._finish(res, t0, tracer)
+
         # ---- 第 1 步：检索（单次，意图直接来自查询理解，不经过模型规划）----
         if not smalltalk:
             queries = self._expand_queries(question, intent)
             tracer.event("plan", mode="pipeline", queries=queries)
             for q in queries:
+                if consultation.expired():
+                    return interrupted()
                 hits = self.retriever.search(q, top_k=self.cfg.retrieval.top_k, intent=intent)
+                degraded.record([h.article.id for h in hits])
                 pool.add_many([self._to_evidence(h, q) for h in hits])
                 tracer.event("search", query=q, hits=len(hits))
             messages.append(
@@ -201,21 +220,35 @@ class FixedPipeline:
         attempt = 0
         verdict = None
         while attempt <= self.MAX_RETRY:
+            sent = prepare_submission(messages, question, pool, self.cfg.verify)
+            if consultation.expired():
+                return interrupted()
             attempt += 1
             res.attempts = attempt
             res.rounds = attempt
             try:
-                decision = self.driver.decide(messages, Runtime(question=question, evidence=pool, turn=1))
+                decision = self.driver.decide(sent, Runtime(question, pool, 1, consultation.deadline()))
             except Exception as e:  # noqa: BLE001
+                if degraded.enabled():
+                    if isinstance(e, ServiceDegraded):
+                        raise
+                    if isinstance(e, degraded.NETWORK_ERRORS):
+                        return interrupted(degraded.transport_reason(e))
                 res.status = "degraded"
                 res.gate = "llm_error"
-                res.gate_reason = str(e)[:200]
+                ctx = consultation.current()
+                res.gate_reason = "模型服务暂时不可用" if ctx and ctx.features else str(e)[:200]
                 res.answer = "模型服务暂时不可用，请稍后重试。\n\n" + DISCLAIMER
                 tracer.event("final", status="degraded", reason=res.gate_reason)
                 return self._finish(res, t0, tracer)
 
-            res.tokens += estimate_tokens(messages, decision.raw or "")
+            res.tokens += estimate_tokens(sent, decision.raw or "")
             tracer.event("decision", tool=decision.tool, valid=decision.valid)
+
+            if degraded.enabled() and decision.transport_error:
+                if attempt <= self.MAX_RETRY and not consultation.expired():
+                    continue
+                return interrupted()
 
             # 流水线不提供检索动作：模型若仍要求检索，视为「一次检索没命中」，
             # 直接把事实记进轨迹。这是固定流水线相对 Loop 的真实劣势，不能掩盖。
@@ -269,13 +302,19 @@ class FixedPipeline:
         res.gate = "verify_exhausted"
         res.gate_reason = "；".join((verdict.checks if verdict else [])[:3])
         parts = ["未能在限定轮次内给出通过验收的答案。"]
-        if verdict and verdict.answer:
+        from ..answer_quality import enabled as quality_enabled
+        if verdict and verdict.answer and not quality_enabled() and not (
+            consultation.enabled("facts") or consultation.enabled("plan") or consultation.trial_enabled()
+        ):
             parts.append(verdict.answer)
-        if pool.ids:
+        visible = degraded.display_pool(pool, self.retriever)
+        if visible.ids:
             parts.append("已检索到以下条文，可自行核对：")
-            parts.append(pool.render_all(limit=self.cfg.verify.max_refs))
+            parts.append(visible.render_all(limit=self.cfg.verify.max_refs))
         res.answer = "\n\n".join(parts) + "\n\n" + DISCLAIMER
         res.citations = list(verdict.citations) if verdict else []
+        if consultation.trial_enabled():
+            res.citations = [c for c in res.citations if c.article_id in visible.items]
         tracer.event("final", status="degraded", reason=res.gate)
         return self._finish(res, t0, tracer)
 
