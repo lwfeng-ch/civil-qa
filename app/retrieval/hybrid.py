@@ -303,9 +303,7 @@ class Retriever:
             self.nvidia = NvidiaClient(cfg.nvidia)
 
         self.vector = self._init_vector(cfg)
-        from .rerank import build_reranker
-
-        self.reranker = build_reranker(cfg, self.nvidia)
+        self.reranker = self._init_reranker(cfg)
         # 外部端点抖动时进入冷却窗口（不是永久熔断）：一次故障只付一次重试代价，
         # 但冷却结束后自动重试，避免「一次 429 让长驻进程此后永不精排」。
         self._rerank_down_until = 0.0
@@ -336,6 +334,21 @@ class Retriever:
             getattr(cfg.retrieval, "rerank_enabled", False) and rb == "nvidia"
         )
 
+    def _init_reranker(self, cfg: Config):
+        from .rerank import build_reranker
+
+        try:
+            return build_reranker(cfg, self.nvidia)
+        except Exception as exc:
+            if cfg.retrieval.rerank_backend != 'onnx':
+                raise
+            if isinstance(exc, TimeoutError):
+                self._degrade_reason['rerank'] = 'deadline_exceeded'
+                return None
+            self._degrade_reason['rerank'] = f'init_failed: {type(exc).__name__}'
+            log.warning('本地精排初始化失败，保留基础排序：%s', exc)
+            return None
+
     def _init_vector(self, cfg: Config):
         """向量检索是可选层：初始化失败只能降级，不能拖垮 BM25 主链路。
 
@@ -355,6 +368,12 @@ class Retriever:
 
         vp = Path(str(cfg.vectors_path).replace(".npy", ".npz"))
         try:
+            if backend == 'onnx':
+                from .onnx_local import bundle_dir, open_vector
+                if not (bundle_dir() / 'index.json').is_file() or not (bundle_dir() / 'vectors.npy').is_file():
+                    self._degrade_reason['vector'] = 'index_missing'
+                    return None
+                return open_vector(self.articles)
             if vp.exists():
                 return VectorIndex.load(
                     vp, cfg.retrieval.vector_model, backend=backend, client=self.nvidia
@@ -366,6 +385,9 @@ class Retriever:
                 return None
             return VectorIndex(cfg.retrieval.vector_model, backend=backend).build(self.articles)
         except Exception as e:  # noqa: BLE001
+            if backend == 'onnx' and isinstance(e, TimeoutError):
+                self._degrade_reason['vector'] = 'deadline_exceeded'
+                return None
             self._degrade_reason["vector"] = f"init_failed: {type(e).__name__}"
             log.warning("向量检索初始化失败，已退化为 BM25-only：%s", e)
             return None
@@ -517,6 +539,16 @@ class Retriever:
         use_domain_prior: bool = True,
         question: str | None = None,
     ) -> list[SearchHit]:
+        # 构造检索器的那次请求可能已过期。下一次有预算时重新获取会话。
+        if not consultation.expired():
+            if self._degrade_reason.get('vector') == 'deadline_exceeded':
+                self.vector = self._init_vector(self.cfg)
+                if self.vector is not None:
+                    self._degrade_reason.pop('vector', None)
+            if self._degrade_reason.get('rerank') == 'deadline_exceeded':
+                self.reranker = self._init_reranker(self.cfg)
+                if self.reranker is not None:
+                    self._degrade_reason.pop('rerank', None)
         top_k = top_k or self.cfg.retrieval.top_k
         allowed = self._hard_filter(intent)
         k = self.cfg.retrieval.rrf_k
@@ -560,7 +592,7 @@ class Retriever:
                     )
                 vec = []
             for rank, (doc_id, s) in enumerate(vec, start=1):
-                if doc_id not in self.by_id:
+                if doc_id not in self.by_id or (allowed is not None and doc_id not in allowed):
                     continue
                 fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (k + rank)
                 sources.setdefault(doc_id, set()).add("vector")
@@ -807,7 +839,14 @@ class Retriever:
         }
 
     def _index_meta(self) -> dict:
-        """读向量索引里记录的模型与后端；缺失时返回空，不抛异常。"""
+        """返回实际加载的本地索引信息或原后端的持久化信息。"""
+        if getattr(self.cfg.retrieval, 'vector_backend', '') == 'onnx':
+            meta = getattr(self.vector, 'bundle_meta', None)
+            if not meta:
+                return {'exists': False}
+            return {'exists': True, 'model': meta['model'], 'backend': 'onnx',
+                    'configured_model': self.cfg.retrieval.vector_model, 'configured_backend': 'onnx',
+                    'rows': meta['rows'], 'dimensions': meta['dimensions'], 'sha256': meta['sha256']}
         vp = Path(str(self.cfg.vectors_path).replace(".npy", ".npz"))
         if not vp.exists():
             return {"exists": False}

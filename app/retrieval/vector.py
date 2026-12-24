@@ -35,6 +35,8 @@ class VectorIndex:
         self.doc_ids: list[str] = []
         self.matrix: np.ndarray | None = None
         self._model = None
+        self.encoder = None
+        self.bundle_meta = None
 
     # ---------------- 本地后端 ----------------
 
@@ -62,6 +64,9 @@ class VectorIndex:
         return np.asarray(emb, dtype=np.float32)
 
     def _encode_query(self, query: str) -> np.ndarray:
+        if self.backend == 'onnx':
+            from .onnx_local import QUERY_PREFIX
+            return self.encoder.encode([QUERY_PREFIX + query])[0]
         if self.backend == "nvidia":
             if self.client is None:
                 raise RuntimeError("nvidia 向量后端缺少客户端")

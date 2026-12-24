@@ -222,11 +222,49 @@ class NvidiaReranker:
         return ordered[:top_k]
 
 
+class OnnxReranker:
+    """整批成功后才提交精排结果，失败保留原来的候选顺序与分值。"""
+
+    def __init__(self, model, cfg: "Config"):
+        self.model = model
+        self.cfg = cfg
+        self.last_meta = {}
+
+    def rerank(self, query, hits, top_k):
+        import math
+        from .. import consultation
+
+        if not hits:
+            return []
+        # CPU 实例只重排固定前缀。保留完整召回池，top_k 仍只影响最终裁剪。
+        candidates, tail = hits[:6], hits[6:]
+        scores = self.model.score(query, [h.article.text for h in candidates])
+        if len(scores) != len(candidates) or not all(math.isfinite(x) for x in scores):
+            raise ValueError('精排缺分或得分非法')
+        if consultation.expired():
+            raise TimeoutError('精排预算已耗尽')
+        raw = {h.article.id: float(s) for h, s in zip(candidates, scores)}
+        for h in candidates:
+            h.features['pre_rerank_score'] = round(float(h.score), 5)
+        ordered, self.last_meta = apply_fusion(
+            candidates, raw, weight=_weight(self.cfg), fusion=_fusion(self.cfg),
+            min_spread=_need_spread(self.cfg), rrf_k=self.cfg.retrieval.rrf_k,
+        )
+        # 混合检索会前置点名法条，证据池还会按 score 排序，须同时保留原分。
+        for hit in candidates:
+            if hit.source == 'article_no':
+                hit.score = self.cfg.retrieval.article_boost
+        return (ordered + tail)[:top_k]
+
+
 def build_reranker(cfg: "Config", client: "NvidiaClient | None" = None):
     """按配置返回精排器；不可用时返回 None，检索自动退化为纯融合排序。"""
     if not getattr(cfg.retrieval, "rerank_enabled", False):
         return None
     backend = (getattr(cfg.retrieval, "rerank_backend", "local") or "local").strip().lower()
+    if backend == 'onnx':
+        from .onnx_local import RANK, bundle_dir, session
+        return OnnxReranker(session(bundle_dir(), RANK), cfg)
     if backend == "nvidia":
         if client is None:
             return None

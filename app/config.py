@@ -562,6 +562,16 @@ def load_config(path: str | Path | None = None) -> Config:
     if disable_thinking is not None:
         cfg.llm.disable_thinking = disable_thinking.strip().lower() in {"1", "true", "yes", "on"}
 
+    # 镜像预置两套模型。原开关和 OFFLINE 仍有最终决定权。
+    if os.getenv("CIVIL_QA_RETRIEVAL_PROFILE") == "onnx":
+        from .retrieval.onnx_local import EMBED, RANK
+
+        cfg.retrieval.vector_backend = cfg.retrieval.rerank_backend = "onnx"
+        cfg.retrieval.vector_model = EMBED.repo
+        cfg.retrieval.rerank_model = RANK.repo
+        # 量化中文精排模型在 100 题开发集上的独立校准值，其他后端沿用原权重。
+        cfg.retrieval.rerank_weight = 0.15
+
     # embed / rerank 独立开关：无网络或无额度时可退回 BM25-only，不影响主链路
     for env, attr in (("CIVIL_QA_VECTOR", "vector_enabled"), ("CIVIL_QA_RERANK", "rerank_enabled")):
         raw = os.getenv(env)

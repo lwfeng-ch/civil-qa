@@ -8,6 +8,9 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 pydantic>=2.6
 numpy>=1.26
+# CPU 量化检索，避免运行时加载 PyTorch 或访问模型站点
+onnxruntime>=1.24.4
+tokenizers>=0.22.2
 pytest>=8.0
 python-docx>=1.1
 openpyxl>=3.1.5
