@@ -54,9 +54,33 @@ async function req(path, options = {}) {
       if (!PUBLIC_PATHS.includes(location.pathname)) location.href = '/admin/login'
       throw new AuthError(detail)
     }
-    throw new ApiError(`${res.status} ${detail}`, { status: res.status, code, requestId })
+    const error = new ApiError(`${res.status} ${detail}`, { status: res.status, code, requestId })
+    if (path.startsWith('/eval/')) {
+      try {
+        const info = JSON.parse(detail)
+        if (info.message) {
+          error.message = info.message
+          error.detail = info
+          error.code = info.code
+        }
+      } catch { /* Authentication errors can be plain text. */ }
+    }
+    throw error
   }
   return res.json()
+}
+
+export const evaluation = {
+  get: path => req(`/eval/${path}`),
+  post: (path, body) => req(`/eval/${path}`, { method: 'POST', body: JSON.stringify(body) }),
+  upload: (file, token) => req(`/eval/sets${token ? '' : '/preview'}?filename=${encodeURIComponent(file.name)}`, {
+    method: 'POST', body: file,
+    headers: { 'Content-Type': 'application/octet-stream', ...(token ? { 'X-Eval-Preview': token } : {}) }
+  }),
+  remove: id => req(`/eval/sets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  stream: (id, after) => new EventSource(`${BASE}/eval/runs/${encodeURIComponent(id)}/events?after=${after}`, { withCredentials: true }),
+  download: (id, format = 'md', variant = 'full') => `${BASE}/eval/runs/${encodeURIComponent(id)}/download?format=${format}&variant=${variant}`,
+  template: `${BASE}/eval/sets/template`
 }
 
 export const api = {
