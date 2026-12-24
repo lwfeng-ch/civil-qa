@@ -138,6 +138,8 @@ python -m pytest -o addopts="" -q # -o addopts="" 抵消 pyproject 的 -q，否�
 python -m pytest tests/test_engine.py tests/test_gates.py -o addopts="" -q
 ```
 
+**Render 检索**　镜像默认选用 `CIVIL_QA_RETRIEVAL_PROFILE=onnx`。用 `python tests/smoke_onnx_container.py <镜像名>` 在本机断网容器验证重建。`CIVIL_QA_OFFLINE=1` 会主动关闭两层，不能用于这项验证。详见 README §9.7。共享 `data/index` 的 NVIDIA 向量与镜像内的本地模型不可混用。
+
 **检索诊断（调参靠这张表，不靠感觉）**：
 
 ```powershell

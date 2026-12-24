@@ -372,7 +372,20 @@ export CIVIL_QA_MAX_TOKENS=4096
 export CIVIL_QA_VECTOR=0 CIVIL_QA_RERANK=0
 ```
 
-本地模型后端仍保留：把 `config.yaml` 的 `vector_backend / rerank_backend` 改成 `local`，此时需额外 `pip install sentence-transformers`，不产生 API 调用。
+本地模型后端仍保留。把 `config.yaml` 的 `vector_backend / rerank_backend` 改成 `local`，此时需额外 `pip install sentence-transformers`，不产生 API 调用。
+
+### 9.7 Render 镜像内的中文检索
+
+`deploy/Dockerfile` 使用 `CIVIL_QA_RETRIEVAL_PROFILE=onnx`。构建时按固定版本下载 [BGE-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5) 的 [Xenova 量化版](https://huggingface.co/Xenova/bge-small-zh-v1.5) 和 [Kurolace Tiny 中文精排](https://huggingface.co/kurolace/kurolace-reranker-tiny-zh-v1)。模型卡分别标注 MIT 和 Apache-2.0。`scripts/build_retrieval.py` 校验权重和各自的分词器，并把公开法条的 512 维向量与校验清单写入 `/opt/qa-retrieval`。冷启动直接读镜像，当前实例的账号、会话和评测数据库仍使用临时存储。语料或模型版本更新时需要重建镜像。
+
+在已有的 Render 服务中设置 `CIVIL_QA_VECTOR=1` 和 `CIVIL_QA_RERANK=1`，保留 `CIVIL_QA_OFFLINE` 关闭。检索不使用外部 API 额度，回答生成继续使用原有配置。两个开关可分别设为 `0` 停用，`CIVIL_QA_OFFLINE=1` 会关闭两路。未启用 ONNX 配置的本机继续使用 `config.yaml` 的原后端。
+
+```bash
+docker build -f deploy/Dockerfile -t civil-qa-local .
+python tests/smoke_onnx_container.py civil-qa-local
+```
+
+检查 `/api/ready` 内的 `retrieval.vector_active`、`retrieval.rerank_active`、`retrieval.index_meta` 和 `retrieval_reasons`。在管理台检索诊断中，`vector_rank` 表示向量名次，`rerank_raw` 是原始分，`rerank` 是有效融合分。默认召回 50 条，对前 6 条做句对精排，其余候选保持原序。句对上限 128 个词元，每批 2 条，精排权重 0.15。低分差时保留融合前次序。任一层资源校验失败时仍能使用其他层。
 
 ---
 
