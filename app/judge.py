@@ -175,6 +175,8 @@ class JudgeResult:
     partial_answer: bool = False
     substantive_answer: bool = False
     execution_failure: bool = False
+    # None 表示旧快照未区分已清理的引用，读历史时保留当时的归因。
+    stripped_count: int | None = None
 
     def to_row(self) -> dict:
         return {
@@ -205,6 +207,7 @@ class JudgeResult:
             "partial_answer": self.partial_answer,
             "substantive_answer": self.substantive_answer,
             "execution_failure": self.execution_failure,
+            "stripped_count": self.stripped_count,
         }
 
 
@@ -366,7 +369,10 @@ _FAILURE_KINDS: tuple[tuple[str, str], ...] = (
 _DEFECT_KINDS = frozenset({"infra", "gate", "model"})
 
 
-def failure_kind(failure_type: str) -> str:
+_STRIPPED = re.compile(r"dangling_stripped:([1-9][0-9]{0,8})")
+
+
+def failure_kind(failure_type: str, stripped_count: int | None = None) -> str:
     """单个 failure_type 归入哪一档：infra / gate / model / info。
 
     按前缀匹配：历史 json 的 `checks` 形如 `runner_error: TimeoutError`、
@@ -374,7 +380,7 @@ def failure_kind(failure_type: str) -> str:
     混进「模型答不出来」——那正是 P5 要拆开的归因错误。
     """
     text = str(failure_type or "").strip()
-    if not text:
+    if not text or (stripped_count and _STRIPPED.fullmatch(text)):
         return "info"
     for name, kind in _FAILURE_KINDS:
         if text == name or text.startswith(name):
@@ -407,6 +413,7 @@ DERIVED_FIELDS = (
     "partial_answer",
     "substantive_answer",
     "execution_failure",
+    "stripped_count",
 )
 
 
@@ -428,7 +435,12 @@ def _derive_semantics(r: JudgeResult, body: str) -> None:
     """把既有判定结果映射成 P0-1 派生字段（就地写入 `r`）。"""
     r.execution_status = r.status or "unknown"
     r.failure_types = derive_failure_types(r.checks)
-    r.execution_failure = bool({failure_kind(t) for t in r.failure_types} & _DEFECT_KINDS)
+    # 只有最终通过的回答可以把部分悬空引用视作已修正。其余检查项仍独立判断。
+    r.stripped_count = sum(
+        int(match[1]) for code in r.checks
+        if r.status == "passed" and (match := _STRIPPED.fullmatch(str(code).strip()))
+    )
+    r.execution_failure = any(failure_kind(t, r.stripped_count) in _DEFECT_KINDS for t in r.failure_types)
 
     # 部分回答：没走出验收闸门，但确实产出了正文。独立标记——
     # 既不是「答对」也不是「答错」，并入任何一侧都是失真。
@@ -475,6 +487,11 @@ def _derive_semantics(r: JudgeResult, body: str) -> None:
         r.ok is None
         or r.refusal_needs_review
         or (r.refusal_expected and r.execution_status == "passed")
+        or any(
+            failure_kind(code, r.stripped_count) == "gate"
+            and not any(code.startswith(name) for name, _ in _FAILURE_KINDS)
+            for code in r.failure_types
+        )
     )
 
 
@@ -535,9 +552,23 @@ def rederive_row(row: dict) -> dict:
     return {k: getattr(r, k) for k in DERIVED_FIELDS}
 
 
-def summarize_rows(rows: list[dict]) -> dict:
-    """对既有逐题记录（历史 json 的 `rows`）重新汇总，口径与 `summarize()` 相同。"""
-    return summarize([_result_from_row(r) for r in rows])
+def summarize_rows(rows: list[dict], *, preserve_saved: bool = False) -> dict:
+    """默认按当前口径复算。续跑时只还原已存判定，缺失的新字段不补为已校准。"""
+    results = []
+    for row in rows:
+        result = _result_from_row(row)
+        result.over_cite = len(set(result.citations)) > 3
+        if preserve_saved:
+            for key in DERIVED_FIELDS:
+                if key in row:
+                    setattr(result, key, row[key])
+            result.stripped_count = row.get('stripped_count')
+            if 'execution_failure' not in row:
+                result.execution_failure = any(
+                    failure_kind(t, result.stripped_count) in _DEFECT_KINDS for t in result.failure_types
+                )
+        results.append(result)
+    return summarize(results)
 
 
 def judge(
@@ -699,12 +730,14 @@ def summarize(results: list[JudgeResult]) -> dict:
         return sum(1 for x in pool if pred(x))
 
     def kinds(r: JudgeResult) -> set[str]:
-        return {failure_kind(t) for t in r.failure_types}
+        return {failure_kind(t, r.stripped_count) for t in r.failure_types}
 
     answer_status_counts = {k: 0 for k in ANSWER_STATUS_VALUES}
     execution_status_counts = {k: 0 for k in EXECUTION_STATUS_VALUES}
     citation_correctness_counts = {k: 0 for k in CITATION_CORRECTNESS_VALUES}
     failure_type_counts: dict[str, int] = {}
+    defect_counts: dict[str, int] = {}
+    calibrated = count(lambda r: r.stripped_count is not None, results)
     # 按题计：一题可同时落多档（例如既有协议失败又有重复答案）。
     failure_kind_counts = {"infra": 0, "gate": 0, "model": 0, "info": 0}
     for r in results:
@@ -714,6 +747,8 @@ def summarize(results: list[JudgeResult]) -> dict:
         citation_correctness_counts[cc] = citation_correctness_counts.get(cc, 0) + 1
         for ft in r.failure_types:
             failure_type_counts[ft] = failure_type_counts.get(ft, 0) + 1
+            if failure_kind(ft, r.stripped_count) in _DEFECT_KINDS:
+                defect_counts[ft] = defect_counts.get(ft, 0) + 1
         for k in kinds(r):
             failure_kind_counts[k] = failure_kind_counts.get(k, 0) + 1
 
@@ -778,6 +813,11 @@ def summarize(results: list[JudgeResult]) -> dict:
         "execution_status_counts": execution_status_counts,
         "citation_correctness_counts": citation_correctness_counts,
         "failure_type_counts": failure_type_counts,
+        "defect_counts": defect_counts,
+        "attribution_version": "v2" if calibrated == n else "mixed" if calibrated else "legacy",
+        "n_attribution_calibrated": calibrated,
+        "n_stripped_items": count(lambda r: bool(r.stripped_count), results),
+        "n_stripped_refs": sum(r.stripped_count or 0 for r in results),
         "failure_kind_counts": failure_kind_counts,
         # 执行失败与法律答案错误分开：前者是传输/协议/门控，后者才是模型答错。
         "execution_failure_rate": rate(lambda r: r.execution_failure, results),
@@ -809,7 +849,7 @@ def summarize(results: list[JudgeResult]) -> dict:
             "overall_ok_rate": "count(ok is True) / count(ok is not None)（待人工核剔除，见 n_ok_rate_denominator）",
             "refusal_accuracy": "count(refusal_ok is True) / count(refusal_ok is not None)，仅 refusable（见 refusal_accuracy_denominator，紧邻 n_refusal_needs_review）",
             "correctness_rate": "count(correctness is True) / count(correctness is not None)，分母只含实质作答题（见 n_correctness_denominator / n_correctness_excluded）",
-            "execution_failure_rate": "count(execution_failure) / n；与 legal_answer_error_ids 分开统计，不互相折算",
+            "execution_failure_rate": "count(execution_failure) / n。v2 对通过行单列已剔除的悬空引用，其他缺陷保留",
             "key_point_rate": "mean(key_point_rate)，分母为 key_point_rate 非 None 的题",
             "citation_precision": "mean(citation_precision)，分母为 citation_precision 非 None 的题",
             "citation_recall": "mean(citation_recall)，分母为 citation_recall 非 None 的题",
@@ -819,7 +859,7 @@ def summarize(results: list[JudgeResult]) -> dict:
             {
                 "metric": "by_category[*].ok_rate",
                 "change": "R-02 修复：分母从「该类别全部题」改为「ok is not None 的题」，与 overall_ok_rate 同口径",
-                "effect": "refuse 类旧值 0.4167 → 新值 1.0（jsonmode 跑次：12 题中 7 题 ok=None 被剔除，5/5）",
+                "effect": "待人工核的题目单列，分母按本批已判定题数统计",
                 "old_semantics_key": "by_category[*].ok_rate_incl_review",
                 "old_fields_untouched": "completion_rate / overall_ok_rate / refusal_accuracy / n_* 等旧字段语义与数值均未变",
             }
