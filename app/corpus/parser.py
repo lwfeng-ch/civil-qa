@@ -50,8 +50,11 @@ class Article:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Article":
-        d = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
-        return cls(**d)
+        article = cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        # 旧读取仍补默认值、重建 ID。严格核验需区分源行缺项，标记不参与序列化。
+        if not d.get("status") or d.get("id") != article.id:
+            article._invalid_source = True
+        return article
 
     def context_label(self) -> str:
         bits = [b for b in (self.part, self.subpart, self.chapter, self.section) if b]

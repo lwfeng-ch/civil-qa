@@ -17,6 +17,7 @@ class Evidence:
     round: int
     score: float
     source: str = ""
+    status: str = ""
 
     @classmethod
     def from_article(cls, art: Article, query: str, rnd: int, score: float, source: str) -> "Evidence":
@@ -30,6 +31,7 @@ class Evidence:
             round=rnd,
             score=score,
             source=source,
+            status="" if getattr(art, "_invalid_source", False) else getattr(art, "status", ""),
         )
 
     def render(self, max_chars: int = 1200) -> str:
