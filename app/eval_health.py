@@ -13,7 +13,7 @@ def _layer_status(snapshot, layer):
         return "unknown"
     if reason == "disabled":
         return "disabled" if active is False else "unknown"
-    if layer == "rerank" and reason == "too_few_candidates" and active is True:
+    if layer == "rerank" and reason == "too_few_candidates" and isinstance(active, bool):
         return "too_few_candidates"
     # The suffix can contain an external error. Never persist it or *_last_error.
     code = reason.partition(":")[0]

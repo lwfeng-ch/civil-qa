@@ -62,6 +62,26 @@ def test_search_requires_valid_current_evidence(snapshot, expected):
     assert "PRIVATE" not in json.dumps(turn)
 
 
+@pytest.mark.parametrize("active", [True, False, 0, 1, None, "false"])
+def test_too_few_candidates_requires_boolean_evidence(active):
+    turn = capture_turn(dict(HEALTHY, rerank_reason="too_few_candidates", rerank_active=active))
+    fields = turn["events"][0]["fields"]
+    assert fields["rerank_status"] == ("too_few_candidates" if isinstance(active, bool) else "unknown")
+    assert turn["retrieval_status"] == ("healthy" if isinstance(active, bool) else "unknown")
+
+
+@pytest.mark.parametrize("reason, projected, status", [
+    ("disabled", "disabled", "disabled"),
+    ("missing_api_key", "missing_api_key", "degraded"),
+    ("deadline_exceeded", "unknown", "unknown"),
+    ("no_scores", "unknown", "unknown"),
+])
+def test_current_skip_reason_projection(reason, projected, status):
+    turn = capture_turn(dict(HEALTHY, rerank_active=False, rerank_reason=reason))
+    assert turn["events"][0]["fields"]["rerank_status"] == projected
+    assert turn["retrieval_status"] == status
+
+
 def test_projection_retains_mid_turn_failure_without_exposing_payloads():
     snapshot = dict(FAILED, index_meta={"nested": "PRIVATE"}, rerank_last_error="PRIVATE")
     turn = capture_turn(HEALTHY, snapshot, dict(HEALTHY, vector_last_error="PRIVATE"))
