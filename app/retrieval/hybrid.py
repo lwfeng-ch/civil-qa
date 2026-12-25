@@ -260,6 +260,42 @@ class SearchHit:
     features: dict = field(default_factory=dict)
 
 
+def _record_method(instance, plain, detailed):
+    """Respect an instance or subclass overriding only the list-returning API."""
+    for owner in (instance, *type(instance).__mro__):
+        namespace = getattr(owner, "__dict__", {})
+        if detailed in namespace:
+            return getattr(instance, detailed)
+        if plain in namespace:
+            break
+    return None
+
+
+def search_recorded(retriever, *args, **kwargs) -> tuple[list[SearchHit], dict]:
+    """Run once, copying only safe execution facts into the search event."""
+    search = _record_method(retriever, "search", "search_with_record")
+    if not callable(search):
+        return retriever.search(*args, **kwargs), {}
+    hits, record = search(*args, **kwargs)
+    if not isinstance(record, dict):
+        return hits, {}
+    snapshot = {}
+    layers = record.get("recall_layers")
+    if isinstance(layers, (list, tuple)):
+        allowed = ("bm25", "vector", "chapter", "article_no", "expand")
+        snapshot["recall_layers"] = [layer for layer in allowed if layer in layers]
+    for key in ("vector_active", "rerank_active", "rerank_attempted", "degraded"):
+        if isinstance(record.get(key), bool) or (key == "degraded" and key in record and record[key] is None):
+            snapshot[key] = record[key]
+    for key in ("vector_reason", "rerank_reason"):
+        if key in record and record[key] in (
+            None, "disabled", "missing_api_key", "index_missing", "init_failed", "search_failed", "failed",
+            "cooldown", "deadline_exceeded", "too_few_candidates", "low_spread", "no_scores", "unknown",
+        ):
+            snapshot[key] = record[key]
+    return hits, snapshot
+
+
 class Retriever:
     def __init__(self, cfg: Config, articles: Sequence[Article] | None = None) -> None:
         self.cfg = cfg
@@ -497,6 +533,16 @@ class Retriever:
             "chapter_recall_weight": w,
         }
 
+    def _unavailable_reason(self, layer: str) -> str:
+        cfg = self.cfg.retrieval
+        if not getattr(cfg, f"{layer}_enabled", False):
+            return "disabled"
+        if (getattr(cfg, f"{layer}_backend", "") or "").strip().lower() == "nvidia":
+            if self.nvidia is None or not self.nvidia.available:
+                return "missing_api_key"
+        reason = self._degrade_reason.get(layer, "").partition(":")[0]
+        return reason if reason in ("index_missing", "init_failed", "deadline_exceeded") else "unknown"
+
     # ---------------- 对外接口 ----------------
 
     def search(
@@ -507,6 +553,16 @@ class Retriever:
         use_domain_prior: bool = True,
         question: str | None = None,
     ) -> list[SearchHit]:
+        return self.search_with_record(query, top_k, intent, use_domain_prior, question)[0]
+
+    def search_with_record(
+        self,
+        query: str,
+        top_k: int | None = None,
+        intent: QueryIntent | None = None,
+        use_domain_prior: bool = True,
+        question: str | None = None,
+    ) -> tuple[list[SearchHit], dict]:
         """检索一层，并在观测层留一条 span（召回明细是排障最常看的东西）。"""
         with obs_span(
             "retrieval.search",
@@ -518,7 +574,7 @@ class Retriever:
                 "domain_prior": use_domain_prior,
             },
         ) as sp:
-            hits = self._search(query, top_k, intent, use_domain_prior, question)
+            hits, record = self._search(query, top_k, intent, use_domain_prior, question)
             sp.finish(
                 response={
                     "count": len(hits),
@@ -534,7 +590,7 @@ class Retriever:
                     ],
                 }
             )
-            return hits
+            return hits, record
 
     def _search(
         self,
@@ -543,7 +599,7 @@ class Retriever:
         intent: QueryIntent | None = None,
         use_domain_prior: bool = True,
         question: str | None = None,
-    ) -> list[SearchHit]:
+    ) -> tuple[list[SearchHit], dict]:
         # 构造检索器的那次请求可能已过期。下一次有预算时重新获取会话。
         if not consultation.expired():
             if self._degrade_reason.get('vector') == 'deadline_exceeded':
@@ -579,15 +635,26 @@ class Retriever:
             ranks.setdefault(doc_id, {})["bm25_rank"] = rank
             ranks[doc_id]["bm25"] = round(s, 4)
 
-        if self.vector is not None and time.time() >= self._vector_down_until and not consultation.expired():
+        layers = ["bm25"]
+        vector = self.vector
+        if vector is None:
+            vector_reason = self._unavailable_reason("vector")
+        elif time.time() < self._vector_down_until:
+            vector_reason = "cooldown"
+        elif consultation.expired():
+            vector_reason = "deadline_exceeded"
+        else:
             try:
-                vec = self.vector.search(query, top_k=depth)
+                vec = vector.search(query, top_k=depth)
+                vector_reason = None
+                layers.append("vector")
                 # 成功即清除「当前不可用」的原因，否则一次瞬时抖动会让 degraded 永久为 True。
                 # 「历史上出过错」单独留在 _degrade_history，供排障，不参与任何判定。
                 self._degrade_reason.pop("vector", None)
             except Exception as e:  # noqa: BLE001
                 # 向量是可选层：端点抖动时本轮退回纯词法，不能让整次问答失败
-                if not consultation.expired():
+                vector_reason = "deadline_exceeded" if consultation.expired() else "search_failed"
+                if vector_reason == "search_failed":
                     self._vector_down_until = time.time() + self.cooldown_s
                     reason = f"search_failed: {type(e).__name__}"
                     self._degrade_reason["vector"] = reason
@@ -688,19 +755,45 @@ class Retriever:
         # ---- 二跳关联扩展：只往池尾追加，绝不动一跳的排序（开关关时 extra 恒为 0） ----
         extra = self._inject_expansion(hits, pool) if self._relations is not None else 0
 
+        if chapter_meta.get("chapter_recall"):
+            layers.append("chapter")
+        if explicit:
+            layers.append("article_no")
+        if extra:
+            layers.append("expand")
+
         # 是否进入精排**不能由 top_k 决定**：`len(hits) > top_k` 会让同一个 query
         # 在 top_k=10 时走精排、在 top_k=30 时跳过，前缀因此分裂（实测 30/30 题不一致）。
         # 进入条件只用承载候选通道的 pool：候选池本身够不够多是唯一真实的边界。
         # 精排对全池重新打分、返回全序，最终才 `hits[:top_k]`——这才是「top_k 只影响截断」。
-        if (self.reranker is not None and len(hits) >= pool
-                and time.time() >= self._rerank_down_until and not consultation.expired()):
+        ranker = self.reranker
+        attempted = False
+        if ranker is None:
+            rerank_reason = self._unavailable_reason("rerank")
+        elif consultation.expired():
+            rerank_reason = "deadline_exceeded"
+        elif time.time() < self._rerank_down_until:
+            rerank_reason = "cooldown"
+            self._degrade_reason["rerank"] = "cooldown"
+        elif len(hits) < pool:
+            rerank_reason = "too_few_candidates"
+            if len(hits) <= top_k:
+                self._degrade_reason["rerank"] = "too_few_candidates"
+        else:
             # 送精排的候选数恒为 pool（不随 top_k 变化），保证归一化基准稳定。
             # 返回条数也恒为 len(cand)：精排必须交回**整个候选集**的全序，
             # 若按 top_k 截断，top_k=10 与 30 拿到的尾段不同，前缀又会被截断差异带偏。
             cand = hits[: max(pool, top_k + len(explicit)) + extra]
             want = len(cand)
             try:
-                reranked = self.reranker.rerank(query, cand, want)
+                with_meta = _record_method(ranker, "rerank", "rerank_with_meta")
+                attempted = True
+                if callable(with_meta):
+                    reranked, meta = with_meta(query, cand, want)
+                else:
+                    reranked, meta = ranker.rerank(query, cand, want), None
+                skipped = meta.get("rerank_skipped", "unknown") if isinstance(meta, dict) else "unknown"
+                rerank_reason = skipped if skipped in (None, "low_spread", "no_scores") else "unknown"
                 if explicit:
                     # 显式条号是用户的明确请求：始终前置，且保留 article_boost 原分。
                     # 旧实现让精排覆盖全部候选，577 这类被点名的条会被 logit 挤出结果。
@@ -717,14 +810,13 @@ class Retriever:
                 else:
                     # 精排跳过时 rerank() 原样返回候选（顺序仍是 RRF），候选集不会因此缩小
                     hits = reranked
-                if self.reranker is not None:
-                    meta = getattr(self.reranker, "last_meta", {}) or {}
-                    if meta.get("rerank_skipped") == "low_spread":
-                        self._degrade_reason["rerank"] = "low_spread"
-                    else:
-                        self._degrade_reason.pop("rerank", None)
+                if rerank_reason == "low_spread":
+                    self._degrade_reason["rerank"] = "low_spread"
+                else:
+                    self._degrade_reason.pop("rerank", None)
             except Exception as e:  # noqa: BLE001
-                if not consultation.expired():
+                rerank_reason = "deadline_exceeded" if consultation.expired() else "failed"
+                if rerank_reason == "failed":
                     self._rerank_down_until = time.time() + self.cooldown_s
                     reason = f"failed: {type(e).__name__}"
                     self._degrade_reason["rerank"] = reason
@@ -732,12 +824,6 @@ class Retriever:
                     log.warning(
                         "NVIDIA 精排失败，%.0fs 内退回融合排序：%s", self.cooldown_s, e
                     )
-        elif self.reranker is not None and not consultation.expired():
-            # 精排被跳过时也要记原因：候选不足、冷却窗、判别力不足三种
-            if time.time() < self._rerank_down_until:
-                self._degrade_reason["rerank"] = "cooldown"
-            elif len(hits) <= top_k:
-                self._degrade_reason["rerank"] = "too_few_candidates"
 
         # ---- 适用性重排信号（默认关）：必须发生在 `hits[:top_k]` 截断**之前** ----
         # 作用边界（不得夸大，写在这里防止后来者误读）：它只改变「哪些条文活到 top_k
@@ -767,7 +853,23 @@ class Retriever:
                 )
                 by_id = {h.article.id: h for h in rest}
                 hits = pinned + [by_id[i] for i, _ in ordered if i in by_id]
-        return hits[:top_k]
+        # 只带本次执行的白名单字段。服务状态、历史错误和查询文本不属于本次记录。
+        reasons = {vector_reason, rerank_reason}
+        if reasons & {"missing_api_key", "index_missing", "init_failed", "search_failed", "failed", "cooldown", "low_spread"}:
+            degraded = True
+        elif reasons <= {None, "disabled", "too_few_candidates"}:
+            degraded = False
+        else:
+            degraded = None
+        return hits[:top_k], {
+            "recall_layers": layers,
+            "vector_active": vector_reason is None,
+            "vector_reason": vector_reason,
+            "rerank_attempted": attempted,
+            "rerank_active": rerank_reason is None,
+            "rerank_reason": rerank_reason,
+            "degraded": degraded,
+        }
 
     # ---------------- 二跳关联扩展 ----------------
 

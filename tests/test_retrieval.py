@@ -116,6 +116,75 @@ class _Hit:
         self.features = {"rrf": rrf}
 
 
+@pytest.mark.parametrize("backend", ["cross", "nvidia", "onnx"])
+def test_rerank_returns_own_meta_even_after_later_skips(backend):
+    from app.retrieval.rerank import CrossEncoderReranker, NvidiaReranker, OnnxReranker
+
+    class Scores:
+        def score(self, query, texts):
+            if query == "error":
+                raise RuntimeError("inference failed")
+            return [0.0, 2.0 if query == "ok" else 0.0]
+
+        def predict(self, pairs, show_progress_bar):
+            return self.score(pairs[0][0], pairs)
+
+        def rerank(self, query, passages):
+            return list(enumerate(self.score(query, passages)))
+
+    def candidates():
+        hits = [_Hit("a", 0.02, 0.02), _Hit("b", 0.01, 0.01)]
+        for hit in hits:
+            hit.source = "bm25"
+        return hits
+
+    cfg = load_config()
+    cfg.retrieval.rerank_weight = 1.0
+    cfg.retrieval.rerank_fusion = "score"
+    cfg.retrieval.rerank_min_spread = 0.5
+    if backend == "cross":
+        ranker = CrossEncoderReranker(cfg=cfg)
+        ranker._model = Scores()
+    elif backend == "nvidia":
+        ranker = NvidiaReranker(Scores(), cfg)
+    else:
+        ranker = OnnxReranker(Scores(), cfg)
+
+    ordered, ok = ranker.rerank_with_meta("ok", candidates(), 2)
+    assert [(h.article.id, h.score) for h in ordered] == [("b", 1.0), ("a", 0.0)]
+    unchanged, skipped = ranker.rerank_with_meta("flat", candidates(), 2)
+    assert [(h.article.id, h.score) for h in unchanged] == [("a", 0.02), ("b", 0.01)]
+    assert ranker.last_meta == skipped and ranker.last_meta is not skipped
+    empty, meta = ranker.rerank_with_meta("error", [], 2)
+    assert empty == [] and not meta
+    with pytest.raises(RuntimeError, match="inference failed"):
+        ranker.rerank_with_meta("error", candidates(), 2)
+    legacy = ranker.rerank("ok", candidates(), 1)
+    assert isinstance(legacy, list) and [h.article.id for h in legacy] == ["b"]
+    assert ok["rerank_skipped"] is None and skipped["rerank_skipped"] == "low_spread"
+
+
+@pytest.mark.parametrize("enabled, reason", [(False, "disabled"), (True, "missing_api_key")])
+def test_search_record_distinguishes_disabled_and_missing_credentials(tmp_path, enabled, reason):
+    from app.config import Config
+    from app.corpus.parser import Article
+
+    cfg = Config()
+    cfg.corpus.index_dir = str(tmp_path)
+    cfg.retrieval.vector_enabled = cfg.retrieval.rerank_enabled = False
+    cfg.retrieval.vector_backend = cfg.retrieval.rerank_backend = "nvidia"
+    r = Retriever(cfg, [Article("民法典", "民法典", 1, "一", "租赁合同")])
+    cfg.retrieval.vector_enabled = cfg.retrieval.rerank_enabled = enabled
+    r.vector, r.reranker = r._init_vector(cfg), r._init_reranker(cfg)
+    before = r.health
+    hits, record = r.search_with_record("租赁合同")
+    assert hits and record["recall_layers"] == ["bm25"]
+    assert record["rerank_reason"] == record["vector_reason"] == reason
+    assert record["rerank_active"] is record["vector_active"] is record["rerank_attempted"] is False
+    assert record["degraded"] is enabled
+    assert r.health == before
+
+
 def test_fusion_orders_by_weighted_signal():
     """两路归一后加权：高权重指派给精排，则精排排序必须决定最终名次。"""
     hits = [_Hit("a", 0.02, 0.02), _Hit("b", 0.01, 0.01)]
