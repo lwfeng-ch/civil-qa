@@ -164,8 +164,11 @@ class CrossEncoderReranker:
     _model = None
 
     def rerank(self, query: str, hits: list["SearchHit"], top_k: int) -> list["SearchHit"]:
+        return self.rerank_with_meta(query, hits, top_k)[0]
+
+    def rerank_with_meta(self, query: str, hits: list["SearchHit"], top_k: int) -> tuple[list["SearchHit"], dict]:
         if not hits:
-            return hits
+            return hits, {}
         model = self._load()
         pairs = [(query, h.article.text) for h in hits]
         scores = model.predict(pairs, show_progress_bar=False)
@@ -180,8 +183,8 @@ class CrossEncoderReranker:
             )
         else:  # pragma: no cover  仅在无配置的独立使用时走到
             ordered = sorted(hits, key=lambda h: -raw.get(h.article.id, float("-inf")))
-        self.last_meta = meta
-        return ordered[:top_k]
+        self.last_meta = meta.copy()
+        return ordered[:top_k], meta
 
 
 class NvidiaReranker:
@@ -197,8 +200,11 @@ class NvidiaReranker:
         self.last_meta: dict = {}
 
     def rerank(self, query: str, hits: list["SearchHit"], top_k: int) -> list["SearchHit"]:
+        return self.rerank_with_meta(query, hits, top_k)[0]
+
+    def rerank_with_meta(self, query: str, hits: list["SearchHit"], top_k: int) -> tuple[list["SearchHit"], dict]:
         if not hits:
-            return hits
+            return hits, {}
         passages = [{"text": h.article.text} for h in hits]
         # 端点不接受 top_n（实测 400 extra_forbidden），裁剪一律在客户端做
         ranked = self.client.rerank(query, passages) if False else self.client.rerank(query, passages)
@@ -218,8 +224,8 @@ class NvidiaReranker:
                 hits, raw, weight=_weight(self.cfg), fusion=_fusion(self.cfg),
                 min_spread=_need_spread(self.cfg), rrf_k=int(getattr(self.cfg.retrieval, "rrf_k", 60)),
             )
-        self.last_meta = meta
-        return ordered[:top_k]
+        self.last_meta = meta.copy()
+        return ordered[:top_k], meta
 
 
 class OnnxReranker:
@@ -231,11 +237,14 @@ class OnnxReranker:
         self.last_meta = {}
 
     def rerank(self, query, hits, top_k):
+        return self.rerank_with_meta(query, hits, top_k)[0]
+
+    def rerank_with_meta(self, query, hits, top_k):
         import math
         from .. import consultation
 
         if not hits:
-            return []
+            return [], {}
         # CPU 实例只重排固定前缀。保留完整召回池，top_k 仍只影响最终裁剪。
         candidates, tail = hits[:6], hits[6:]
         scores = self.model.score(query, [h.article.text for h in candidates])
@@ -246,7 +255,7 @@ class OnnxReranker:
         raw = {h.article.id: float(s) for h, s in zip(candidates, scores)}
         for h in candidates:
             h.features['pre_rerank_score'] = round(float(h.score), 5)
-        ordered, self.last_meta = apply_fusion(
+        ordered, meta = apply_fusion(
             candidates, raw, weight=_weight(self.cfg), fusion=_fusion(self.cfg),
             min_spread=_need_spread(self.cfg), rrf_k=self.cfg.retrieval.rrf_k,
         )
@@ -254,7 +263,8 @@ class OnnxReranker:
         for hit in candidates:
             if hit.source == 'article_no':
                 hit.score = self.cfg.retrieval.article_boost
-        return (ordered + tail)[:top_k]
+        self.last_meta = meta.copy()
+        return (ordered + tail)[:top_k], meta
 
 
 def build_reranker(cfg: "Config", client: "NvidiaClient | None" = None):
