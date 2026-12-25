@@ -16,7 +16,7 @@ from pathlib import Path
 from .. import consultation
 from ..config import Config
 from ..observe.context import trace as observe_trace
-from ..retrieval.hybrid import Retriever
+from ..retrieval.hybrid import Retriever, search_recorded
 from ..retrieval.understanding import analyze_with_history
 from ..verify import numeric_shadow
 from ..verify import subject as subject_check
@@ -1333,7 +1333,8 @@ class Engine:
             # （年龄→行为能力、主体身份）必须基于原始问题——子查询里通常没有「5 岁女儿」
             # 这类事实，只看子查询会让 facts 恒为空，重排信号等于没用。
             # 适用性开关关闭时 hybrid 侧整段不执行，返回值逐位等于改动前。
-            hits = self.retriever.search(
+            hits, retrieval = search_recorded(
+                self.retriever,
                 q,
                 self.cfg.retrieval.top_k,
                 intent=intent,
@@ -1353,7 +1354,7 @@ class Engine:
                 hits=ids,
                 top_scores=[round(h.score, 4) for h in hits[:3]],
                 sources=[h.source for h in hits[:3]],
-                retrieval=getattr(self.retriever, "health", {}),
+                retrieval=retrieval,
             )
             for h in hits:
                 ev = Evidence.from_article(h.article, q, state.turn, h.score, h.source)

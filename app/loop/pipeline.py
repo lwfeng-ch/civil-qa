@@ -41,7 +41,7 @@ from .. import consultation
 from ..config import Config
 from ..guard.breaker import ServiceDegraded
 from ..observe.context import trace as observe_trace
-from ..retrieval.hybrid import Retriever
+from ..retrieval.hybrid import Retriever, search_recorded
 from ..retrieval.understanding import analyze
 from ..verify.verdict import DISCLAIMER, Verifier, is_smalltalk, out_of_scope
 from .engine import SCOPE_GUIDANCE, prepare_submission
@@ -204,10 +204,12 @@ class FixedPipeline:
             for q in queries:
                 if consultation.expired():
                     return interrupted()
-                hits = self.retriever.search(q, top_k=self.cfg.retrieval.top_k, intent=intent)
+                hits, retrieval = search_recorded(
+                    self.retriever, q, top_k=self.cfg.retrieval.top_k, intent=intent
+                )
                 degraded.record([h.article.id for h in hits])
                 pool.add_many([self._to_evidence(h, q) for h in hits])
-                tracer.event("search", query=q, hits=len(hits))
+                tracer.event("search", query=q, hits=len(hits), retrieval=retrieval)
             messages.append(
                 {
                     "role": "user",
