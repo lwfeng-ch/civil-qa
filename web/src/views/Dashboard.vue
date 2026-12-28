@@ -59,6 +59,27 @@ const singleLawCount = computed(() =>
   Math.max(0, Number(stats.value?.total || 0) - civilCodeCount.value)
 )
 
+// 仅显示可核实的运行时快照，旧版统计和分编数量不能推断覆盖。
+const coverage = computed(() => {
+  const c = stats.value?.corpus_coverage
+  if (!c || !['complete', 'incomplete'].includes(c.status) || !Array.isArray(c.gaps)) return null
+  const validCount = (n, total) => Number.isSafeInteger(n) && Number.isSafeInteger(total) &&
+    total > 0 && n >= 0 && n <= total
+  if (!validCount(c.complete_laws, c.expected_laws) || !validCount(c.covered_articles, c.expected_articles)) return null
+  if (c.gaps.length !== c.expected_laws - c.complete_laws) return null
+  if (c.status === 'complete') {
+    return !c.gaps.length && c.covered_articles === c.expected_articles ? c : null
+  }
+  if (!c.gaps.length || !c.gaps.every(g => typeof g?.law_abbr === 'string' && g.law_abbr.trim() &&
+    validCount(g.covered, g.expected) && g.missing === g.expected - g.covered && g.missing > 0)) return null
+  const missing = c.gaps.reduce((sum, g) => sum + g.missing, 0)
+  return missing === c.expected_articles - c.covered_articles ? c : null
+})
+
+function configLabel(enabled) {
+  return typeof enabled === 'boolean' ? (enabled ? '已启用' : '未启用') : '未知'
+}
+
 // 「质量与成本」横向摘要：四段来自同一个观测窗口，用 pipeline 读成一条链路
 const flow = computed(() => {
   const q = quality.value
@@ -175,38 +196,47 @@ async function retry() {
   </div>
 
   <template v-else>
-    <!-- ① 指标账本：静态事实。细线分隔，无卡片 -->
-    <div class="grid grid-4" style="margin-bottom: var(--sp-4)">
+    <!-- ① 数据库收录、当前加载的条号和配置分别呈现 -->
+    <div class="grid corpus-stats" style="margin-bottom: var(--sp-4)">
       <div class="stat accent">
-        <div class="label">收录法条</div>
-        <div class="value">{{ fmtInt(stats.total) }}</div>
-        <div class="foot">自 {{ stats.meta?.effective_date || '（施行日期未记录）' }} 起施行 · 现行有效</div>
-      </div>
-      <div class="stat">
-        <div class="label">覆盖法律</div>
-        <div class="value">{{ parts.length }}</div>
-        <div class="foot">
+        <div class="label">数据库收录</div>
+        <div class="value">{{ fmtInt(stats.total) }} 条</div>
+        <div v-if="parts.length" class="foot">
           民法典 {{ fmtInt(civilCodeCount) }} 条
           <template v-if="singleLawCount"> · 其他法律与司法解释 {{ fmtInt(singleLawCount) }} 条</template>
         </div>
       </div>
       <div class="stat">
-        <div class="label">检索可用性</div>
-        <div class="value sm">正常</div>
-        <div class="foot">关键词检索与条号检索均已就绪</div>
+        <div class="label">运行时覆盖</div>
+        <template v-if="coverage">
+          <div class="value sm">{{ coverage.status === 'complete' ? '完整' : '有缺口' }}</div>
+          <div class="foot">
+            完整法源 {{ fmtInt(coverage.complete_laws) }}/{{ fmtInt(coverage.expected_laws) }} 部 ·
+            已覆盖 {{ fmtInt(coverage.covered_articles) }}/{{ fmtInt(coverage.expected_articles) }} 条
+          </div>
+        </template>
+        <template v-else>
+          <div class="value sm">未核实</div>
+          <div class="foot">暂无已加载条文的核对结果</div>
+        </template>
       </div>
       <div class="stat">
-        <div class="label">语义增强</div>
-        <div class="value xs" style="padding-top: var(--sp-1)">
-          <span class="tag" :class="stats.index.vector_enabled ? 'ok' : 'neutral'">
-            语义检索 {{ stats.index.vector_enabled ? '已启用' : '未启用' }}
-          </span>
-          <span class="tag" :class="stats.index.rerank_enabled ? 'ok' : 'neutral'" style="margin-left: var(--sp-2)">
-            结果重排 {{ stats.index.rerank_enabled ? '已启用' : '未启用' }}
-          </span>
+        <div class="label">检索配置</div>
+        <div class="row wrap" style="padding-top: var(--sp-1)">
+          <span class="tag neutral">语义检索 {{ configLabel(stats.index?.vector_enabled) }}</span>
+          <span class="tag neutral">结果重排 {{ configLabel(stats.index?.rerank_enabled) }}</span>
         </div>
-        <div class="foot">未启用时仍可按关键词与条号检索</div>
+        <div class="foot">仅显示配置，实时运行状态未知</div>
       </div>
+    </div>
+    <div v-if="coverage?.gaps.length" class="card tight coverage-gaps" style="margin-bottom: var(--sp-3)">
+      <div class="card-head">法源缺口 <span class="hint">已覆盖 / 应有条数</span></div>
+      <ul class="card-body">
+        <li v-for="gap in coverage.gaps" :key="gap.law_abbr" class="small">
+          <span class="strong">{{ gap.law_abbr }}</span>
+          <span>{{ fmtInt(gap.covered) }}/{{ fmtInt(gap.expected) }} 条 · 缺 {{ fmtInt(gap.missing) }} 条</span>
+        </li>
+      </ul>
     </div>
 
     <!-- ② 质量与成本：一条横向链路，紧跟账本，读作首屏数字的延伸 -->
@@ -341,6 +371,16 @@ async function retry() {
 </template>
 
 <style scoped>
+.corpus-stats { grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }
+.corpus-stats .stat, .coverage-gaps li { min-width: 0; overflow-wrap: anywhere; }
+.coverage-gaps ul { margin: 0; }
+.coverage-gaps li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+}
+.coverage-gaps li + li { margin-top: var(--sp-2); }
 .pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
 .pipeline .stage { min-width: 0; overflow-wrap: anywhere; }
 /* 编章分布的名称列：允许收缩 + 单行省略，否则超长司法解释名会把整行撑高。
