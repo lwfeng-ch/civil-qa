@@ -12,7 +12,8 @@ from typing import Any
 
 from ..auth.store import AuthStore
 from ..chat.store import ChatStore
-from ..config import Config, load_config
+from ..config import Config, CorpusConfig, load_config
+from ..corpus import parser
 from ..loop.driver import FakeDriver, build_driver
 from ..loop.engine import Engine
 from ..retrieval.hybrid import Retriever
@@ -55,6 +56,54 @@ def retriever() -> Retriever:
 def reset_retriever() -> None:
     with _retriever_lock:
         _state["retriever"] = None
+
+
+def loaded_retriever() -> Retriever | None:
+    """只读当前实例，冷启动或重置后不触发索引加载。"""
+    return _state["retriever"]
+
+
+def _law_key(name: str | None) -> str:
+    return (name or "").strip().strip("《》").strip()
+
+
+def corpus_coverage(corpus_cfg: CorpusConfig, articles: list[parser.Article] | None) -> dict:
+    """核对当前登记与已加载的条号。gaps 按登记顺序排列，仅供管理端使用。"""
+    if not articles:
+        return {"status": "unknown"}
+    expected: dict[str, int] = {}
+    for source in (corpus_cfg, *parser.STATUTE_SOURCES):
+        key = _law_key(getattr(source, "law_abbr", None))
+        total = getattr(source, "expected_total", None)
+        if not key or key in expected or type(total) is not int or total <= 0:
+            return {"status": "unknown"}
+        expected[key] = total
+
+    # 只存出现过的有效条号，避免按可能很大的登记上限展开区间。
+    seen: dict[str, set[int]] = {key: set() for key in expected}
+    for article in articles:
+        statute = _law_key(getattr(article, "statute", None))
+        abbr = _law_key(article.law_abbr)
+        if statute and abbr and statute != abbr:
+            continue
+        key = statute or abbr
+        number = article.article_no
+        if key in expected and type(number) is int and 1 <= number <= expected[key]:
+            seen[key].add(number)
+
+    gaps = []
+    for key, total in expected.items():
+        covered = len(seen[key])
+        if covered < total:
+            gaps.append({"law_abbr": key, "expected": total, "covered": covered, "missing": total - covered})
+    return {
+        "status": "incomplete" if gaps else "complete",
+        "expected_laws": len(expected),
+        "complete_laws": len(expected) - len(gaps),
+        "expected_articles": sum(expected.values()),
+        "covered_articles": sum(map(len, seen.values())),
+        "gaps": gaps,
+    }
 
 
 def store() -> ChatStore:

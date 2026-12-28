@@ -5,9 +5,68 @@
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from app.api import runtime
+from app.corpus import parser
+from app.corpus.db import build_db
+
+
+def _article(law, number, statute=""):
+    return parser.Article(law, law, number, "", "测试条文", statute=statute)
+
+
+@pytest.fixture
+def snapshot(monkeypatch, tmp_path):
+    """数据库、索引存在性与运行中条文相互独立，绝不构造真实检索器。"""
+    cfg = runtime.cfg()
+    monkeypatch.setattr(cfg.corpus, "index_dir", str(tmp_path))
+    monkeypatch.setattr(cfg.corpus, "law_abbr", "甲")
+    monkeypatch.setattr(cfg.corpus, "expected_total", 2)
+    monkeypatch.setattr(parser, "STATUTE_SOURCES", (parser.LawSource("", "乙", "乙", expected_total=1),))
+    rows = [_article("甲", 1), _article("甲", 2), _article("乙", 1)]
+    build_db(rows, cfg.db_path)
+    cfg.index_path.touch()
+    instance = SimpleNamespace(articles=rows, health={"vector_active": False, "degraded": False})
+    monkeypatch.setitem(runtime._state, "retriever", instance)
+    monkeypatch.setattr(runtime, "Retriever", lambda *_: pytest.fail("不应启动检索器"))
+    return instance
+
+
+def test_coverage_only_counts_unambiguous_registered_numbers(snapshot):
+    rows = [SimpleNamespace(law_abbr=" 《甲》 ", article_no=2), _article("乙", 1, "《乙》"),
+            _article("甲", 1, "乙"), _article("丙", 1), _article("甲", 2)]
+    rows.extend(_article("甲", n) for n in (0, -1, 3, True, "1", 1.0, None))
+    result = runtime.corpus_coverage(runtime.cfg().corpus, rows)
+    assert result == {
+        "status": "incomplete", "complete_laws": 1, "expected_laws": 2,
+        "covered_articles": 2, "expected_articles": 3,
+        "gaps": [{"law_abbr": "甲", "expected": 2, "covered": 1, "missing": 1}],
+    }
+    rows.append(_article("", 1, "甲"))
+    assert runtime.corpus_coverage(runtime.cfg().corpus, rows)["status"] == "complete"
+
+
+@pytest.mark.parametrize("abbr,total", [(" 《甲》 ", 1), (" ", 1), ("乙", 0), ("乙", -1),
+                                         ("乙", None), ("乙", True), ("乙", "1")])
+def test_coverage_unknown_for_unreliable_registration(snapshot, monkeypatch, abbr, total):
+    monkeypatch.setattr(parser, "STATUTE_SOURCES", (parser.LawSource("", "乙", abbr, expected_total=total),))
+    assert runtime.corpus_coverage(runtime.cfg().corpus, snapshot.articles) == {"status": "unknown"}
+
+
+def test_coverage_tracks_registration_and_loaded_instance(snapshot, monkeypatch):
+    corpus = runtime.cfg().corpus
+    assert runtime.loaded_retriever() is snapshot
+    monkeypatch.setattr(corpus, "expected_total", 10**12)
+    result = runtime.corpus_coverage(corpus, snapshot.articles)
+    assert result["expected_articles"] == 10**12 + 1
+    assert result["gaps"] == [{"law_abbr": "甲", "expected": 10**12, "covered": 2, "missing": 10**12 - 2}]
+    monkeypatch.setattr(parser, "STATUTE_SOURCES", ())
+    assert runtime.corpus_coverage(corpus, snapshot.articles)["expected_laws"] == 1
+    runtime.reset_retriever()
+    assert runtime.loaded_retriever() is None
 
 
 def test_health_is_liveness_only(anon_client):
