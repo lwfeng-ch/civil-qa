@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.api import runtime
+from app.api import public, runtime
 from app.corpus import parser
 from app.corpus.db import build_db
 
@@ -33,6 +33,41 @@ def snapshot(monkeypatch, tmp_path):
     monkeypatch.setitem(runtime._state, "retriever", instance)
     monkeypatch.setattr(runtime, "Retriever", lambda *_: pytest.fail("不应启动检索器"))
     return instance
+
+
+@pytest.mark.parametrize("case", ["complete", "main_only", "missing_one", "duplicate_fill"])
+def test_registered_coverage(anon_client, monkeypatch, tmp_path, case):
+    cfg = runtime.cfg()
+    monkeypatch.setattr(cfg.corpus, "index_dir", str(tmp_path))
+    cfg.index_path.touch()
+    cfg.db_path.touch()
+    main = cfg.corpus
+    sources = (main, *parser.STATUTE_SOURCES)
+    rows = [_article(s.law_abbr, n) for s in sources for n in range(1, s.expected_total + 1)]
+    total = len(rows)
+    complete, covered = len(sources), total
+    if case == "main_only":
+        rows = rows[:main.expected_total]
+        complete, covered = 1, main.expected_total
+    elif case == "missing_one":
+        rows.pop()
+        complete, covered = complete - 1, total - 1
+    elif case == "duplicate_fill":
+        size = sources[-1].expected_total
+        rows[-size:] = [rows[0]] * size
+        complete, covered = complete - 1, total - size
+    monkeypatch.setitem(runtime._state, "retriever", SimpleNamespace(articles=rows, health={}))
+    response = anon_client.get("/api/ready")
+    body = response.json()
+    assert response.status_code == 200 and body["ok"] is True
+    assert body["articles"] == len(rows) and body["expected_total"] == main.expected_total
+    assert body["checks"]["articles_complete"] is True
+    assert body["degraded"] is (case != "complete")
+    assert body["corpus_coverage"] == {
+        "status": "complete" if case == "complete" else "incomplete",
+        "complete_laws": complete, "expected_laws": len(sources),
+        "covered_articles": covered, "expected_articles": total,
+    }
 
 
 def test_coverage_only_counts_unambiguous_registered_numbers(snapshot):
@@ -67,6 +102,66 @@ def test_coverage_tracks_registration_and_loaded_instance(snapshot, monkeypatch)
     assert runtime.corpus_coverage(corpus, snapshot.articles)["expected_laws"] == 1
     runtime.reset_retriever()
     assert runtime.loaded_retriever() is None
+
+
+@pytest.mark.parametrize("failure", ["index", "db", "load", "empty", "articles"])
+def test_base_failures_keep_liveness(anon_client, snapshot, monkeypatch, failure):
+    cfg = runtime.cfg()
+    if failure == "index":
+        cfg.index_path.unlink()
+    if failure == "db":
+        cfg.db_path.unlink()
+    if failure == "empty":
+        snapshot.articles = []
+    if failure == "articles":
+        del snapshot.articles
+    calls = []
+
+    def load():
+        calls.append(1)
+        if failure == "load":
+            raise OSError("索引读取失败")
+        return snapshot
+
+    monkeypatch.setattr(public, "retriever", load)
+    ready = anon_client.get("/api/ready")
+    body = ready.json()
+    assert ready.status_code == 503 and body["ok"] is False and body["degraded"] is False
+    health = anon_client.get("/api/health")
+    assert health.status_code == 200 and health.json()["ok"] is True
+    assert health.json()["articles"] == body["articles"] == (3 if failure == "db" else 0)
+    assert len(calls) == (0 if failure == "index" else 2)
+    if failure != "db":
+        assert body["corpus_coverage"] == {"status": "unknown"}
+    if failure == "load":
+        assert health.json()["vector_active"] is None
+
+
+@pytest.mark.parametrize("layer", ["disabled", "vector", "rerank", "snapshot"])
+@pytest.mark.parametrize("gap", [False, True])
+def test_retrieval_diagnostics_are_independent(anon_client, snapshot, layer, gap):
+    if gap:
+        snapshot.articles.pop()
+    down = layer in ("vector", "rerank")
+    if layer == "snapshot":
+        del snapshot.health
+    else:
+        snapshot.health.update(degraded=down, vector_reason="disabled", rerank_reason="disabled",
+                               vector_last_error="historical")
+        if down:
+            snapshot.health[f"{layer}_reason"] = "cooldown"
+    response = anon_client.get("/api/ready")
+    body = response.json()
+    assert response.status_code == 200 and body["degraded"] is gap
+    assert body["retrieval_degraded"] is down and "proxy_env_problems" in body["network"]
+    if layer == "snapshot":
+        assert body["retrieval"] == body["retrieval_reasons"] == {}
+        live = anon_client.get("/api/health").json()
+        assert live["vector_active"] is None and live["articles"] == len(snapshot.articles)
+    else:
+        assert body["retrieval_reasons"]["vector_last_error"] == "historical"
+        if down:
+            assert body["retrieval_reasons"][f"{layer}_reason"] == "cooldown"
 
 
 def test_health_is_liveness_only(anon_client):
