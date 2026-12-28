@@ -70,6 +70,24 @@
 - 每次 `search` 的 `fields` 仅追加 `retrieval_status`、`vector_status`、`rerank_status` 三个安全分类值。各轮增加 `retrieval_status`，各题增加 `retrieval_health`。按题的 `summary.retrieval_health_counts` 为 `healthy`（正常）、`disabled`（存在主动关闭项）、`degraded`（曾降级）、`unknown`（未知）、`no_search`（未检索）五项计数。中途故障在恢复后保留。历史错误文本、嵌套快照、目标地址和配置指纹均不返回。
 - 趋势项增加 `comparable`、`comparison_note`。保留同创建人、版本、模式和驱动的已完成记录。两批运行条件、归因版本、检索证据、完成情况及有效分母允许比较时才连接相邻记录。比较受限时保留原值和说明。`disabled_layers` 表示主动关闭的检索层，取 `vector`、`rerank` 或两者。两批均有主动关闭时，仅在双方关闭层明确且相同时允许比较。旧报告原样下载，未提供健康证据的旧数据标为未知。
 
+### 拒答判定（TASK-20261224-03，设计待确认、待实施）
+
+[变更单 B2、C1](../tasks/TASK-20261224-03-问答未答原因与拒答判定/task-info.md) 拟对新批次启用 `refusal_version=evidence_v1`。这与题集 `version`、归因 `attribution_version` 独立。使用现有路径、鉴权、创建人隔离、事件顺序和文件格式。
+
+- `GET /run` 兼容流的行与汇总、`/runs*` 的 `Run`、快照、SSE、逐题详情及 `prefix`、报告和下载按下表追加可选字段。未升级端缺字段时按旧口径提示。已保存的报告正文和文件原样提供，旧版标识在报告外显示。
+
+| 对象 | 设计增量及语义 |
+|---|---|
+| `Run`、`trend[]`、汇总、行和判定 | `refusal_version`。缺失按 `legacy` 展示，跨口径混存标 `mixed`，不识别的版本标 `unknown`。趋势仅双方都是 `evidence_v1` 且通过现有可比条件时允许直接比较，否则保留历史值、`comparable=false` 与 `comparison_note` |
+| 轻量行、详情 `row`、`basis`、旧流新行 | [问答原因](quality.md) `outcome_reason`，`refusal_decision` 取 `correct`、`execution_failed`、`review` 或 `null`（应答题）。原始 `status` 和完整行 `checks` 保留，原 `blocked` 指标含义不变 |
+| 新口径汇总、逐题前缀和报告 | `refusal_counts` 按上述三类计应拒答题，`refusal_reason_counts` 按未答原因计其中未答题，`n_refusal_needs_review` 只计 `review`。正确拒答率仍按 `refusal_ok=true / refusal_ok 非空` 计算，附 `refusal_accuracy_denominator`。综合合格率以 `ok` 非空为分母，附 `n_ok_rate_denominator`。分母为零时率为 `null`，显示 `—（0）` |
+
+明确范围拦截或合法无依据的应拒答题 `refusal_ok/ok=true/true`。核验耗尽、技术降级和执行异常 `null/false`，单列失败。实质作答、其他拦截和缺少裁决证据 `null/null`，单列待核。应答题未答 `ok=false`。具体样例和待确认边界见 C1。`refusal_ok=null` 不能单独用来推断待核。技术失败与全题缺陷统计分列。按此方案，只有明确正确的拒答进入自动裁决分母。展示该率时并列 `n_refusable`、自动裁决分母及三类题数，避免将有分母时的 100% 误读为全体应拒答题均合格。
+
+完整判定和行保存末轮白名单 `terminal_gate`，详情和 JSON 下载沿用该值，显式复算按同一证据判读。未知值、异常分支或旧行缺证时留空，不保留任意门控文本。建议工作台旧批按原版本续跑，无缺题只按提交快照补报告。混合或未知版本允许查看，补题沿用 409 `conflict` 并提示另建批次。已存判定、旧分数、旧报告与显式离线复算结果分开。
+
+CLI 文件保护与工作台分开。新跑或 `--resume` 都在首题和首次写入前检查默认或指定 JSON 及同名 MD。新跑两者均须空闲。续跑只允许同题集、同口径的有效未发布 `partial=true` 检查点，版本须与所有行一致，同名 MD 必须不存在。已发布、缺版、混合、未知、损坏、不可读或冲突时停止并提示另选输出。逐题、降级留证和最终写入都限定本次取得的输出，禁止覆盖已有报告。
+
 ## F5 报告和模型分析
 
 | 方法与路径 | 权限及请求 | 成功响应及约束 |
