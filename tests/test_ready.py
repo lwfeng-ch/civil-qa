@@ -164,6 +164,55 @@ def test_retrieval_diagnostics_are_independent(anon_client, snapshot, layer, gap
             assert body["retrieval_reasons"][f"{layer}_reason"] == "cooldown"
 
 
+def test_stats_and_ready_follow_current_snapshot(admin_client, anon_client, snapshot, monkeypatch):
+    def check(gaps):
+        public_body = anon_client.get("/api/ready").json()
+        stats = admin_client.get("/api/stats").json()
+        assert stats["total"] == 3 and "index" in stats and "provider" in stats
+        assert "gaps" not in public_body["corpus_coverage"]
+        assert stats["corpus_coverage"] == {**public_body["corpus_coverage"], "gaps": gaps}
+
+    check([])
+    snapshot.articles = [snapshot.articles[0]] * 3
+    check([{"law_abbr": "甲", "expected": 2, "covered": 1, "missing": 1},
+           {"law_abbr": "乙", "expected": 1, "covered": 0, "missing": 1}])
+    runtime.reset_retriever()
+    assert admin_client.get("/api/stats").json()["corpus_coverage"] == {"status": "unknown"}
+    monkeypatch.setitem(runtime._state, "retriever", SimpleNamespace(articles=[_article("乙", 1)], health={}))
+    check([{"law_abbr": "甲", "expected": 2, "covered": 0, "missing": 2}])
+
+
+@pytest.mark.parametrize("case", ["cold", "missing_index", "empty", "bad_rows", "bad_registration"])
+def test_stats_unknown_keeps_other_fields(admin_client, anon_client, snapshot, monkeypatch, case):
+    class BrokenRows(list):
+        def __iter__(self):
+            raise ValueError("内部异常")
+
+    if case == "cold":
+        runtime.reset_retriever()
+    elif case == "missing_index":
+        runtime.cfg().index_path.unlink()
+    elif case == "empty":
+        snapshot.articles.clear()
+    elif case == "bad_rows":
+        snapshot.articles = BrokenRows(snapshot.articles)
+    else:
+        monkeypatch.setattr(runtime.cfg().corpus, "expected_total", None)
+    stats = admin_client.get("/api/stats").json()
+    assert stats["total"] == 3 and "index" in stats and "provider" in stats
+    assert stats["corpus_coverage"] == {"status": "unknown"}
+    if case in ("bad_rows", "bad_registration"):
+        response = anon_client.get("/api/ready")
+        body = response.json()
+        assert response.status_code == 200 and body["ok"] is True and body["degraded"] is True
+        assert body["corpus_coverage"] == stats["corpus_coverage"] and body["articles"] == 3
+
+
+def test_stats_preserves_missing_database_error(admin_client, snapshot):
+    runtime.cfg().db_path.unlink()
+    assert admin_client.get("/api/stats").status_code == 404
+
+
 def test_health_is_liveness_only(anon_client):
     r = anon_client.get("/api/health")
     assert r.status_code == 200

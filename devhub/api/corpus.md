@@ -28,3 +28,9 @@
 - `GET /api/health` 仍只表示存活，HTTP 200、`ok=true`，无新增覆盖字段。索引不存在时两个探针均跳过加载。无法读取条文时 `articles=0`，无法取得检索快照时 `vector_active=null`。
 
 按当前登记，仅加载完整民法典时 `articles=1260`、`expected_total=1260`、`checks.articles_complete=true`。若其余基础条件成立，仍返回 200 和 `degraded=true`，摘要为 `incomplete`、完整 1/24 部、覆盖 1260/3154 条。
+
+## GET /api/stats
+
+保持 `admin.dashboard` 权限和缺库 404。既有 `total` 是数据库收录数，`index.vector_enabled` 和 `index.rerank_enabled` 是配置值。仅观察已加载实例，冷启动或重置后尚无实例时返回 `unknown` 并保留其他统计。
+
+仅在管理端的 `corpus_coverage` 内增加 `gaps` 数组，按登记顺序列出有缺口的法源。完整时为空数组，未核实时省略。每项含 `law_abbr`（登记简称）、`expected`（应有条数）、`covered`（已覆盖条号数）、`missing`（`expected - covered`）。整部缺失时 `covered=0`。不返回原文、源文件路径或内部异常信息。

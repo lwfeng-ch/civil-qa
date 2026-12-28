@@ -22,6 +22,8 @@ from ..retrieval.understanding import analyze
 from ..security.pii import mask
 from .runtime import cfg as _cfg
 from .runtime import config_lock as _config_lock
+from .runtime import corpus_coverage as _corpus_coverage
+from .runtime import loaded_retriever as _loaded_retriever
 from .runtime import make_engine as _make_engine
 from .runtime import reset_retriever as _reset_retriever
 from .runtime import retriever as _retriever
@@ -59,10 +61,16 @@ def scenarios() -> list[dict]:
 
 @router.get("/stats", dependencies=[Depends(require_permission("admin.dashboard"))])
 def stats() -> dict:
+    """数据库收录与检索配置，另附已加载条文的 corpus_coverage 和逐法缺口 gaps。"""
     cfg = _cfg()
     if not cfg.db_path.exists():
         raise HTTPException(404, "语料库不存在，请先执行 python -m app.cli ingest")
     s = db_stats(cfg.db_path)
+    try:
+        instance = _loaded_retriever() if cfg.index_path.exists() else None
+        s["corpus_coverage"] = _corpus_coverage(cfg.corpus, instance.articles if instance is not None else None)
+    except Exception:  # noqa: BLE001 快照不可核实时保留数据库统计
+        s["corpus_coverage"] = {"status": "unknown"}
     s["index"] = {
         "dir": str(cfg.corpus.index_dir),
         "db_size_kb": round(cfg.db_path.stat().st_size / 1024, 1),
