@@ -530,18 +530,21 @@ const FB_REASONS = [
   { v: 'other', t: '其他' }
 ]
 
-async function rate(m, rating, reason = '') {
-  if (!m.message_id || m.fbSent) return
-  const prevFb = m.feedback
-  const prevSent = m.fbSent
-  m.feedback = rating
-  if (rating === 1) m.fbSent = true
+async function rate(m, rating, option) {
+  const sid = sessionId.value
+  // 切换会话后，同一位置可能已经是另一条回答。
+  if (!sid || !m.message_id || messages.value[m.__index] !== m || m.fbPending) return
+  m.fbPending = true
+  m.fbError = false
   try {
-    await api.feedback({ session_id: sessionId.value, message_id: m.message_id, rating, reason })
-    if (rating === -1) m.fbSent = true
-  } catch (e) {
-    m.feedback = prevFb
-    m.fbSent = prevSent
+    await api.feedback({ session_id: sid, message_id: m.message_id, rating, reason: option?.v || '' })
+    m.feedback = rating
+    m.fbReason = option
+    m.fbChoosing = false
+  } catch {
+    m.fbError = true
+  } finally {
+    m.fbPending = false
   }
 }
 
@@ -885,19 +888,26 @@ onUnmounted(() => {
               <div class="spacer"></div>
 
               <template v-if="m.message_id && !m.streaming">
-                <template v-if="m.feedback === undefined">
+                <span v-if="m.fbError" class="fb-label" role="alert">反馈失败，请重新选择</span>
+                <span v-if="m.fbPending" class="fb-label" role="status">提交中…</span>
+                <template v-else-if="m.fbChoosing">
+                  <span class="fb-label">哪里没帮助？</span>
+                  <button v-for="opt in FB_REASONS" :key="opt.v" class="chip" :disabled="m.fbReason?.v === opt.v" @click="rate(m, -1, opt)">{{ opt.t }}</button>
+                  <button v-if="m.feedback === undefined" class="chip" @click="rate(m, -1)">跳过</button>
+                  <button class="chip" @click="m.fbChoosing = false; m.fbError = false">取消</button>
+                </template>
+                <template v-else-if="m.feedback === undefined">
                   <button class="fb" aria-label="有帮助" title="有帮助" @click="rate(m, 1)">
                     <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 22V10l5-8 1 1v6h6a2 2 0 0 1 2 2l-2 9a2 2 0 0 1-2 1.6H7zM4 10h2v12H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
                   </button>
-                  <button class="fb" aria-label="没帮助" title="没帮助" @click="rate(m, -1)">
+                  <button class="fb" aria-label="没帮助" title="没帮助" @click="m.fbChoosing = true; m.fbError = false">
                     <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M17 2v12l-5 8-1-1v-6H5a2 2 0 0 1-2-2l2-9A2 2 0 0 1 7 2.4h10zM20 2h-2v12h2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
                   </button>
                 </template>
-                <template v-else-if="m.feedback === -1 && !m.fbSent">
-                  <span class="fb-label">哪里没帮助？</span>
-                  <button v-for="opt in FB_REASONS" :key="opt.v" class="chip" @click="rate(m, -1, opt.v)">{{ opt.t }}</button>
+                <template v-else>
+                  <span class="fb-label" role="status">已反馈<span v-if="m.fbReason"> · {{ m.fbReason.t }}</span></span>
+                  <button v-if="m.feedback === -1" class="chip" @click="m.fbChoosing = true">{{ m.fbReason ? '修改原因' : '补充原因' }}</button>
                 </template>
-                <span v-else class="fb-label">已反馈</span>
               </template>
             </div>
           </template>
