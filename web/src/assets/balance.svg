@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 228" fill="none">
+  <defs>
+    <linearGradient id="cover" x2=".88" y2=".8">
+      <stop stop-color="#d9f3ff"/><stop offset=".29" stop-color="#79caff"/>
+      <stop offset=".68" stop-color="#397ff2"/><stop offset="1" stop-color="#1245bc"/>
+    </linearGradient>
+    <linearGradient id="page" x2="1" y2=".16">
+      <stop stop-color="#78a4ec"/><stop offset=".16" stop-color="#dcebff"/>
+      <stop offset=".5" stop-color="#fff"/><stop offset=".77" stop-color="#bfd6ff"/>
+      <stop offset="1" stop-color="#71a1eb"/>
+    </linearGradient>
+    <linearGradient id="metal" x2="1" y2=".02">
+      <stop stop-color="#185dc2"/><stop offset=".13" stop-color="#6aafff"/>
+      <stop offset=".35" stop-color="#f6feff"/><stop offset=".49" stop-color="#9fd0ff"/>
+      <stop offset=".8" stop-color="#2867de"/><stop offset="1" stop-color="#1645a1"/>
+    </linearGradient>
+    <linearGradient id="beam" x2="0" y2="1">
+      <stop stop-color="#e7fcff"/><stop offset=".32" stop-color="#88caff"/>
+      <stop offset=".68" stop-color="#2776ef"/><stop offset="1" stop-color="#1743af"/>
+    </linearGradient>
+    <radialGradient id="gem" cx=".3" cy=".19" r=".81">
+      <stop stop-color="#efffff"/><stop offset=".29" stop-color="#a2e0ff"/>
+      <stop offset=".73" stop-color="#2e88ff"/><stop offset="1" stop-color="#184ebd"/>
+    </radialGradient>
+    <linearGradient id="cup" x1=".12" y1="0" x2=".87" y2=".75">
+      <stop stop-color="#2285ef"/><stop offset=".22" stop-color="#a4e0ff"/>
+      <stop offset=".45" stop-color="#66bdff"/><stop offset=".84" stop-color="#246af2"/>
+      <stop offset="1" stop-color="#174fc7"/>
+    </linearGradient>
+    <filter id="blur" x="-50%" width="200%" y="-300%" height="700%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <g id="pan">
+      <path d="M-39 110 0 49l39 61M0 51v53" stroke="#396fd6" stroke-width="3.3" stroke-linejoin="round"/>
+      <path d="M-40 110-1 49l39 61M-1 51v53" stroke="#c3ebff" stroke-width="1.7" stroke-linejoin="round"/>
+      <circle cy="49" r="6" fill="url(#gem)" stroke="#d7f3ff"/>
+      <path d="M-44 109c3 41 85 41 88 0z" fill="url(#cup)" stroke="#539bf4"/>
+      <path d="M-39 115q4 12 19 17" stroke="#e7fbff" stroke-opacity=".65" stroke-width="2" stroke-linecap="round"/>
+      <ellipse cy="109" rx="44" ry="8" fill="url(#beam)" stroke="#6eacff" stroke-width="1.4"/>
+      <ellipse cy="109" rx="41.5" ry="6.2" fill="#e6f5ff" stroke="#fff" stroke-width="1.2"/>
+      <ellipse cy="108.5" rx="39" ry="5" fill="url(#cover)" opacity=".54"/>
+    </g>
+  </defs>
+  <ellipse cx="162" cy="201" rx="113" ry="10" fill="#235bd6" opacity=".23" filter="url(#blur)"/>
+  <!-- 法典与书签 -->
+  <path d="m61 188 85-26q11-3 23 0l96 20q15 5 1 11l-94 25q-9 2-18 0l-94-21q-12-4 1-9Z" fill="#194aba"/>
+  <path d="m55 163 109 20 109-4v9q-2 4-9 5l-93 24q-8 2-16 0l-95-21q-8-2-8-11l-1-12Z" fill="url(#cover)"/>
+  <path d="m159 194 104-26q-5 8 0 19l-93 24q-10 3-14 0Z" fill="url(#page)"/>
+  <path d="m161 202 98-25m-98 30 99-25" stroke="#6197dc" stroke-opacity=".47"/>
+  <path d="m56 165 93-24q8-2 17 0l100 23q12 3-1 7l-93 24q-8 2-16 0l-99-22q-12-4-1-8Z" fill="url(#cover)" stroke="#aedaff" stroke-width="1.5"/>
+  <path d="m63 174 91 20q8 2 8 10v8m-94-37q-5 5-2 17" stroke="#b8e7ff" stroke-linecap="round" stroke-width="2"/>
+  <path d="m75 183 56 13" stroke="#ddedff" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M220 185q-5 3-3 11l2 13 8-8 9 3-2-14q-2-6 3-9Z" fill="url(#cover)" stroke="#145cd3"/>
+  <!-- 透明底座、立柱与横梁 -->
+  <ellipse cx="161" cy="172" rx="55" ry="8" fill="#103d9e" opacity=".45" filter="url(#blur)"/>
+  <path d="M114 158v8c0 15 92 15 92 0v-8Z" fill="url(#metal)" stroke="#387de3"/>
+  <ellipse cx="160" cy="158" rx="46" ry="10" fill="url(#page)" stroke="#e5fcff" stroke-width="1.5"/>
+  <path d="M130 155c9-4 21-5 22-28V46h16v81c1 23 13 24 22 28 0 7-60 7-60 0Z" fill="url(#metal)" stroke="#5996e9"/>
+  <path d="M154 133V51" stroke="white" stroke-opacity=".75" stroke-width="1.6"/>
+  <rect x="146" y="128" width="28" height="8" rx="4" fill="url(#beam)"/>
+  <rect x="155" y="12" width="10" height="26" rx="5" fill="url(#metal)"/>
+  <circle cx="160" cy="14" r="8" fill="url(#gem)" stroke="#abd5ff"/>
+  <path d="M66 48c0-9 26-4 52-13 16-5 26-7 42-7s26 2 42 7c26 9 52 4 52 13 0 5-4 7-9 6-37 1-59-12-85-12s-48 13-85 12q-9 0-9-6Z" fill="url(#beam)" stroke="#639def"/>
+  <path d="M75 44c52-1 45-15 85-15s33 14 85 15" stroke="#edfaff" stroke-width="1.7" stroke-linecap="round"/>
+  <circle cx="160" cy="36" r="14" fill="url(#gem)" stroke="#d6f0ff" stroke-width="1.5"/>
+  <circle cx="160" cy="36" r="7" fill="url(#gem)" stroke="#ebf9ff" stroke-width="1.5"/>
+  <use href="#pan" x="75"/><use href="#pan" x="245"/>
+</svg>

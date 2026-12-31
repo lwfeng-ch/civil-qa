@@ -28,6 +28,7 @@ const err = ref('')
 const msg = ref('')
 
 const roles = ref([])
+const roleError = ref(false)
 
 const showCreate = ref(false)
 const form = ref({ username: '', password: '', role: 'user', display_name: '' })
@@ -47,12 +48,15 @@ function fmt(ts) {
 }
 
 async function loadRoles() {
+  if (!auth.has('admin.roles')) return
+  roleError.value = false
   try {
     const body = await api.roles()
     roles.value = body.items || []
   } catch (e) {
     // 角色列表拿不到不影响用户列表渲染，只是下拉会退化成纯文本
     roles.value = []
+    roleError.value = true
   }
 }
 
@@ -163,32 +167,37 @@ onMounted(async () => {
 
 <template>
   <div class="stack">
-    <section class="card">
+    <section class="card tight">
       <div class="card-head">
         用户
-        <span class="hint">共 {{ total }} 个账号；不提供物理删除，下线请用「禁用」</span>
+        <span class="hint">共 {{ total }} 个账号</span>
       </div>
       <div class="card-body">
         <div class="row wrap toolbar">
-          <input v-model="q" class="input" placeholder="搜索用户名或显示名" @keyup.enter="page = 1; load()" />
-          <select v-model="roleFilter" class="select" @change="page = 1; load()">
+          <div class="search-field">
+            <label for="users-query" class="field">搜索账号</label>
+            <input id="users-query" v-model="q" class="input" placeholder="搜索用户名或显示名" @keyup.enter="page = 1; load()" />
+          </div>
+          <select v-if="roles.length" v-model="roleFilter" class="select" aria-label="筛选角色" @change="page = 1; load()">
             <option value="">全部角色</option>
             <option v-for="r in roles" :key="r.name" :value="r.name">{{ r.label }}（{{ r.name }}）</option>
           </select>
-          <select v-model="disabledFilter" class="select" @change="page = 1; load()">
+          <select v-model="disabledFilter" class="select" aria-label="筛选账号状态" @change="page = 1; load()">
             <option value="">全部状态</option>
             <option value="false">启用中</option>
             <option value="true">已禁用</option>
           </select>
           <button class="btn" @click="page = 1; load()">查询</button>
-          <span class="spacer"></span>
-          <button class="btn primary" @click="showCreate = !showCreate">
+          <button v-if="roles.length" class="btn primary" :aria-expanded="showCreate" @click="showCreate = !showCreate">
             {{ showCreate ? '收起' : '新建用户' }}
           </button>
+          <span v-if="roleError" role="status" class="small">角色列表暂时不可用。
+            <button class="btn sm" type="button" @click="loadRoles">重试</button>
+          </span>
         </div>
 
         <div v-if="showCreate" class="create-box">
-          <div class="grid-2">
+          <div class="grid grid-2">
             <div class="field-group">
               <label class="field" for="nu-name">用户名</label>
               <input id="nu-name" v-model="form.username" class="input" placeholder="字母开头，3–32 位" />
@@ -243,9 +252,10 @@ onMounted(async () => {
                 </td>
                 <td>{{ u.display_name || '—' }}</td>
                 <td>
-                  <select
-                    class="select sm"
+                  <span v-if="!roles.some(r => r.name === u.role)">{{ u.role }}</span>
+                  <select v-else class="select sm"
                     :value="u.role"
+                    :aria-label="`${u.username} 的角色`"
                     :disabled="isSelf(u)"
                     :title="isSelf(u) ? '不能修改自己的角色（会失去管理权限）' : ''"
                     @change="changeRole(u, $event.target.value)"
@@ -294,7 +304,7 @@ onMounted(async () => {
         <div class="field-group">
           <label class="field" for="rp-pwd">新密码</label>
           <input id="rp-pwd" v-model="resetPwd" class="input" type="password" autocomplete="new-password" />
-          <div class="field-hint">重置会同时撤销该用户的**全部**会话，用户需用新密码重新登录。</div>
+          <div class="field-hint">重置会同时撤销该用户的<strong>全部</strong>会话，用户需用新密码重新登录。</div>
         </div>
         <div v-if="resetErr" class="state-err" role="alert">{{ resetErr }}</div>
         <div class="row">
@@ -310,9 +320,15 @@ onMounted(async () => {
 
 <style scoped>
 .stack { display: flex; flex-direction: column; gap: var(--sp-4); }
-.toolbar { gap: var(--sp-2); }
-.toolbar .input { flex: 1 1 200px; min-width: 150px; }
-.create-box { border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--sp-3); margin: var(--sp-3) 0; }
+.toolbar { gap: var(--sp-2); align-items: flex-end; margin-bottom: var(--sp-4); }
+.toolbar .search-field { flex: 2 1 200px; min-width: 0; }
+.toolbar .select { flex: 1 1 130px; width: auto; max-width: 100%; }
+@media (max-width: 720px) {
+  .toolbar .search-field { flex-basis: 100%; }
+  .toolbar .select { width: 100%; flex-basis: 46%; }
+  .toolbar .btn { flex: 1; min-height: 44px; }
+}
+.create-box { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-3); margin: var(--sp-3) 0; }
 .field-group { margin-bottom: var(--sp-2); }
 .row.tight { gap: 6px; flex-wrap: nowrap; }
 .select.sm { padding: 2px 6px; font-size: var(--fs-2xs); }

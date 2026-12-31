@@ -31,18 +31,20 @@ const nodes = el => [el, ...el.children.flatMap(nodes)]
 const text = el => nodes(el).map(n => n.text).join('')
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
-async function mount(t) {
+async function mount(t, health = async () => ({}), extraApi = {}) {
   const requests = []
   const api = {
-    health: async () => ({}), chatSessions: async () => ({ sessions: [{ id: 'B', title: '另一会话' }] }),
+    health, chatSessions: async () => ({ sessions: [{ id: 'B', title: '另一会话' }] }),
     chatSession: async () => ({ messages: [{ role: 'assistant', message_id: 7, content: '示例回答' }] }),
     feedback(payload) {
       const request = Promise.withResolvers()
       requests.push({ payload, ...request })
       return request.promise
-    }
+    },
+    ...extraApi
   }
   const imports = {
+    '../components/CivilMark.vue': () => null,
     vue, 'vue-router': { useRoute: () => ({ query: {} }) }, '../useAsync': { useTicker: () => ({ stop() {} }) },
     '../api': { api, renderAnswer: s => s, statusMeta: () => ({}), fmtTime: () => '' }
   }
@@ -64,6 +66,34 @@ async function mount(t) {
   }
   return { root, button, click, requests }
 }
+
+test('法条数仅使用健康接口返回的有效计数，缺失时不显示预设条数', async t => {
+  for (const count of [0, 3154]) {
+    const { root } = await mount(t, async () => ({ articles: count }))
+    assert.ok(text(root).includes(`已加载 ${count} 条法条`))
+  }
+  for (const health of [async () => ({}), async () => { throw new Error('offline') }]) {
+    const { root } = await mount(t, health)
+    assert.ok(text(root).includes('法条数量暂未确认'))
+    assert.ok(!text(root).includes('1260'))
+  }
+})
+
+test('回放已挂载的引用面板，异步返回的法条全文取代摘要', async t => {
+  const reply = Promise.withResolvers()
+  const id = '《民法典》#第586条'
+  const { root } = await mount(t, undefined, {
+    chatSession: async () => ({ messages: [
+      { role: 'assistant', content: '示例', citations: [{ id, snippet: '截断内容' }] }
+    ] }),
+    article: async key => { assert.equal(key, id); return reply.promise }
+  })
+  assert.ok(!text(root).includes('完整法条内容'))
+  reply.resolve({ text: '完整法条内容' })
+  await flush()
+  assert.ok(text(root).includes('完整法条内容'))
+  assert.ok(!text(root).includes('截断内容'))
+})
 
 test('点踩等待原因，连点只发一次，成功后仍可修改同一条反馈', async t => {
   const { root, button, click, requests } = await mount(t)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from ..corpus.db import connect as db_connect
+from ..corpus.db import article_record, connect as db_connect
 from ..net import proxy_env_problems
 from .runtime import cfg, corpus_coverage, retriever
 
@@ -135,6 +135,6 @@ def get_article(id: str) -> dict:
         row = conn.execute("SELECT * FROM articles WHERE id = ?", (id,)).fetchone()
         if not row:
             raise HTTPException(404, "条文不存在")
-        return dict(row)
+        return article_record(row)
     finally:
         conn.close()

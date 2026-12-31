@@ -6,8 +6,28 @@
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=flat-square)
 ![Vue](https://img.shields.io/badge/Vue-3.5-42b883?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-2914%20passed-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-4440%20passed-brightgreen?style=flat-square)
 ![Corpus](https://img.shields.io/badge/corpus-3154%20articles%20%C2%B7%2024%20laws-8a4b2a?style=flat-square)
+
+> **三端系统交付（2027-01-01）**　用户咨询采用 POST 创建任务、按编号订阅进度，支持重新连接、请求取消和查看反馈回复。管理端 `/admin/feedback` 支持审阅、脱敏建题、进入质量评测和回查批次。监控端 `/obs/overview` 增加交付核对。会话库 v3 通过迁移器升级。交付快照为 `index-BTYaOuNQ.js`，共 30 项浏览器验收通过，详见[使用与交接说明](docs/specs/2027-01-01-系统交付说明.md)。
+
+> **NVIDIA 开发端点实测（2027-01-01）**　8 个模型中有 3 个在 45 秒内完成一次中文检索计划。4 道已见难题上 Super VL、Ultra、Lightning 分别通过 4、3、0 题，命中 8、5、0 个题目与参考条文组合，三组完整覆盖均为 0/4。结果只供本次选型使用。优化版启动入口增加 `--nim super`、`--nim ultra`、`--nim lightning`，可配合 `--issue-mixed` 使用。[筛查与用量](reports/2027-01-01-NVIDIA免费模型筛选.md) · [使用说明](论文/写作准备/优化版启动与免费模型.md)
+
+> **首次分叉与双人评阅**　已复现原四组全部 105 次提交验收和 48 问终态。固定历史提交稿，段内修订下仅核对组由 7/12 问通过变为 11/12，提示与核对同开组由 8/12 变为 10/12。此处是离线程序判定，原始联网成绩见下方。两位评阅者各有一份离线页面，支持导入续评和原文校验。见[回放方法和结果](论文/写作准备/首次分叉与可交付稿复核.md)、[操作说明](docs/specs/2027-01-01-交接文档.md)。
+
+> **咨询工作区与四组消融（2026-12-31）**　可直接提问或整理案情，支持草稿预览、中断恢复、按题核对引文和继续追问。原流程与“提示＋提交核对”在十道开发题上各有 2 题达到“每问通过且完整覆盖参考”，整题每问通过从 9 题降至 6 题。仅加提示时，宏召回从 55.17% 增至 60.17%，移除 T43 后增幅为零。新策略维持实验选项。[四组报告](reports/2026-12-31-争点双因素消融.md)与[逐问轨迹核对](reports/2026-12-31-争点交付轨迹.json)可复算。
+>
+> 实验后新增同句并引检查。17 份干扰并引构造稿中初版检出 14 份，按原文字符边界勘误后检出 15 份。两版均通过 17 份合理并引对照。实际交付中仅 3 问存在同句并引，效果仍待独立专业评阅。使用 `.\启动优化问答.cmd --issue-mixed --check` 做本地试查。见[争点与界面交接](docs/specs/2026-12-31-争点与界面交接.md)。
+>
+> 后续修订允许程序在同段三句内核对引文归属，[冻结原稿回放](reports/2026-12-31-段内引文回放.json)中 51 条局部提示有 45 条可找到对应依据。独立候选集已封存 24 题、32 问、42 个争点，当前待专业双评。命令 `.\启动优化问答.cmd --issue-paragraph --check` 可预检段内版本，`.\启动问答.cmd --offline` 可体验离线产品。
+
+> 2026-12-31 已复核第四轮 100 对，新增[按题配对复算](reports/2026-12-31-多轮完整交付.md)和[候选排序与验收回放](reports/2026-12-31-第四轮离线诊断.md)。循环组候选命中从 53/88 增到 71/88。单独进行的[十题同模型对照](reports/2026-12-31-十题排序试验.md)中，每问通过且累计覆盖全部参考从 4/10 降至 3/10，宏精确率从 37.83% 降至 34.81%。[逐问核对](reports/2026-12-31-十题轨迹核对.md)已完成，新排序默认关闭，不扩大试验。运行 `.\启动优化问答.cmd --grounded --check` 可做本地混合检索试查。问答页支持法条原文查找、高亮和带条号复制。以下旧截图保留作历史参考。
+>
+> 测试徽章采用本机正式用例口径，命令为 `python -m pytest -o addopts="" -q --ignore=tests/_tmp`。本机临时目录另存有候选稿用例。完整验证、实验选择与复算条件见[本轮交接](docs/specs/2026-12-31-交接文档.md)。
+>
+> 2026-12-28 本机复核基于 `523393d` 和未提交的本地修改。[第二轮 100 对](reports/2026-12-28-优化后真实双模式复核.md)保留为论文主实验，[第三轮 20 对](reports/2026-12-28-第三轮引用与数值20对.md)从同一批题中分层抽样。循环组同题完整覆盖从 2/18 升至 4/18，数值打回由 13 次增至 28 次。[本地写作指南](论文/写作准备/项目复核与论文写作指南.md)和实验材料默认不随 Git 同步。
+>
+> 本机直接运行 `.\启动优化问答.cmd` 使用第二轮英伟达模型和独立混合索引。加 `--focused` 使用第三轮配置，加 `--focused --event-years` 单独试用后续案情年份核验。另可用 `--google` 选择 Google 官方兼容接口。各入口均支持 `--check` 本地试查。详见[优化版启动与免费模型](论文/写作准备/优化版启动与免费模型.md)。
 
 ![问答页](assets/screenshot-chat.png)
 
@@ -257,7 +277,7 @@ python -m app.cli retrieval "房东不退押金怎么办？"
 | 管理控制台 | ✅ | 概览 / 单次作答 / 法条检索 / 法条浏览 / 评测 / 作答记录 / 参数 / 模型密钥 |
 | 多轮会话存储 | ✅ | SQLite `data/sessions.db`，最近 5 轮投影 |
 | 真实模型接入 | ✅ | NVIDIA NIM `nvidia/nemotron-3-ultra-550b-a55b`（见 §8.1） |
-| 双模式对照 | ✅ | 固定流水线 vs Agent Loop，`scripts/compare_modes.py`，共用同一检索与验收层 |
+| 双模式对照 | ✅ | 修复驱动分派后完成 12 题离线模拟和 100 题 NVIDIA 实测（其中 T78 在生成前拦截）。Agent Loop 与固定流水线流程通过分别为 58/100、32/100，有参考条文题完整覆盖分别为 6/88、4/88。仅限本次 v5 与 BM25 配置。见本地 `reports/2026-12-28-真实双模式复核.md` |
 | 调用链路追踪 | ✅ | trace / span / event 三层，`data/observability.db`，支持瀑布图下钻 |
 | 外部接口 IO 记录 | ✅ | chat / embed / rerank 的请求体与响应体全量落库（脱敏 + 截断 + 向量摘要） |
 | 指标看板 | ✅ | 请求量、通过率、P50/P95、Token、错误率、按小时趋势、模型维度 |
@@ -287,6 +307,29 @@ python -m app.cli retrieval "房东不退押金怎么办？"
 
 ### 9.1 环境
 
+#### Windows 本地运行
+
+已有 `.venv`、语料索引和 `web/dist` 时，双击根目录的 **启动问答.cmd**，等控制台提示启动完成后打开 [问答页面](http://127.0.0.1:8000/)。按 Ctrl+C 停止。新机器可在项目根目录用 Python 3.11 创建独立环境。
+
+本机另有独立演示方式 **启动优化问答.cmd**。需要单独准备 `data/local-hybrid`，使用本机 CPU 运行 ONNX 向量检索和精排。通过环境变量或本机 .env 提供 NVIDIA_API_KEY，选择 Google 时使用单独的 GEMINI_API_KEY。演示模式只监听回环地址，禁止在管理页面改写服务端地址。默认启动脚本和共享索引维持原样。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints.txt ruff
+```
+
+在 PowerShell 里可选择普通启动或演示启动。
+
+```powershell
+.\启动问答.cmd                       # 使用现有 .env 和项目数据库
+.\启动问答.cmd --offline             # 本地检索和模拟回答
+.\启动问答.cmd --offline --port 8080 # 如 8000 已占用
+```
+
+演示模式使用现有索引，把账号、会话、观测、评测、配额和轨迹单独保存在 `tests/_tmp/windows/`，禁止通过管理页把演示配置写回 `config.yaml`。模拟结果只用于演示流程。管理端手动测试外部模型仍可能联网。普通启动保留原模型配置。
+
+#### 使用 Conda 环境
+
 ```bash
 conda activate civil-qa          # Python 3.11
 # 或直接指定解释器：D:/ProgramData/anaconda3/envs/civil-qa/python.exe
@@ -311,10 +354,12 @@ python -m app.cli ask "定金和订金有什么区别？"
 
 ```bash
 python -m ruff check .                      # All checks passed!
-python -m pytest -o addopts="" -q           # 2914 passed（离线）
+python -m pytest -o addopts="" -q           # 离线运行，测试数量以本次输出为准
 ```
 
 `-o addopts=""` 用来抵消 `pyproject.toml` 里的 `-q`，否则 `-qq` 会吞掉汇总行。测试全部离线：`tests/conftest.py` 注入 `CIVIL_QA_OFFLINE=1`、`CIVIL_QA_PROVIDER=fake`、`CIVIL_QA_OBS=0`、`CIVIL_QA_GUARD=0`，不会出网。
+
+Windows 下，容器入口测试需要可用的 Git Bash。若系统默认选中 WSL 占位程序，可在当前 PowerShell 进程中将 Git 安装目录的 `bin` 加到 `PATH` 最前面。问答质量测试依赖单独交付的 `docs/preregister/qa-answer-cases.jsonl`，执行器会按 `scripts/run_answer_quality.py` 的 `PUBLIC_HASH` 核对原文件。
 
 ### 9.4 启动
 
@@ -333,7 +378,7 @@ python -m app.cli serve                     # 只起服务：http://127.0.0.1:80
 
 ```bash
 python scripts/start_platform.py --port 8080 --build   # 换端口并强制重建前端
-python scripts/start_platform.py --offline             # 断网演示：关闭向量与精排
+python scripts/start_platform.py --offline             # 仅关闭向量与精排，仍沿用配置的问答模型
 python scripts/start_platform.py --no-obs              # 关闭观测层，只跑问答
 python scripts/start_platform.py --ingest              # 索引缺失时自动建库
 ```
@@ -601,7 +646,7 @@ export CIVIL_QA_MASK_PII=0    # 关闭 PII 脱敏（调试用，不建议）
 2. **multi 第 2 轮的上下文注入**：逐轮诊断已定位到具体字符位置。
 3. **关联扩展（二跳）在多法语料下的分类型收益复核**：整体三项上升但 multi 类下降，需要判定是「类别特性」还是「实现缺陷」。
 4. **去掉 JSON-only 约束的 FC 提示词版本**：实验已证 53 字符最小提示词 + `auto` 能稳定拿到 `tool_calls`，需独立预注册与对照。
-5. **双模式对照跑批**：`scripts/compare_modes.py` 已就绪，跑批仍 hold。
+5. **复核双模式对照**　全题集已完成配对。需要人工核验拒答，并区分 v5 首轮规划要求与固定流水线已预检索带来的影响。
 
 已闭合（不再列为下一步）：款级子块索引（已消融，负结论）、检索层消融正式跑批（R1–R5 100 题主表 + 同健康态关组件对照）、质量基线（`data/eval/baseline.quality.json`）、引用自动补引（两次独立测量判负）。
 

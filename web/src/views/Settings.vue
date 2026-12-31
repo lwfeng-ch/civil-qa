@@ -2,7 +2,7 @@
 /**
  * 参数配置。
  *
- * 结构：三组开关各自成卡（循环门控 / 检索策略 / 验收开关），底部一条保存条。
+ * 分组切换保留草稿，保存时只提交本页明确展示且已经修改的字段。
  *
  * 改造点（信息层级）：
  *   - 每个字段都补一行 `.field-hint`，说清「值变大 / 变小意味着什么」。
@@ -12,9 +12,14 @@
  *     两列在中等宽度仍然可读，窄屏才落成一列。
  *   - 错误与成功状态用 `.state-err` / `.banner.info`，不用内联色。
  */
-import { onMounted, ref, computed } from 'vue'
+import { onMounted, ref, computed, watch } from 'vue'
 import { api } from '../api'
+import { useAuth } from '../useAuth'
 
+const auth = useAuth()
+const canWrite = computed(() => auth.has('admin.config.write'))
+const section = ref('loop')
+const saved = ref({})
 const cfg = ref(null)
 const persist = ref(false)
 const saving = ref(false)
@@ -86,11 +91,47 @@ const retrievalHints = {
   article_boost: '查询里点名条号时给该条的加成倍数。调大确保点名条优先，但过大会压掉别的相关条文。'
 }
 
+const groups = [
+  { key: 'loop', label: '循环门控', fields: loopFields },
+  { key: 'retrieval', label: '检索策略', fields: [
+    { key: 'top_k', label: '返回条数' }, { key: 'rrf_k', label: 'RRF k' },
+    { key: 'article_boost', label: '条号加成' }, { key: 'domain_prior', label: '编章软先验', bool: true },
+    { key: 'vector_enabled', label: '向量检索', bool: true }, { key: 'rerank_enabled', label: '精排', bool: true }
+  ] },
+  { key: 'verify', label: '验收开关', fields: verifyFields }
+]
+
+const changes = computed(() => cfg.value ? groups.flatMap(group =>
+  group.fields.filter(f => cfg.value[group.key][f.key] !== saved.value[group.key][f.key])
+    .map(f => ({ ...f, group: group.key, value: cfg.value[group.key][f.key] }))
+) : [])
+const invalid = computed(() => changes.value.find(f => {
+  if (f.bool) return typeof f.value !== 'boolean'
+  if (!Number.isFinite(f.value) || f.value < 0) return true
+  if (f.key === 'wall_time_s' || f.key === 'article_boost') return f.value === 0
+  if (!Number.isInteger(f.value)) return true
+  if (f.key === 'top_k') return f.value < 3 || f.value > 30
+  return ['rrf_k', 'max_turns', 'max_plan_queries'].includes(f.key) && f.value === 0
+}))
+
+function resetDraft() {
+  for (const f of changes.value) cfg.value[f.group][f.key] = saved.value[f.group][f.key]
+  persist.value = false
+}
+
+watch([changes, persist], () => {
+  if (saving.value) return
+  msg.value = ''
+  err.value = ''
+}, { flush: 'sync' })
+
 async function reload() {
   err.value = ''
   loading.value = true
   try {
-    cfg.value = await api.config()
+    const data = await api.config()
+    saved.value = Object.fromEntries(groups.map(({ key }) => [key, { ...data[key] }]))
+    cfg.value = data
   } catch (e) {
     err.value = e.message
   } finally {
@@ -101,22 +142,27 @@ async function reload() {
 onMounted(reload)
 
 const persistHint = computed(() => persist.value
-  ? '写入后 config.yaml 里的注释会丢失（YAML dump 不保留注释）。'
-  : '不勾选时只改当前进程，重启即失效。')
+  ? '将当前进程的全部配置写回文件，原有注释会丢失。'
+  : '仅当前进程生效，重启后恢复。')
 
 async function save() {
+  if (!canWrite.value || saving.value || invalid.value || !changes.value.length) return
   saving.value = true
   msg.value = ''
   err.value = ''
-  const patch = {}
-  for (const [k, v] of Object.entries(cfg.value.loop)) patch[`loop.${k}`] = v
-  for (const [k, v] of Object.entries(cfg.value.retrieval)) patch[`retrieval.${k}`] = v
-  for (const [k, v] of Object.entries(cfg.value.verify)) patch[`verify.${k}`] = v
+  const patch = Object.fromEntries(changes.value.map(f => [`${f.group}.${f.key}`, f.value]))
   try {
     const res = await api.putConfig(patch, persist.value)
-    msg.value = persist.value
-      ? `已应用并写入 config.yaml（${Object.keys(res.applied).length} 项）`
-      : `已应用 ${Object.keys(res.applied).length} 项，仅当前进程生效`
+    const applied = res.applied || {}
+    for (const f of changes.value) {
+      const path = `${f.group}.${f.key}`
+      if (Object.hasOwn(applied, path)) saved.value[f.group][f.key] = applied[path]
+    }
+    if (changes.value.length) {
+      err.value = `以下参数未应用，请检查后重试：${changes.value.map(f => f.label).join('、')}`
+    } else {
+      msg.value = `已应用 ${Object.keys(applied).length} 项，${res.persisted ? '已写入 config.yaml' : '仅当前进程生效'}`
+    }
   } catch (e) {
     err.value = e.message
   } finally {
@@ -148,11 +194,38 @@ async function save() {
   </div>
 
   <template v-else-if="cfg">
+    <div class="card config-actions">
+      <div class="row wrap between">
+        <div class="seg" role="group" aria-label="参数分组">
+          <button v-for="g in groups" :key="g.key" :class="{ on: section === g.key }"
+            :aria-pressed="section === g.key" @click="section = g.key">{{ g.label }}</button>
+        </div>
+        <div v-if="canWrite" class="row action-buttons">
+          <span class="small dim" role="status">{{ changes.length ? changes.length + ' 项待应用' : '暂无更改' }}</span>
+          <button class="btn ghost" :disabled="saving || !changes.length" @click="resetDraft">撤销</button>
+          <button class="btn primary" :disabled="saving || !changes.length || !!invalid" @click="save">
+            {{ saving ? '保存中…' : '应用配置' }}
+          </button>
+        </div>
+        <span v-else class="tag neutral">只读</span>
+      </div>
+      <div v-if="canWrite" class="row wrap persist-row">
+        <label class="row" for="cfg-persist">
+          <input id="cfg-persist" type="checkbox" :disabled="saving" v-model="persist" />
+          <span class="small">写入 config.yaml</span>
+        </label>
+        <span :class="persist ? 'warn-text small' : 'dim small'">{{ persistHint }}</span>
+      </div>
+      <div v-if="invalid" class="warn-text small" role="alert">{{ invalid.label }}的值无效，请检查数字和范围。</div>
+      <div v-if="msg" class="ok-text small" role="status">{{ msg }}</div>
+      <div v-if="err" class="err-text small" role="alert">{{ err }}</div>
+    </div>
+    <fieldset :disabled="!canWrite || saving" aria-label="运行参数">
     <!-- ① 循环门控 -->
-    <div class="card tight">
+    <div v-show="section === 'loop'" class="card tight">
       <div class="card-head">
         循环门控
-        <span class="hint">每轮开头评估，首个触发者定生死</span>
+        <span class="hint">每轮开始前检查，满足任一条件即停止</span>
       </div>
       <div class="card-body">
         <div class="grid grid-2">
@@ -172,7 +245,7 @@ async function save() {
     </div>
 
     <!-- ② 检索策略 -->
-    <div class="card tight" style="margin-top: var(--sp-3)">
+    <div v-show="section === 'retrieval'" class="card tight">
       <div class="card-head">
         检索策略
         <span class="hint">改动会重建检索器</span>
@@ -230,7 +303,7 @@ async function save() {
     </div>
 
     <!-- ③ 验收开关 -->
-    <div class="card tight" style="margin-top: var(--sp-3)">
+    <div v-show="section === 'verify'" class="card tight">
       <div class="card-head">
         验收开关
         <span class="hint">关闭即失去对应拦截能力，实验对照时使用</span>
@@ -252,30 +325,33 @@ async function save() {
       </div>
     </div>
 
-    <!-- ④ 保存条 -->
-    <div class="card" style="margin-top: var(--sp-3)">
-      <div class="row wrap">
-        <label class="switch-row" for="cfg-persist">
-          <input id="cfg-persist" type="checkbox" v-model="persist" />
-          <span class="small">写入 config.yaml</span>
-        </label>
-        <span class="spacer"></span>
-        <button class="btn primary" :disabled="saving" @click="save">
-          {{ saving ? '保存中…' : '应用配置' }}
-        </button>
-      </div>
-      <div class="field-hint">{{ persistHint }}</div>
-
-      <div v-if="msg" class="banner info" role="status" style="margin-top: var(--sp-2)">{{ msg }}</div>
-      <div v-if="err" class="state-err" role="alert" style="margin-top: var(--sp-2)">
-        <span class="strong">保存失败</span>
-        <span class="small">{{ err }}</span>
-      </div>
-    </div>
+    </fieldset>
   </template>
 </template>
 
 <style scoped>
+.config-actions {
+  padding: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-3);
+  position: sticky;
+  top: var(--head-h);
+  z-index: var(--z-content);
+  box-shadow: var(--shadow-1);
+}
+.persist-row { gap: 0 var(--sp-4); }
+fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
+fieldset .card { margin: 0; }
+fieldset input { scroll-margin-top: calc(var(--head-h) + 130px); }
+@media (max-width: 720px) {
+  .config-actions .seg, .action-buttons { width: 100%; }
+  .config-actions .seg button { flex: 1; padding-inline: 3px; min-height: 40px; }
+  .action-buttons { justify-content: space-between; gap: 4px; }
+  .action-buttons button { padding-inline: 12px; min-height: 44px; }
+  fieldset input { scroll-margin-top: calc(var(--head-h) + 220px); }
+}
+@media (max-height: 550px) {
+  .config-actions { position: static; }
+}
 /* 只做版式，零色值：勾选项整行可点，并给出可折行的说明列 */
 .switches { display: flex; flex-direction: column; gap: 4px; }
 

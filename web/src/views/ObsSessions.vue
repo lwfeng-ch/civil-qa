@@ -9,7 +9,7 @@
  *      长列表里整块填色会和 hover 混淆，竖线更像「书签」；
  *   3. 本会话链路复用 components/TraceRow.vue，与另外两个页面同口径。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fmtInt, fmtMs, fmtTime, monitor, renderAnswer, statusMeta } from '../api'
 import TraceRow from '../components/TraceRow.vue'
@@ -24,6 +24,8 @@ const err = ref('')
 const loading = ref(false)
 const detailErr = ref('')
 const detailLoading = ref(false)
+let readVersion = 0
+const selectedMessage = computed(() => String(route.query.session) === current.value ? String(route.query.message || '') : '')
 
 const filtered = computed(() => {
   const k = keyword.value.trim().toLowerCase()
@@ -44,9 +46,9 @@ async function loadList() {
   try {
     const d = await monitor.sessions({ limit: 100 })
     list.value = d.items || []
-    const wanted = route.query.session
+    const wanted = !keyword.value.trim() && route.query.session
     if (wanted) await open(String(wanted))
-    else if (list.value.length) await open(list.value[0].id)
+    else if (filtered.value.length) await open(filtered.value[0].id)
   } catch (e) {
     err.value = e.message
   } finally {
@@ -55,17 +57,26 @@ async function loadList() {
 }
 
 async function open(sid) {
+  const version = ++readVersion
   current.value = sid
+  detail.value = null
   detailLoading.value = true
   detailErr.value = ''
   try {
-    detail.value = await monitor.session(sid)
+    const data = await monitor.session(sid)
+    if (version === readVersion) detail.value = data
   } catch (e) {
+    if (version !== readVersion) return
     detail.value = null
     detailErr.value = e.message
   } finally {
-    detailLoading.value = false
+    if (version === readVersion) detailLoading.value = false
   }
+  await nextTick()
+  if (version !== readVersion || !selectedMessage.value) return
+  const target = document.getElementById('answer-' + selectedMessage.value)
+  target?.scrollIntoView({ block: 'center' })
+  target?.focus({ preventScroll: true })
 }
 
 function metaOf(m) {
@@ -82,7 +93,25 @@ function openTrace(row) {
   router.push(`/obs/traces/${row.id}`)
 }
 
-watch(() => route.query.session, (v) => { if (v) open(String(v)) })
+watch(keyword, () => {
+  if (loading.value && !list.value.length) return
+  if (filtered.value.some(row => row.id === current.value)) return
+  if (filtered.value.length) {
+    open(filtered.value[0].id)
+    return
+  }
+  readVersion++
+  current.value = ''
+  detail.value = null
+  detailErr.value = ''
+  detailLoading.value = false
+})
+watch(() => [route.query.session, route.query.message], ([v]) => {
+  if (v) {
+    keyword.value = ''
+    open(String(v))
+  }
+})
 
 onMounted(loadList)
 </script>
@@ -185,7 +214,8 @@ onMounted(loadList)
         </div>
 
         <div v-if="!detail.messages.length" class="empty sm">该会话没有消息</div>
-        <div v-for="(m, i) in detail.messages" :key="i" class="bubble" :class="m.role">
+        <div v-for="(m, i) in detail.messages" :key="m.id ?? i" class="bubble" tabindex="-1"
+             :id="'answer-' + m.message_id" :class="[m.role, { targeted: selectedMessage === String(m.message_id) }]">
           <div class="bubble-head">
             <span class="tag" :class="m.role === 'user' ? 'info' : 'accent'">{{ m.role === 'user' ? '用户' : '助手' }}</span>
             <span class="small dim mono">{{ fmtTime(m.created_at) }}</span>
@@ -195,9 +225,12 @@ onMounted(loadList)
             <span class="spacer"></span>
             <router-link v-if="metaOf(m).trace_id" :to="`/obs/traces/${metaOf(m).trace_id}`" class="small mono">查看链路 →</router-link>
           </div>
-          <div class="bubble-body rich" v-html="renderAnswer(m.content)"></div>
+          <div v-if="m.role === 'assistant' && m.meta?.evidence_stats" class="small muted">
+            检索 {{ m.meta.evidence_stats.retrieved ?? '—' }} 条 · 回填 {{ m.meta.evidence_stats.kept ?? '—' }} 条 · 正式引用 {{ m.meta.evidence_stats.cited ?? '—' }} 条 · 打回 {{ m.meta.evidence_stats.verify_retries ?? '—' }} 次
+          </div>
+          <div class="bubble-body rich" v-html="renderAnswer(m.content, { citations: m.citations })"></div>
           <div v-if="m.citations && m.citations.length" class="chip-list citation-row">
-            <span v-for="c in m.citations" :key="c.article_id" class="chip static" :title="c.snippet">{{ c.article_id }}</span>
+            <span v-for="c in m.citations" :key="c.id || c.article_id" class="chip static" :title="c.snippet">{{ c.id || c.article_id }}</span>
           </div>
         </div>
 
@@ -279,4 +312,5 @@ onMounted(loadList)
 
 .detail-stats { margin-bottom: var(--sp-4); }
 .citation-row { margin-top: var(--sp-2); }
+.bubble.targeted { outline: 2px solid var(--accent); outline-offset: 3px; scroll-margin-block: 80px; }
 </style>

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import consultation
+from ..chat.jobs import Cancelled, checkpoint
 from ..config import Config
 from ..observe.context import trace as observe_trace
 from ..retrieval.hybrid import Retriever, search_recorded
@@ -32,11 +33,14 @@ from . import (
     repair,
     retry_stop,
 )
-from . import degraded
+from . import degraded, focused, grounded
 from .driver import Driver, Runtime, build_driver, estimate_tokens
 from .evidence import Evidence, EvidencePool
 from .gates import GateEvaluator, LoopState
-from .protocol import assistant_message, build_system_prompt, protocol_error_message
+from .protocol import (
+    assistant_message, build_system_prompt, fair_prompt_enabled,
+    protocol_error_message, retrieval_question,
+)
 from .trace import Tracer, trace_path_for
 
 # ── 回填渲染 + 补救文案：实现在 `app/loop/observation.py`（纯搬迁，行为逐位不变）──
@@ -67,6 +71,27 @@ from .observation import (
 )
 
 _ARTICLE_MENTION = re.compile(r"第\s*(?:\d+|[一二三四五六七八九十百千零〇两]+)\s*条")
+
+
+def _balanced_search() -> bool:
+    return os.getenv("CIVIL_QA_BALANCED_SEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _merge_query_ranks(results: list[dict]) -> list[dict]:
+    """保留不同争点的头部条文，再按倒数排名融合。各查询的原始分数不可直接横比。"""
+    best: dict[str, dict] = {}
+    votes: dict[str, float] = {}
+    head: list[tuple[int, str]] = []
+    for row in results:
+        key, rank = row["id"], row["query_rank"]
+        if key not in best or best[key]["evidence"].score < row["evidence"].score:
+            best[key] = row
+        votes[key] = votes.get(key, 0.0) + 1.0 / (10 + rank)
+        if rank <= 2:
+            head.append((rank, key))
+    ordered = dict.fromkeys(key for _, key in sorted(head, key=lambda pair: pair[0]))
+    ordered.update(dict.fromkeys(sorted(votes, key=votes.__getitem__, reverse=True)))
+    return [best[k] for k in ordered]
 
 #: 「重试交回逐字相同答案」时，可以判定为**已无任何可执行修复方向**的 check 集合。
 #:
@@ -261,8 +286,12 @@ class Engine:
             provider=self.cfg.llm.provider,
             meta=trace_meta,
         ) as tr:
-            with consultation.context(question, history):
-                res = self._run(question, session_id, trace_dir, on_event, history, source)
+            try:
+                with consultation.context(question, history):
+                    res = self._run(question, session_id, trace_dir, on_event, history, source)
+            except Cancelled:
+                tr.finish(status="cancelled", gate="user_cancelled")
+                raise
             self._enrich(res, question)
             res.trace_id = tr.id
             tr.set_session(res.session_id)
@@ -406,6 +435,7 @@ class Engine:
             state.idle_rounds = 0
 
         while True:
+            checkpoint(state.tokens)
             state.turn += 1
             if consultation.expired():
                 return self._degrade("wall_time", "问答时间已用尽", pool, state, tracer, t0)
@@ -425,7 +455,7 @@ class Engine:
                 return self._degrade(gate.name, gate.reason, pool, state, tracer, t0)
 
             # 检索预算过半仍未交卷 -> 强制提醒（只发一次）
-            if attempts == 0 and state.actions >= 4 and not nudge_sent and not smalltalk:
+            if attempts == 0 and state.actions >= (7 if focused.enabled() else 4) and not nudge_sent and not smalltalk:
                 nudge_sent = True
                 messages.append(
                     {
@@ -471,6 +501,7 @@ class Engine:
             if consultation.expired():
                 return self._degrade("wall_time", "生成前时间已用尽", pool, state, tracer, t0)
             try:
+                checkpoint(state.tokens)
                 decision = self.driver.decide(sent, runtime)
             except degraded.NETWORK_ERRORS as exc:
                 if not degraded.enabled():
@@ -479,6 +510,7 @@ class Engine:
             state.tokens += estimate_tokens(sent if consultation.enabled("plan") else messages, decision.raw)
             if decision.args.get("_completion_tokens"):
                 state.tokens += int(decision.args["_completion_tokens"])
+            checkpoint(state.tokens)
             tracer.event(
                 "decision",
                 turn=state.turn,
@@ -672,7 +704,14 @@ class Engine:
                     messages.append({"role": "user", "content": "［协议纠偏］检索计划为空。请给出 1-4 条具体查询。"})
                     _idle()
                     continue
-                results = self._search(queries, state, tracer, intent, question=question)
+                anchored = _balanced_search() and not ever_searched
+                if anchored:
+                    # 保留原始案情，避免模型改写时丢掉事实。原问题也占检索与动作预算。
+                    n = min(self.cfg.loop.max_plan_queries, self.cfg.loop.action_budget - state.actions)
+                    anchor = retrieval_question(question, history)
+                    queries = self._dedupe([anchor, *queries])[:max(1, n)]
+                results = self._search(queries, state, tracer, intent, question=question,
+                                       **({"preserve_first": True} if anchored else {}))
                 ever_searched = True
                 _progressed()
                 state.searched_queries.extend(_norm(x) for x in queries)
@@ -688,7 +727,7 @@ class Engine:
                     {
                         "role": "user",
                         "content": self._observation(
-                            results, new, len(pool), tracer=tracer, pool=pool
+                            results, new, len(pool), tracer=tracer, pool=pool, question=question
                         ),
                     }
                 )
@@ -768,7 +807,7 @@ class Engine:
                     {
                         "role": "user",
                         "content": self._observation(
-                            results, new, len(pool), tracer=tracer, pool=pool
+                            results, new, len(pool), tracer=tracer, pool=pool, question=question
                         ),
                     }
                 )
@@ -823,6 +862,7 @@ class Engine:
                 ever_searched=ever_searched,
                 question=question,
             )
+            grounded.review(decision, verdict, pool.ids, attempts, question=question, sent=sent)
             tracer.event(
                 "verify",
                 attempt=attempts,
@@ -831,6 +871,7 @@ class Engine:
                 checks=verdict.checks,
                 citations=[c.article_id for c in verdict.citations],
                 stripped=verdict.stripped,
+                **focused.review_fields(verdict),
             )
 
             if verdict.status == "pass":
@@ -917,7 +958,7 @@ class Engine:
             # 生成纪律开启时，把「无差别重试」换成**错误驱动修复**：先按缺陷分流
             # （缺证据 / 缺要点 / 结论含糊 / 引用不匹配 / 引用超限 / 超范围），
             # 再给出定向指令；只有前两类允许重新检索。关闭时 feedback 原样等于 verdict.feedback。
-            feedback = verdict.feedback
+            feedback = focused.answer_feedback(verdict, self.cfg.verify.max_refs, can_search=True)
             if tracker is not None and frame is not None:
                 defects = repair.classify_from_checks(verdict.checks, len(pool))
                 cov = discipline.question_coverage(frame, decision.answer)
@@ -934,22 +975,21 @@ class Engine:
                     )
                 plan = tracker.plan(all_defects, cov, frame)
                 if plan is not None and plan.feedback:
-                    feedback = verdict.feedback + "\n\n" + plan.feedback
+                    feedback += "\n\n" + plan.feedback
                 tracer.event(
                     "repair_plan",
                     defects=list(all_defects),
                     coverage=cov.to_dict(),
                     plan=(plan.to_dict() if plan is not None else None),
                 )
-            messages.append(assistant_message(decision))
-            messages.append({"role": "user", "content": feedback})
+            focused.stage_retry(messages, decision, verdict, feedback)
 
             # `no_citation` 的专用补救：零引用意味着答案没有任何可核验依据，
             # 而只回注「请补充引用」会把模型逼进「反复重写同一段无引用正文」的死循环
             # ——实测 24 题里有 6 题（T08/T18/T55/T85/T88/T92）就是这样烧到 max_turns，
             # 平均 2.1–2.5 万 token，最终 0 引用 0 产出。
             # 正确做法是明确允许它**重新检索一次**来拿到可引用的条文。
-            if "no_citation" in (verdict.checks or []):
+            if "no_citation" in (verdict.checks or []) and not fair_prompt_enabled():
                 # 塌缩程序化兜底（P1-1，`CIVIL_QA_COLLAPSE_RESCUE` 默认关）：
                 # 取证（P1 交付总结 §五）：`no_citation` 打回后模型连续提交
                 # byte-identical 长答案（T09 226-315 字），rescue 消息对这类失败无效。
@@ -1232,21 +1272,26 @@ class Engine:
         出口因此从单一死路变成三类（passed / give_up / degraded）。
         """
         probe = list(messages)
+        syntax = ("并用《法律名称》第N条标注依据。" if fair_prompt_enabled()
+                  else '并用 <ref id="《民法典》#第N条"/> 标注依据。')
         probe.append(
             {
                 "role": "user",
                 "content": (
                     "［强制作答］检索通道已关闭：检索机会已用尽。"
                     "现在只能调用 submit_answer；answer 必须基于上文已给出的条文，"
-                    '并用 <ref id="《民法典》#第N条"/> 标注依据。'
+                    f"{syntax}"
                     "若现有条文确实不足以回答，请直接说明已检索范围并声明无法回答。"
                     "禁止输出 submit_plan 或 search_knowledge。"
                 ),
             }
         )
-        trial = max(1, attempts)
+        trial = attempts if grounded.enabled() else max(1, attempts)
         deadline_ts = consultation.deadline() or state.start_ts + float(self.cfg.loop.wall_time_s)
         for i in range(2):
+            checkpoint(state.tokens)
+            if grounded.enabled() and trial >= 1 + self.cfg.loop.verify_max_retries:
+                break
             if time.time() >= deadline_ts:
                 tracer.event(
                     "gate_triggered", gate="wall_time",
@@ -1269,14 +1314,17 @@ class Engine:
                     raise
                 return self._degrade("transport_failure", degraded.transport_reason(exc), pool, state, tracer, t0)
             state.tokens += estimate_tokens(sent if consultation.enabled("plan") else probe, decision.raw)
+            checkpoint(state.tokens)
             tracer.event(
                 "force_answer",
                 attempt=i + 1,
                 tool=decision.tool,
                 valid=decision.valid,
                 error=decision.error,
+                **({"repair_layer": "answer_shape"} if decision.repair_layer == "answer_shape" else {}),
+                **({"args": decision.args} if grounded.enabled() and tracer.source == "eval" else {}),
             )
-            if decision.transport_error and degraded.enabled():
+            if decision.transport_error and (fair_prompt_enabled() or degraded.enabled()):
                 if i == 0 and not consultation.expired():
                     continue
                 return self._degrade("transport_failure", "强制作答时模型服务中断", pool, state, tracer, t0)
@@ -1293,12 +1341,15 @@ class Engine:
                     }
                 )
                 continue
+            if grounded.enabled():
+                trial += 1
             verdict = self.verifier.verify(
                 decision.answer,
                 evidence_ids=pool.ids,
                 ever_searched=bool(pool.ids),
                 question=question,
             )
+            grounded.review(decision, verdict, pool.ids, trial, question=question, sent=sent)
             tracer.event(
                 "verify",
                 attempt=trial,
@@ -1307,11 +1358,12 @@ class Engine:
                 checks=verdict.checks,
                 citations=[c.article_id for c in verdict.citations],
                 forced=True,
+                **focused.review_fields(verdict),
             )
             if verdict.status in {"pass", "give_up"}:
                 return self._finish(verdict, state, tracer, t0, pool, trial)
-            probe.append(assistant_message(decision))
-            probe.append({"role": "user", "content": verdict.feedback})
+            feedback = focused.answer_feedback(verdict, self.cfg.verify.max_refs, can_search=False)
+            focused.stage_retry(probe, decision, verdict, feedback)
         return None
 
     def _search(
@@ -1321,14 +1373,18 @@ class Engine:
         tracer: Tracer,
         intent=None,
         question: str = "",
+        *,
+        preserve_first: bool = False,
     ) -> list[dict]:
         out: list[dict] = []
-        for raw_q in queries:
+        balanced = _balanced_search()
+        for idx, raw_q in enumerate(queries):
+            checkpoint(state.tokens)
             if consultation.expired():
                 break
             # 模型常在查询里「猜条号」（如第七百一十三条）。这是臆测而非事实，
             # 若原样送进检索，条号通道会把它当成硬命中并放大噪声，必须先剥离。
-            q = _ARTICLE_MENTION.sub("", raw_q).strip() or raw_q
+            q = raw_q if preserve_first and idx == 0 else (_ARTICLE_MENTION.sub("", raw_q).strip() or raw_q)
             # `question` 是**原始问题**，不是模型拆出的子查询：适用性事实抽取
             # （年龄→行为能力、主体身份）必须基于原始问题——子查询里通常没有「5 岁女儿」
             # 这类事实，只看子查询会让 facts 恒为空，重排信号等于没用。
@@ -1341,6 +1397,10 @@ class Engine:
                 use_domain_prior=self.cfg.retrieval.domain_prior,
                 question=question or None,
             )
+            expansion = {}
+            if focused.enabled():
+                hits, added = focused.expand(self.retriever, hits, question or q)
+                expansion["linked_articles"] = added
             ids = [h.article.id for h in hits]
             degraded.record(ids)
             state.fingerprints.append(_fingerprint(q, ids))
@@ -1350,15 +1410,21 @@ class Engine:
                 "search",
                 query=q,
                 raw_query=raw_q,
-                stripped=bool(_ARTICLE_MENTION.search(raw_q)),
+                stripped=q != raw_q,
                 hits=ids,
                 top_scores=[round(h.score, 4) for h in hits[:3]],
                 sources=[h.source for h in hits[:3]],
                 retrieval=retrieval,
+                **expansion,
             )
-            for h in hits:
+            for rank, h in enumerate(hits, 1):
                 ev = Evidence.from_article(h.article, q, state.turn, h.score, h.source)
-                out.append({"evidence": ev, "id": ev.id, "text": ev.text})
+                row = {"evidence": ev, "id": ev.id, "text": ev.text}
+                if balanced:
+                    row["query_rank"] = rank
+                out.append(row)
+        if balanced:
+            return _merge_query_ranks(out)
         # 同一轮内按证据 ID 去重，保留得分最高者
         best: dict[str, dict] = {}
         for r in out:
@@ -1382,6 +1448,7 @@ class Engine:
         total: int,
         tracer: Tracer | None = None,
         pool: EvidencePool | None = None,
+        question: str = "",
     ) -> str:
         """渲染本轮回填给模型的证据块。
 
@@ -1394,7 +1461,14 @@ class Engine:
         """
         cap = self.cfg.loop.observation_max_chars
         rank_first = observation_rank_first_on()
-        if rank_first:
+        if focused.enabled():
+            # 留足空间给每个争点和一跳转引。保留原始头部顺序，不改变证据池或直接加引文。
+            items = results[:32]
+            items.extend(r for r in results[32:] if r["evidence"].source.startswith("focus_"))
+        elif _balanced_search():
+            # 同固定流水线的默认展示上限，兼顾每个子问题的直接依据。
+            items = results[:20]
+        elif rank_first:
             items = select_observation_items(results)
         else:
             items = sorted(results, key=lambda x: -x["evidence"].score)[:OBSERVATION_LIMIT]
@@ -1500,6 +1574,15 @@ class Engine:
                 "\n\n［请判断］现有证据是否足以作答：足够则立即调用 submit_answer；"
                 "不足再用 search_knowledge 补查一次，并说明还缺哪一类条文。"
             )
+        if grounded.enabled():
+            from .issue_evidence import annotate
+
+            visible = {r["id"]: r["text"] for r in items if r["id"] in kept}
+            tail += "\n" + grounded.guide(question, visible)
+            return annotate(head + "\n" + "\n".join(blocks) + tail, question,
+                            {key: visible[key][:cap] for key in kept})
+        elif focused.enabled():
+            tail += "\n" + focused.REMINDER
         return head + "\n" + "\n".join(blocks) + tail
 
     @staticmethod
@@ -1561,14 +1644,18 @@ class Engine:
     def _degrade(self, gate: str, reason: str, pool: EvidencePool, state: LoopState, tracer: Tracer, t0: float) -> RunResult:
         if gate == "transport_failure" and consultation.expired():
             gate, reason = "wall_time", "模型调用时问答时间已用尽"
-        if gate in {"wall_time", "transport_failure"} and degraded.enabled():
+        if fair_prompt_enabled():
+            # 候选证据不计入实际交付的引文。仅在轨迹中保留内部故障分类。
+            answer = "本次未能生成可核验的答复，请稍后重试。\n\n" + DISCLAIMER
+            citations = []
+        elif gate in {"wall_time", "transport_failure"} and degraded.enabled():
             answer, citations = degraded.delivery(gate, pool, self.retriever, reason)
         else:
             answer = (
                 f"抱歉，本次回答未能完成。系统在第 {state.turn} 轮触发资源门控【{gate}】（{reason}），"
                 "为避免在证据不足时给出不可靠的法律结论，暂不作答。你可以补充更具体的事实（时间、金额、合同约定等）后重试。"
             )
-            citations: list[Citation] = []
+            citations = []
             visible = degraded.display_pool(pool, self.retriever)
             if len(visible) > 0:
                 answer += f"\n\n已检索到 {len(visible)} 条相关条文，可供你自行核对："

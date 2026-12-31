@@ -1,14 +1,19 @@
 """用户端多轮问答：仅要求 owner 身份，匿名可用。"""
 from __future__ import annotations
 
+import hashlib
+import json
 import queue
 import threading
+import time
+from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from ..auth.deps import auth_store, require_owner
+from ..auth.deps import auth_store, require_owner, require_permission
+from ..chat.jobs import Cancelled, Job, Registry, active_job, checkpoint
 from ..guard import (
     ServiceDegraded,
     backend_configured,
@@ -19,7 +24,7 @@ from ..guard import (
 )
 from ..guard.quota import exceeded, retry_after_s
 from ..loop.engine import RunResult
-from ..observe.context import trace as observe_trace
+from ..observe.context import current_trace, trace as observe_trace
 from ..safety.guardrails import (
     WARN,
     apply_warn,
@@ -81,7 +86,7 @@ def _history_turns() -> int:
 def _resolve_session(sid: str | None, question: str, owner: str) -> str:
     st = store()
     if sid:
-        if not st.owns(sid, owner):
+        if not st.owns(sid, owner, personal_only=True):
             # 不泄露会话是否存在
             raise HTTPException(404, "会话不存在")
         return sid
@@ -319,14 +324,14 @@ def chat(req: ChatReq, request: Request) -> dict:
         sid = _resolve_session(req.session_id, question, owner)
         # 历史必须在写 user 之前取：写入后再取会把本轮问题当历史重复回填
         history = _mask_history(store().history(sid, max_turns=_history_turns()))
-        store().append(sid, "user", question)
+        user_message_id = store().append(sid, "user", question)
 
         if blocked is not None and blocked.blocked:
             res = _blocked_traced(question, blocked.message, blocked.rule, sid)
             _audit_block(request, owner, blocked.rule, blocked.matched)
             message_id = store().append(
                 sid, "assistant", res.answer, [],
-                {"status": res.status, "gate": res.gate, "trace_id": res.trace_id},
+                {"status": res.status, "gate": res.gate, "trace_id": res.trace_id, "user_message_id": user_message_id},
             )
             return {"session_id": sid, "message_id": message_id, "result": res.to_dict()}
 
@@ -351,6 +356,7 @@ def chat(req: ChatReq, request: Request) -> dict:
             _audit_block(request, owner, out_rule, "")
         res.answer = answer
         meta = _meta(res, pii_types)
+        meta["user_message_id"] = user_message_id
         if res.status == "degraded":
             meta["degraded"] = True
         message_id = store().append(
@@ -379,11 +385,12 @@ def chat_stream(question: str, request: Request, session_id: str = "", mode: str
     history = _mask_history(store().history(sid, max_turns=_history_turns()))
 
     if v is not None and v.blocked:
-        store().append(sid, "user", q_text)
+        user_message_id = store().append(sid, "user", q_text)
         res = _blocked_traced(q_text, v.message, v.rule, sid)
         _audit_block(request, owner, v.rule, v.matched)
         mid = store().append(
-            sid, "assistant", res.answer, [], {"status": "blocked", "gate": v.rule, "trace_id": res.trace_id}
+            sid, "assistant", res.answer, [], {"status": "blocked", "gate": v.rule, "trace_id": res.trace_id,
+                                                "user_message_id": user_message_id}
         )
         return _blocked_stream(v.message, sid, v.rule, mid)
 
@@ -404,7 +411,7 @@ def chat_stream(question: str, request: Request, session_id: str = "", mode: str
                 q.put(None)
                 return
             try:
-                store().append(sid, "user", q_text)
+                user_message_id = store().append(sid, "user", q_text)
                 if cfg().guard.enabled:
                     _bump_usage(owner, requests=1)
                 try:
@@ -422,6 +429,7 @@ def chat_stream(question: str, request: Request, session_id: str = "", mode: str
                     res.gate_reason = "内容安全拦截"
                 res.answer = answer
                 meta = _meta(res, pii_types)
+                meta["user_message_id"] = user_message_id
                 if res.status == "degraded":
                     meta["degraded"] = True
                 message_id = store().append(
@@ -453,10 +461,241 @@ def chat_stream(question: str, request: Request, session_id: str = "", mode: str
     )
 
 
+_jobs = Registry()
+_PROGRESS_FIELDS = {
+    "ts", "domains", "chapters", "explicit_articles", "procedural", "route", "hits", "new",
+    "no_progress_rounds", "status", "step", "tool", "valid", "turn", "gate",
+}
+
+
+class JobRequest(BaseModel):
+    question: str
+    session_id: str | None = None
+    request_id: UUID
+
+
+def _progress(job: Job, rec: dict) -> None:
+    """Only send fields used by the progress UI. Unverified drafts stay off the public stream."""
+    name = rec.get("event")
+    job.record(rec)
+    if name not in _EVENTS:
+        return
+    active = current_trace()
+    if active:
+        job.trace_id = active.id
+    data = {key: value for key, value in rec.items() if key in _PROGRESS_FIELDS}
+    if name == "decision":
+        args = rec.get("args") or {}
+        if rec.get("tool") == "submit_plan":
+            data["args"] = {"queries": [_mask(str(q))[0][:200] for q in (args.get("queries") or [])[:8]]}
+        elif rec.get("tool") == "search_knowledge":
+            data["args"] = {"query": _mask(str(args.get("query") or ""))[0][:200]}
+    if name == "search":
+        data["query"] = _mask(str(rec.get("query") or ""))[0][:200]
+    if name in ("gate_triggered", "blocked"):
+        data["reason"] = _mask(str(rec.get("reason") or ""))[0][:200]
+    if name == "verify":
+        data["citations"] = rec.get("citations", [])
+        data["checks"] = [s for s in rec.get("checks", []) if s.startswith(("refs:", "dangling_stripped:"))]
+    job.emit("event", event=name, data=data)
+
+
+def _commit(job, pii_types, verdict, result):
+    job.engine_status = result.status
+    job.trace_id = result.trace_id
+    if not (verdict and verdict.blocked):
+        answer, _ = _mask(result.answer)
+        result.answer, rule = _finalize_answer(job.question, answer, cfg().safety.warn_suffix, verdict)
+        if rule.startswith(("safety.leak", "safety.garble")):
+            result.status, result.gate, result.gate_reason = "blocked", rule, "内容安全拦截"
+            result.citations = []
+    meta = dict(_meta(result, pii_types), gate=result.gate, job_id=job.job_id, request_id=job.request_id,
+                engine_status=job.engine_status, degraded=result.status == "degraded")
+    public = result.to_dict()
+    public.pop("trace_path", None)
+    # The cancel/commit race has exactly one winner. Both messages share the same SQLite transaction.
+    with job.lock:
+        checkpoint()
+        cited = len({c.article_id for c in result.citations}) if result.status == "passed" else 0
+        evidence = job.snapshot()["evidence"]
+        if evidence is not None:
+            evidence["cited"] = cited
+        meta["evidence_stats"] = public["evidence_stats"] = evidence
+        message_id = store().append_pair(job.session_id, job.question, result.answer, public["citations"], meta)
+        job.message_id = message_id
+        job.answer_status = result.status
+        job.cited = cited
+        job.result = dict(public, session_id=job.session_id, message_id=message_id, job_id=job.job_id)
+        job.emit("result", data=job.result)
+        job.ended_at = time.time()
+        job.status = "completed"
+
+
+def _generate(job, history):
+    engine = make_engine("auto")
+    checkpoint()
+    try:
+        return engine.run(job.question, session_id=job.session_id, history=history,
+                          on_event=lambda rec: _progress(job, rec))
+    except ServiceDegraded:
+        checkpoint()
+        return _degraded_traced(job.question, job.session_id)
+
+
+def _process_job(job, pii_types, verdict):
+    checkpoint()
+    if verdict and verdict.blocked:
+        result = _blocked_traced(job.question, verdict.message, verdict.rule, job.session_id)
+        _commit(job, pii_types, verdict, result)
+        return
+    guard = cfg().guard
+    sem = semaphore() if guard.enabled else None
+    if sem is not None and not sem.acquire(timeout=guard.acquire_timeout_s):
+        job.failure("busy", "系统繁忙，请稍后再试")
+        return
+    try:
+        checkpoint()
+        history = _mask_history(store().history(job.session_id, max_turns=_history_turns()))
+        if guard.enabled:
+            with _jobs.lock:
+                checkpoint()
+                if _quota_block(job.owner):
+                    job.failure("quota", "今日额度已用完，请明天再试")
+                    return
+                _bump_usage(job.owner, requests=1)
+        with job.lock:
+            checkpoint()
+            job.status = "running"
+            job.updated_at = time.time()
+        try:
+            result = _generate(job, history)
+            job.tokens = max(job.tokens, result.tokens)
+        finally:
+            if guard.enabled and job.tokens:
+                _bump_usage(job.owner, tokens=job.tokens)
+        _commit(job, pii_types, verdict, result)
+    finally:
+        if sem is not None:
+            sem.release()
+
+
+def _work(job, pii_types, verdict):
+    try:
+        with active_job(job):
+            _process_job(job, pii_types, verdict)
+    except Cancelled:
+        job.failure("cancelled", "已停止生成")
+    except Exception:
+        # Errors can contain transport URLs or raw prompts. Only expose a stable reason.
+        job.failure()
+
+
+def _owner_job(job_id, request):
+    owner = require_owner(request)
+    with _jobs.lock:
+        _jobs.sweep()
+        job = _jobs.jobs.get(job_id)
+        if not job or job.owner != owner or not store().owns(job.session_id, owner, personal_only=True):
+            raise HTTPException(404, "任务不存在或已过期")
+        return job
+
+
+def _private(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+
+
+@router.post("/chat/jobs", status_code=202, dependencies=[Depends(_private)])
+def create_job(req: JobRequest, request: Request):
+    owner = require_owner(request)
+    rid = str(req.request_id)
+    if not req.question.strip():
+        raise HTTPException(400, "请填写问题")
+    if len(req.question) > 50000:
+        raise HTTPException(413, "提问内容过长")
+    signature = hashlib.sha256(json.dumps([req.session_id or "", req.question]).encode()).hexdigest()
+    with _jobs.lock:
+        _jobs.sweep()
+        previous = next((j for j in _jobs.jobs.values() if j.owner == owner and j.request_id == rid), None)
+        if previous:
+            if previous.fingerprint != signature:
+                raise HTTPException(409, "请求编号已用于另一条提问")
+            if not store().owns(previous.session_id, owner, personal_only=True):
+                raise HTTPException(404, "会话不存在")
+            return previous.snapshot()
+        if (owner, rid) in _jobs.expired:
+            raise HTTPException(410, "任务已过期，请先查看会话记录")
+        if req.session_id:
+            if not store().owns(req.session_id, owner, personal_only=True):
+                raise HTTPException(404, "会话不存在")
+            if _jobs.running(req.session_id):
+                raise HTTPException(409, "该会话仍有任务正在执行")
+        if _rate_block(owner, _ip(request)):
+            raise HTTPException(429, "请求过于频繁，请稍后再试", headers={"Retry-After": "20"})
+        quota = _quota_block(owner)
+        if quota:
+            raise HTTPException(429, "今日额度已用完", headers={"Retry-After": str(quota[1])})
+        if not _jobs.reserve_slot():
+            raise HTTPException(503, "系统繁忙，请稍后再试")
+        verdict = _safety_in(req.question)
+        text, pii_types = _mask(req.question)
+        if verdict and verdict.blocked:
+            _audit_block(request, owner, verdict.rule, verdict.matched)
+        sid = _resolve_session(req.session_id, text, owner)
+        job = Job(owner, rid, signature, sid, text)
+        _jobs.jobs[job.job_id] = job
+        try:
+            threading.Thread(target=_work, args=(job, pii_types, verdict), daemon=True).start()
+        except RuntimeError:
+            job.failure("busy", "系统繁忙，请稍后再试")
+        return job.snapshot()
+
+
+@router.get("/chat/jobs/{job_id}", dependencies=[Depends(_private)])
+def job_status(job_id: str, request: Request):
+    return _owner_job(job_id, request).snapshot(include_result=True)
+
+
+@router.get("/chat/jobs/{job_id}/events")
+def job_events(job_id: str, request: Request, after: int = Query(0, ge=0)):
+    job = _owner_job(job_id, request)
+    last = request.headers.get("last-event-id", "0")
+    if not last.isascii() or not last.isdigit() or len(last) > 10:
+        raise HTTPException(400, "进度位置无效")
+    cursor = max(after, int(last))
+    if cursor > len(job.events):
+        raise HTTPException(409, "进度位置超出范围")
+    return StreamingResponse(job.stream(cursor), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@router.post("/chat/jobs/{job_id}/cancel", dependencies=[Depends(_private)])
+def cancel_job(job_id: str, request: Request):
+    return _owner_job(job_id, request).cancel()
+
+
+@router.post("/chat/jobs/{job_id}/ack", dependencies=[Depends(_private)])
+def acknowledge_job(job_id: str, request: Request):
+    job = _owner_job(job_id, request)
+    with job.lock:
+        if job.status != "completed":
+            raise HTTPException(409, "尚无可确认的答复")
+        if job.ack_at is None:
+            job.ack_at = job.updated_at = time.time()
+        return job.snapshot()
+
+
+@router.get("/monitor/deliveries", dependencies=[Depends(require_permission("monitor.read")), Depends(_private)])
+def deliveries(limit: int = Query(50, ge=1, le=128)):
+    with _jobs.lock:
+        _jobs.sweep()
+        recent = list(reversed(_jobs.jobs.values()))
+    return dict(total=len(recent), items=[j.snapshot() for j in recent[:limit]], ttl_s=_jobs.ttl)
+
+
 @router.get("/chat/session")
 def chat_session(session_id: str, request: Request) -> dict:
     owner = require_owner(request)
-    if not store().owns(session_id, owner):
+    if not store().owns(session_id, owner, personal_only=True):
         raise HTTPException(404, "会话不存在")
     return {"session_id": session_id, "messages": store().messages(session_id)}
 
@@ -464,16 +703,23 @@ def chat_session(session_id: str, request: Request) -> dict:
 @router.get("/chat/sessions")
 def chat_sessions(request: Request, limit: int = 30) -> dict:
     owner = require_owner(request)
-    return {"sessions": store().recent(limit, owner_id=owner)}
+    rows = store().recent(limit, owner_id=owner)
+    return {"sessions": [{key: value for key, value in row.items() if key != "owner_id"} for row in rows]}
 
 
 @router.delete("/chat/session")
 def chat_delete_session(session_id: str, request: Request) -> dict:
     """删会话。越权与不存在统一 404，不泄露会话是否存在。"""
     owner = require_owner(request)
-    if not store().owns(session_id, owner):
+    if not store().owns(session_id, owner, personal_only=True):
         raise HTTPException(404, "会话不存在")
-    store().delete(session_id)
+    with _jobs.lock:
+        if _jobs.running(session_id):
+            raise HTTPException(409, "请先停止该会话中的任务")
+        store().delete(session_id)
+        for job in list(_jobs.jobs.values()):
+            if job.session_id == session_id:
+                _jobs.remove(job)
     return {"ok": True, "session_id": session_id}
 
 
@@ -495,17 +741,20 @@ def submit_feedback(req: FeedbackReq, request: Request) -> dict:
     owner = require_owner(request)
     if req.rating not in (1, -1):
         raise HTTPException(400, "rating 只能是 1 或 -1")
-    if not store().owns(req.session_id, owner):
+    if not store().owns(req.session_id, owner, personal_only=True):
         raise HTTPException(404, "会话不存在")
     msg = store().message_belongs(req.message_id, req.session_id)
     if not msg or msg["role"] != "assistant":
         raise HTTPException(404, "消息不存在")
-    fid = store().add_feedback(
-        session_id=req.session_id,
-        message_id=req.message_id,
-        owner_id=owner,
-        rating=req.rating,
-        reason=req.reason,
-        comment=req.comment,
-    )
+    try:
+        fid = store().add_feedback(
+            session_id=req.session_id,
+            message_id=req.message_id,
+            owner_id=owner,
+            rating=req.rating,
+            reason=req.reason,
+            comment=req.comment,
+        )
+    except LookupError as exc:
+        raise HTTPException(404, "消息不存在") from exc
     return {"id": fid, "ok": True}

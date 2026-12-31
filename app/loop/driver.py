@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .. import consultation
+from ..chat.jobs import Cancelled, checkpoint, wait_retry
 from ..observe.recorder import external_call
 from .evidence import EvidencePool
 from .protocol import Decision, parse_decision
@@ -168,6 +169,7 @@ class OpenAIDriver:
         retryable = {408, 409, 425, 429, 500, 502, 503, 504}
 
         for attempt in range(self.max_retries):
+            checkpoint()
             call_timeout = self.timeout_s
             if deadline_ts:
                 remaining = deadline_ts - time.time()
@@ -231,7 +233,7 @@ class OpenAIDriver:
                                     transport_error=True,
                                 )
                             wait = min(wait, remaining)
-                        time.sleep(wait)
+                        wait_retry(wait)
                     continue
 
                 if r.status_code >= 400:
@@ -307,6 +309,8 @@ class OpenAIDriver:
                 d.args["_prompt_tokens"] = usage.get("prompt_tokens", 0)
                 d.args["_completion_tokens"] = usage.get("completion_tokens", 0)
                 return d
+            except Cancelled:
+                raise
             except Exception as e:  # noqa: BLE001
                 last_err = f"{type(e).__name__}: {e}"
                 if attempt < self.max_retries - 1:
@@ -320,7 +324,7 @@ class OpenAIDriver:
                                 transport_error=True,
                             )
                         wait = min(wait, remaining)
-                    time.sleep(wait)
+                    wait_retry(wait)
 
         return Decision("", {}, "", valid=False, error=f"模型调用失败: {last_err}",
                         transport_error=True)

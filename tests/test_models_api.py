@@ -178,3 +178,39 @@ def test_test_endpoint_requires_key(app_client: TestClient) -> None:
         "base_url": "https://x/v1", "api_key": "",
     })
     assert r.status_code == 400
+
+
+def test_server_key_bound_to_same_endpoint_and_style(app_client, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    llm = SimpleNamespace(base_url="https://example.org/api/", api_style="openai", api_key="local-mock")
+    monkeypatch.setattr(M, "_cfg", lambda: SimpleNamespace(llm=llm))
+    probe = Mock(return_value="可用")
+    monkeypatch.setattr(M, "_probe_openai", probe)
+    data = dict(model="custom-model", use_server_key=True, base_url="https://example.org/api")
+    for patch in ({"base_url": "https://example.com/v1"}, {"api_style": "gemini"}):
+        result = app_client.post("/api/models/test", json={**data, **patch})
+        assert result.status_code in (400, 403) and "local-mock" not in result.text
+        probe.assert_not_called()
+    assert app_client.post("/api/models/test", json=data).status_code == 200
+    probe.assert_called_once()
+
+
+def test_server_key_does_not_appear_in_failure_or_preview(app_client, monkeypatch):
+    from unittest.mock import Mock
+
+    data = dict(model="custom-model", api_key="test-only-local", base_url="https://example.org/v1")
+    for result in (Mock(return_value="test-only-local"), Mock(side_effect=ValueError("test-only-local"))):
+        monkeypatch.setattr(M, "_probe_openai", result)
+        response = app_client.post("/api/models/test", json=data)
+        assert "test-only-local" not in response.text
+
+
+@pytest.mark.parametrize("reply", ["", "   ", None, []])
+def test_no_text_does_not_count_as_working_model(app_client, monkeypatch, reply):
+    monkeypatch.setattr(M, "_probe_openai", lambda *args: reply)
+    response = app_client.post("/api/models/test", json={
+        "model": "test", "api_key": "mock-private", "base_url": "https://example.org/v1"})
+    assert response.status_code == 400
+    assert "mock-private" not in response.text

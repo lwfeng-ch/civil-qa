@@ -9,7 +9,8 @@
  *      并给展开按钮补 :aria-expanded / aria-controls；
  *   3. 展开行整体由「▾ 图标 + 点击行」改为行内显式按钮，键盘与读屏都能操作。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onUnmounted, reactive, ref } from 'vue'
+import MonitorGate from '../components/MonitorGate.vue'
 import { monitor, fmtInt, fmtMs, fmtTime } from '../api'
 
 const SIZE = 30
@@ -72,7 +73,9 @@ function shortHost(u) {
   return s.length > 46 ? `${s.slice(0, 32)}…${s.slice(-10)}` : s
 }
 
+let requestVersion = 0
 async function load() {
+  const version = ++requestVersion
   loading.value = true
   err.value = ''
   try {
@@ -84,14 +87,15 @@ async function load() {
       limit: SIZE,
       offset: page.value * SIZE
     })
+    if (version !== requestVersion) return
     rows.value = data.items || []
     total.value = data.total || 0
     // 翻页/改筛选后展开态属于上一次结果，收起以免串行
     expanded.value = ''
   } catch (e) {
-    err.value = e.message
+    if (version === requestVersion) err.value = e.message
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -136,10 +140,11 @@ function pretty(v) {
   return JSON.stringify(v, null, 2)
 }
 
-onMounted(load)
+onUnmounted(() => { requestVersion++ })
 </script>
 
 <template>
+  <MonitorGate @ready="load">
   <div class="card tight filter-card">
     <div class="filter-bar">
       <div class="seg" role="group" aria-label="时间范围">
@@ -289,6 +294,7 @@ onMounted(load)
       <button class="btn sm" :disabled="(page + 1) * SIZE >= total" @click="go(1)">下一页</button>
     </div>
   </div>
+  </MonitorGate>
 </template>
 
 <style scoped>

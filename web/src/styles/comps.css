@@ -1,43 +1,38 @@
-/* ════════════════════════════════════════════════════════════════════
-   第 3 层 · components —— 可复用件
-   ────────────────────────────────────────────────────────────────────
-   与旧版最大的差别：**卡片不是「描边盒子」**。
-     浅色：白面 + 极淡阴影，边框只在需要时出现（--line 已很淡）；
-     深色：提亮面板 + 更深的底，靠亮度差分层而不是靠线。
-   这样 11 张卡在同一页时才不会「一样重」。
-   ════════════════════════════════════════════════════════════════════ */
-
-/* ---------- 卡片 ---------- */
+/* 内容层共享白色表面。分隔线只用于表格、区段和控件边界。 */
 .card {
   position: relative;
   background: var(--panel);
-  border: 1px solid var(--line);
+  min-width: 0;
   border-radius: var(--radius-lg);
   padding: var(--sp-5);
-  box-shadow: var(--shadow-1);
+  overflow-wrap: anywhere;
 }
 .card.tight { padding: 0; overflow: hidden; }
 .card.flush { padding: 0; }
-.card + .card { margin-top: var(--sp-3); }
+.card + .card { margin-top: var(--sp-4); }
+:is(.split, .grid) > .card + .card { margin-top: 0; }
 
 /* 卡片标题：普通字重的无衬线小标题 + 右侧 hint，不再有左侧朱砂竖条和底纹 */
 .card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: var(--sp-4) var(--sp-5);
   border-bottom: 1px solid var(--line-soft);
   background: transparent;
   border-left: 0;
   font-family: var(--font-sans);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  letter-spacing: -0.003em;
+  font-size: var(--fs-base);
+  font-weight: 550;
+  letter-spacing: 0;
   color: var(--text);
 }
 .card-head .hint {
   margin-left: auto;
+  min-width: 0;
+  flex-wrap: wrap;
   font-size: var(--fs-xs);
   font-weight: 400;
   letter-spacing: 0;
@@ -82,6 +77,7 @@
 .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.split > * { min-width: 0; }
 .split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--sp-4); }
 .split.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .split.sidebar { grid-template-columns: 320px minmax(0, 1fr); }
@@ -89,16 +85,19 @@
 
 @media (max-width: 1180px) {
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .split, .split.even, .split.sidebar, .split.sidebar-wide { grid-template-columns: 1fr; }
+  .split, .split.even, .split.sidebar, .split.sidebar-wide { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
-  .grid-4, .grid-3, .grid-2 { grid-template-columns: 1fr; }
+  .grid-4, .grid-3, .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .main { --sp-5: 16px; }
+  .main .card-head .hint { margin-left: 0; }
+  .main .pager { flex-wrap: wrap; }
 }
 
 /* ---------- 表单 ---------- */
 label.field {
   display: block;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--muted);
   letter-spacing: 0;
@@ -113,13 +112,14 @@ label.field {
 
 .input, .select, .textarea {
   width: 100%;
-  min-height: 40px;
+  min-width: 0;
+  min-height: 42px;
   background: var(--panel);
   border: 1px solid var(--border-ctl);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-family: inherit;
-  font-size: var(--fs-sm);
+  font-size: 14px;
   letter-spacing: 0;
   padding: 9px 12px;
   outline: none;
@@ -128,7 +128,7 @@ label.field {
 .input:hover, .select:hover, .textarea:hover { border-color: var(--muted); }
 .input:focus, .select:focus, .textarea:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .input::placeholder, .textarea::placeholder { color: var(--dim); opacity: 1; }
 .input:disabled, .select:disabled, .textarea:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -177,12 +177,12 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 38px;
-  padding: 8px 14px;
-  border-radius: var(--radius);
+  min-height: 40px;
+  padding: 7px 17px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--line-strong);
   background: var(--panel);
-  color: var(--text);
+  color: var(--accent);
   font: inherit;
   font-size: var(--fs-sm);
   font-weight: 500;
@@ -201,10 +201,10 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
   color: var(--on-accent);
   font-weight: 500;
 }
-.btn.primary:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); box-shadow: var(--shadow-2); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn.ghost:hover:not(:disabled) { background: var(--panel-2); color: var(--text); border-color: transparent; }
-.btn.sm { min-height: 30px; padding: 4px 10px; font-size: var(--fs-xs); border-radius: var(--radius-sm); }
+.btn.sm { min-height: 34px; padding: 4px 11px; font-size: var(--fs-sm); }
 .btn.icon { padding: 6px; min-width: 38px; }
 .btn.danger { color: var(--bad); border-color: var(--bad-line); background: transparent; }
 .btn.danger:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad); }
@@ -218,19 +218,20 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
 .col { display: flex; flex-direction: column; gap: 10px; }
 .spacer { flex: 1; }
 
-/* 分段控件：药丸式，选中项是白面 + 阴影 */
+/* 分段控件与当前导航项共享选中态。 */
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
   border: 0;
-  border-radius: var(--radius);
-  background: var(--panel-3);
+  border-radius: var(--radius-lg);
+  background: var(--panel-2);
 }
 .seg button {
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   color: var(--muted);
   font: inherit;
   font-size: var(--fs-xs);
@@ -243,9 +244,9 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
 .seg button + button { border-left: 0; }
 .seg button:hover { color: var(--text); }
 .seg button.on {
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: var(--shadow-1);
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  font-weight: 600;
 }
 
 .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--line); margin-bottom: var(--sp-4); overflow-x: auto; }
@@ -265,7 +266,7 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
   transition: color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out;
 }
 .tabs button:hover { color: var(--text); }
-.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
 
 /* ---------- 标签：药丸，无边框，靠底色区分 ---------- */
 .tag {
@@ -287,7 +288,7 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
 .tag.bad { background: var(--bad-soft); color: var(--bad); }
 .tag.info { background: var(--info-soft); color: var(--info); }
 .tag.neutral { background: var(--panel-3); color: var(--muted); }
-.tag.accent { background: var(--accent-soft); color: var(--accent); }
+.tag.accent { background: var(--accent-soft); color: var(--accent-on-soft); }
 
 /* ---------- 表格：去掉表格线，只保留行分隔的极淡线 ---------- */
 .table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
@@ -333,7 +334,7 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
 .table-wrap { overflow: auto; max-height: 560px; }
 .nowrap { white-space: nowrap; }
 .clip { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.table-scroll { overflow-x: auto; }
+.table-scroll { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
 .table-scroll .table { min-width: 720px; }
 .table-scroll .table.calls-table { min-width: 860px; }
 .table td .url { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -376,7 +377,7 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
 
 /* ---------- 空态：不再是一个巨大的留白 + 破折号 ---------- */
 .empty {
-  padding: var(--sp-7) var(--sp-4);
+  padding: var(--sp-6) var(--sp-4);
   text-align: center;
   color: var(--dim);
   font-size: var(--fs-sm);
@@ -389,7 +390,8 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
 .empty a:hover { color: var(--text); }
 
 .state-err {
-  border: 1px solid var(--bad-line);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   background: var(--bad-soft);
   color: var(--bad);
   padding: 10px 14px;
@@ -417,7 +419,7 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
 }
 .bar-track.sm { height: 4px; }
 
-.kv { display: grid; grid-template-columns: 96px 1fr; gap: 8px 14px; font-size: var(--fs-sm); }
+.kv { display: grid; grid-template-columns: minmax(65px, 96px) minmax(0, 1fr); gap: 8px 14px; font-size: var(--fs-sm); }
 .kv .k { color: var(--dim); letter-spacing: 0; }
 .kv .v { color: var(--text); word-break: break-word; }
 .kv.two { grid-template-columns: 88px minmax(0, 1fr) 88px minmax(0, 1fr); }
@@ -528,7 +530,7 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
   position: fixed; top: 0; right: 0; bottom: 0;
   width: min(640px, 94vw);
   background: var(--panel);
-  border-left: 1px solid var(--line);
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
   box-shadow: var(--shadow-3);
   z-index: var(--z-drawer);
   display: flex;
@@ -536,7 +538,7 @@ label.row:has(input[type="checkbox"]) { min-height: 36px; }
   animation: slideInRight var(--dur-base) var(--ease-out) both;
 }
 @keyframes slideInRight { from { transform: translateX(16px); opacity: 0 } to { transform: none; opacity: 1 } }
-.drawer.left { right: auto; left: 0; border-left: 0; border-right: 1px solid var(--line); animation-name: slideInLeft; }
+.drawer.left { right: auto; left: 0; border-radius: 0 var(--radius-xl) var(--radius-xl) 0; animation-name: slideInLeft; }
 @keyframes slideInLeft { from { transform: translateX(-16px); opacity: 0 } to { transform: none; opacity: 1 } }
 .drawer .dh {
   padding: var(--sp-4) var(--sp-5);

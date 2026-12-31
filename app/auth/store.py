@@ -9,6 +9,7 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -160,6 +161,22 @@ def verify_password(password: str, encoded: str) -> bool:
 
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def public_owner_id(owner: str) -> str:
+    """匿名标识本身就是 Cookie 凭据，不能作为可展示的身份。"""
+    return "anon" if owner.startswith("a_") else owner
+
+
+def _audit_after(action: str, after: str | None) -> str | None:
+    # 旧的查询留痕也可能在筛选条件中记录匿名身份。
+    if action == "audit.query" and after:
+        return re.sub(r"(?<!\w)a_\S*", "anon", after)
+    return after
+
+
+def _audit_row(row: sqlite3.Row) -> dict:
+    return dict(row, actor=public_owner_id(row["actor"]), after=_audit_after(row["action"], row["after"]))
 
 
 def session_key(token: str) -> str:
@@ -657,7 +674,8 @@ class AuthStore:
                 conn.execute(
                     "INSERT INTO audit_log(ts, actor, role, action, target, before, after, ip, result)"
                     " VALUES (?,?,?,?,?,?,?,?,?)",
-                    (time.time(), actor, role, action, target, before, after, ip, result),
+                    (time.time(), public_owner_id(actor), role, action, target, before,
+                     _audit_after(action, after), ip, result),
                 )
                 conn.commit()
         except sqlite3.Error:
@@ -669,7 +687,7 @@ class AuthStore:
             rows = conn.execute(
                 "SELECT * FROM audit_log ORDER BY ts DESC LIMIT ?", (limit,)
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [_audit_row(r) for r in rows]
 
     def query_audit(
         self,
@@ -691,13 +709,13 @@ class AuthStore:
             where.append("action=?")
             params.append(action)
         if actor:
-            where.append("actor=?")
+            where.append("public_owner_id(actor)=?")
             params.append(actor)
         if result:
             where.append("result=?")
             params.append(result)
         if q.strip():
-            where.append("(target LIKE ? OR after LIKE ? OR before LIKE ?)")
+            where.append("(target LIKE ? OR public_after(action, after) LIKE ? OR before LIKE ?)")
             like = f"%{q.strip()}%"
             params += [like, like, like]
         if hours and hours > 0:
@@ -705,6 +723,9 @@ class AuthStore:
             params.append(time.time() - hours * 3600)
         clause = " AND ".join(where)
         with closing(self._conn()) as conn:
+            # 筛选与计数也只看脱敏值，避免从历史记录的匹配数量反查 Cookie。
+            conn.create_function("public_owner_id", 1, public_owner_id)
+            conn.create_function("public_after", 2, _audit_after)
             total = int(
                 conn.execute(
                     f"SELECT COUNT(*) c FROM audit_log WHERE {clause}", params
@@ -715,7 +736,7 @@ class AuthStore:
                     ORDER BY ts DESC LIMIT ? OFFSET ?""",
                 params + [size, max(0, (page - 1) * size)],
             ).fetchall()
-        return [dict(r) for r in rows], total
+        return [_audit_row(r) for r in rows], total
 
     def audit_actions(self) -> list[dict]:
         """审计动作清单（前端下拉）。按出现次数降序，未出现过的动作码不出现在这里。"""

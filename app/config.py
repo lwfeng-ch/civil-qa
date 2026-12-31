@@ -570,7 +570,16 @@ def load_config(path: str | Path | None = None) -> Config:
         cfg.retrieval.vector_model = EMBED.repo
         cfg.retrieval.rerank_model = RANK.repo
         # 量化中文精排模型在 100 题开发集上的独立校准值，其他后端沿用原权重。
-        cfg.retrieval.rerank_weight = 0.15
+        cfg.retrieval.rerank_weight = _env_number("CIVIL_QA_ONNX_RERANK_WEIGHT", float, 0.15)
+        if not 0 <= cfg.retrieval.rerank_weight <= 1:
+            raise ConfigError("CIVIL_QA_ONNX_RERANK_WEIGHT 必须在 0 到 1 之间")
+        # 本机清理版语料与 ONNX 向量必须配套，不能无声退回共享的旧索引。
+        onnx_index = os.getenv("CIVIL_QA_ONNX_INDEX_DIR", "").strip()
+        if onnx_index:
+            location = (ROOT / onnx_index).resolve()
+            if not all((location / name).is_file() for name in ("articles.jsonl", "bm25.pkl", "corpus.db")):
+                raise ConfigError("CIVIL_QA_ONNX_INDEX_DIR 缺少本地索引文件")
+            cfg.corpus.index_dir = str(location)
 
     # embed / rerank 独立开关：无网络或无额度时可退回 BM25-only，不影响主链路
     for env, attr in (("CIVIL_QA_VECTOR", "vector_enabled"), ("CIVIL_QA_RERANK", "rerank_enabled")):

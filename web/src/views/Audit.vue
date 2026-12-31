@@ -115,10 +115,10 @@ onMounted(async () => {
 
 <template>
   <div class="stack">
-    <section class="card">
+    <section class="card tight">
       <div class="card-head">
         审计记录
-        <span class="hint">共 {{ total }} 条；actor 为精确匹配，关键字匹配目标与变更内容</span>
+        <span class="hint">共 {{ total }} 条</span>
       </div>
       <div class="card-body">
         <div class="row wrap toolbar">
@@ -127,24 +127,31 @@ onMounted(async () => {
               v-for="r in RANGES"
               :key="r.h"
               :class="{ on: hours === r.h }"
+              :aria-pressed="hours === r.h"
               @click="pick(r.h)"
             >{{ r.label }}</button>
           </div>
-          <select v-model="action" class="select" @change="page = 1; load()">
+          <select v-model="action" aria-label="筛选动作" class="select" @change="page = 1; load()">
             <option value="">全部动作</option>
             <option v-for="a in actions" :key="a.action" :value="a.action">
               {{ a.action }}（{{ a.count }}）
             </option>
           </select>
-          <select v-model="result" class="select" @change="page = 1; load()">
+          <select v-model="result" aria-label="筛选结果" class="select" @change="page = 1; load()">
             <option value="">全部结果</option>
             <option value="ok">成功</option>
             <option value="denied">被拒</option>
             <option value="error">异常</option>
           </select>
-          <input v-model="actor" class="input" placeholder="actor 精确匹配，如 u:1" @keyup.enter="page = 1; load()" />
-          <input v-model="q" class="input" placeholder="关键字（目标/变更内容）" @keyup.enter="page = 1; load()" />
-          <button class="btn" @click="page = 1; load()">查询</button>
+          <div class="search-field">
+            <label for="audit-actor" class="field">操作者（精确匹配）</label>
+            <input id="audit-actor" v-model="actor" class="input" placeholder="例如 u:1" @keyup.enter="page = 1; load()" />
+          </div>
+          <div class="search-field">
+            <label for="audit-query" class="field">关键字</label>
+            <input id="audit-query" v-model="q" class="input" placeholder="目标或变更内容" @keyup.enter="page = 1; load()" />
+          </div>
+          <button class="btn primary" @click="page = 1; load()">查询</button>
           <button class="btn ghost" @click="reset">重置</button>
         </div>
 
@@ -183,6 +190,7 @@ onMounted(async () => {
                     <button
                       v-if="r.before || r.after"
                       class="btn sm ghost"
+                      :aria-expanded="expanded === r.id"
                       @click="expanded = expanded === r.id ? null : r.id"
                     >{{ expanded === r.id ? '收起' : '详情' }}</button>
                   </td>
@@ -219,8 +227,15 @@ onMounted(async () => {
 
 <style scoped>
 .stack { display: flex; flex-direction: column; gap: var(--sp-4); }
-.toolbar { gap: var(--sp-2); }
-.toolbar .input { flex: 1 1 150px; min-width: 120px; }
+.toolbar { gap: var(--sp-2); align-items: flex-end; margin-bottom: var(--sp-4); }
+.toolbar .select, .toolbar .search-field { min-width: 0; flex: 1 1 150px; }
+.toolbar .select { width: auto; max-width: 100%; }
+.toolbar .seg button { min-height: 36px; }
+@media (max-width: 720px) {
+  .toolbar .seg, .toolbar .search-field { flex-basis: 100%; }
+  .toolbar .select { width: 100%; flex-basis: 46%; }
+  .toolbar .seg button, .toolbar .btn { flex: 1; min-height: 44px; padding-inline: 4px; }
+}
 .mono { font-family: var(--font-mono); }
 .nowrap { white-space: nowrap; }
 .detail-row td { background: var(--bg-2); }

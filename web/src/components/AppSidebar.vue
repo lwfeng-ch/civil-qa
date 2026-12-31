@@ -1,80 +1,68 @@
 <script setup>
-/**
- * 侧栏导航。
- *
- * 与上一版相比删掉了三样东西，且都是有意删除：
- *   1. **§01–§12 编号**：12 个序号不携带任何信息，却让界面像一本编号表册；
- *   2. **虚线分组标题 + 楷体英文**：`QUALITY · 问答与质量` 这类双语标题
- *      在中文产品里是噪音，现在只保留中文小标签；
- *   3. **每项左侧的 2px 竖线高亮**：改成药丸底（rounded pill），
- *      这是当前主流后台的选中态写法，滚动时也不会一行里出现两三道竖线。
- *
- * 本轮（2026-12-13）改动只有一处：NAV 从「组件内写死的 12 项」改为
- * **由后端 `/api/auth/me` 下发的 menus**（app/auth/rbac.py::MENU_SPEC 投影）。
- * 理由：菜单必须与权限同源。写死 NAV 时，auditor 角色也能在侧栏看到「用户管理」，
- * 点进去才 403——那种「看得见但用不了」是权限系统最典型的体验缺陷。
- * 这里的 `menus` prop 缺省为空数组，因此「未登录 / 加载中」侧栏是空的，
- * 不会闪出一份假菜单。`/account` 与「问答页」等公共出口单独渲染在页脚。
- */
-import { computed } from 'vue'
-import { useAuth } from '../useAuth'
-import { roleLabel } from '../api'
+import { useRoute } from 'vue-router'
+import CivilMark from './CivilMark.vue'
 
-const props = defineProps({
+defineProps({
   health: { type: Object, default: null },
   menus: { type: Array, default: () => [] }
 })
-const emit = defineEmits(['navigate', 'logout'])
+const emit = defineEmits(['navigate', 'close'])
+const route = useRoute()
 
-const auth = useAuth()
-const groups = computed(() => props.menus || [])
-const who = computed(() => auth.user.value || null)
+// 图形只修饰已授权的菜单项，路径、文案及顺序由服务端决定。
+const icons = {
+  '/admin/dashboard': 'M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z',
+  '/admin/bench': 'M5 4h14q2 0 2 2v9q0 2-2 2H9l-6 4V6q0-2 2-2ZM8 9h8M8 13h5',
+  '/admin/retrieval': 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+  '/admin/corpus': 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  '/admin/feedback': 'M6 3h12q2 0 2 2v14q0 2-2 2H6q-2 0-2-2V5q0-2 2-2ZM8 8h8m-8 6 2 2 5-5',
+  '/admin/eval': 'M4 20h16M6 15v-4m6 4V4m6 11V8',
+  '/admin/traces': 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2',
+  '/admin/settings': 'M4 6h4m4 0h8M4 18h8m4 0h4M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM16 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  '/admin/models': 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+  '/obs/overview': 'M2 12h5l3-8 4 16 3-8h5',
+  '/obs/traces': 'M4 6h16M4 12h11M4 18h6m6-2 2 2 4-5',
+  '/obs/sessions': 'M3 4h14v10H8l-5 4ZM10 18h6l5 3V8',
+  '/obs/calls': 'M8 4 3 9l5 5m-5-5h14m-1 1 5 5-5 5m5-5H7',
+  '/admin/users': 'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 20a7 6 0 0 1 14 0M17 5q5 3 0 6m1 4q3 1 3 5',
+  '/admin/roles': 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM8 12l3 3 5-6',
+  '/admin/audit': 'M12 21H5V3h10l4 4v4M8 8h4m-4 4h3m8 4a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm-1 2 3 3'
+}
 </script>
 
 <template>
-  <div class="brand">
-    <div class="brand-row">
-      <span class="seal" aria-hidden="true">典</span>
-      <div>
-        <h1>民法典智能问答</h1>
-        <div class="sub">CIVIL CODE</div>
-      </div>
-    </div>
+  <div class="drawer-brand">
+    <CivilMark />民法典智能问答
+    <button class="tool-icon nav-close" data-close-nav aria-label="关闭导航" @click="emit('close')">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
   </div>
-
+  <router-link to="/" class="side-new" title="前往问答" aria-label="前往问答" @click="emit('navigate')">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4m-1-7 4 4-14 14-5 1 1-5z"/></svg>
+    <span>前往问答</span>
+  </router-link>
   <nav class="nav" aria-label="控制台导航">
-    <template v-for="g in groups" :key="g.group">
-      <div class="nav-group">{{ g.group }}</div>
-      <router-link
-        v-for="n in g.items"
-        :key="n.path"
-        :to="n.path"
-        active-class="active"
-        @click="emit('navigate')"
-      >
-        {{ n.label }}
+    <section v-for="g in menus" :key="g.group" :aria-label="g.group">
+      <h2>{{ g.group }}</h2>
+      <router-link v-for="n in g.items" :key="n.path" :to="n.path"
+        :title="n.label" :aria-label="n.label" active-class="active"
+        :class="{ active: route.path.startsWith(n.path + '/') }" @click="emit('navigate')">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path :d="icons[n.path] || 'M4 4h16v16H4zM8 9h8m-8 5h6'"/>
+        </svg>
+        <span>{{ n.label }}</span>
         <span v-if="n.flag" class="nav-flag">{{ n.flag }}</span>
       </router-link>
-    </template>
-    <div v-if="!groups.length" class="nav-empty">当前账号无控制台权限</div>
+    </section>
+    <router-link v-if="!menus.length || route.path === '/account'" to="/account" active-class="active"
+      title="我的账号" aria-label="我的账号" @click="emit('navigate')">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM5 20a7 6 0 0 1 14 0"/></svg>
+      <span>我的账号</span>
+    </router-link>
   </nav>
-
-  <div class="side-foot">
-    <div class="sf-row">
-      <span class="live" :class="{ off: health && !health.ok }" aria-hidden="true"></span>
-      <span>{{ health ? (health.ok ? '服务运行中' : '服务未连接') : '正在探测…' }}</span>
-    </div>
-    <div v-if="health && health.articles !== undefined">{{ health.articles }} 条 · {{ health.provider }}</div>
-    <div v-if="who" class="sf-who">
-      <router-link to="/account" @click="emit('navigate')">
-        {{ who.display_name || who.username }}
-      </router-link>
-      <span class="tag accent">{{ roleLabel(who.role) }}</span>
-    </div>
-    <div class="sf-actions">
-      <router-link to="/" @click="emit('navigate')">问答页</router-link>
-      <router-link to="/account" @click="emit('navigate')">我的账号</router-link>
-      <a href="#" @click.prevent="emit('logout')">退出</a>
-    </div>
+  <div class="side-foot" role="status">
+    <span class="live" :class="{ off: health && !health.ok, pending: !health }" aria-hidden="true"></span>
+    <span>{{ health ? (health.ok ? '服务运行中' : '服务未连接') : '正在检查服务' }}</span>
+    <span v-if="health?.provider" class="provider">{{ health.provider === 'fake' ? '本地演示' : health.provider }}</span>
   </div>
 </template>

@@ -16,6 +16,29 @@ CHAPTER_RE = re.compile(r"^第([一二三四五六七八九十百千零〇两]+)
 SECTION_RE = re.compile(r"^第([一二三四五六七八九十百千零〇两]+)节[\s\u3000]*(.*)$")
 
 
+# 这批司法解释的末条与网页附录之间没有标题。只在确认末行是来源链接时
+# 识别已核实的附录起点，避免误删施行日期后另起段的过渡规定。
+_FOOTER_STARTS = (
+    "最高人民法院发布民法典合同编通则司法解释相关典型案例",
+    "最高法相关部门负责人就民法典婚姻家庭编司法解释（二）答记者问",
+    "最高法民一庭负责人就民法典侵权责任编司法解释（一）答记者问",
+    "Notice: The content above (including the pictures and videos if any) is uploaded and posted by a user of NetEase Hao,",
+    "最高人民法院关于审理建筑物区分所有权纠纷案件适用法律若干问题的解释（2020）",
+)
+
+
+def article_body(text: str) -> str:
+    """兼容未重建的旧索引，原始文件中的出处保留供核对。"""
+    if not text or "> 来源：" not in text:
+        return text
+    body, _, source = text.rstrip().rpartition("\n")
+    if not body.strip() or not re.fullmatch(r"> 来源：https?://\S+", source):
+        return text
+    for marker in _FOOTER_STARTS:
+        body = body.partition("\n" + marker)[0]
+    return body.rstrip()
+
+
 @dataclass
 class Article:
     law: str
@@ -51,6 +74,7 @@ class Article:
     @classmethod
     def from_dict(cls, d: dict) -> "Article":
         article = cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        article.text = article_body(article.text)
         # 旧读取仍补默认值、重建 ID。严格核验需区分源行缺项，标记不参与序列化。
         if not d.get("status") or d.get("id") != article.id:
             article._invalid_source = True
@@ -99,7 +123,7 @@ def parse_file(path: str | Path, law: str, law_abbr: str, effective_date: str = 
                 law_abbr=law_abbr,
                 article_no=cur_no,
                 article_no_cn=cur_cn,
-                text=text,
+                text=article_body(text),
                 part=cur_ctx.get("part", ""),
                 subpart=cur_ctx.get("subpart", ""),
                 chapter=cur_ctx.get("chapter", ""),

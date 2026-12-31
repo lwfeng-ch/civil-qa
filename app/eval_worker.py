@@ -12,7 +12,7 @@ from dataclasses import asdict
 from uuid import uuid4
 
 from .api import runtime
-from .eval import evaluate_item
+from .eval import EXPERIMENT_OPTIONS, evaluate_item, experiment_flags
 from .eval_analysis import check_service, check_retrieval
 from .eval_health import combine_health, search_health
 from .eval_report import aggregate, render
@@ -84,6 +84,8 @@ class Capture:
             if kind not in EVENTS:
                 return
             fields = {key: safe(event[key]) for key in EVENTS[kind] if key in event}
+            if kind in {"decision", "force_answer"} and event.get("repair_layer") == "answer_shape":
+                fields["repair_layer"] = "answer_shape"
             if kind == "search":
                 fields.update(search_health(event.get("retrieval")))
             if kind == "intent" and "domains" in event:
@@ -137,6 +139,9 @@ def execution_config(mode):
     public = {}
     for section in ("llm", "retrieval", "loop", "verify", "nvidia"):
         public[section] = {k: v for k, v in vars(getattr(cfg, section)).items() if "key" not in k and "secret" not in k}
+    flags = experiment_flags()
+    if any(flags[k] for k in EXPERIMENT_OPTIONS):
+        public["experiment_flags"] = flags
     return cfg, version(public)
 
 

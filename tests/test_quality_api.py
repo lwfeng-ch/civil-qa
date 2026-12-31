@@ -132,14 +132,22 @@ def test_quality_requires_admin(anon_client):
     assert anon_client.get("/api/monitor/quality").status_code == 401
 
 
-def test_usage_self_and_admin_scope(admin_client, anon_client):
+def test_usage_self_and_admin_scope(admin_client, anon_client, tmp_path, monkeypatch):
+    from app.api import quality
+    from app.auth.deps import OWNER_COOKIE
+    from app.auth.store import AuthStore
+
+    usages = AuthStore(tmp_path / "usage.db")
+    monkeypatch.setattr(quality, "auth_store", lambda: usages)
     mine = anon_client.get("/api/usage").json()
-    assert mine["owner_id"].startswith("a_")
+    assert mine["owner_id"] == "anon"
+    assert anon_client.cookies.get(OWNER_COOKIE) not in str(mine)
     assert set(mine) >= {"owner_id", "day", "requests", "tokens", "currency"}
     assert mine["requests"] >= 0 and mine["tokens"] >= 0
 
     # 匿名主体手工传 owner 也只能看到自己，不能越权读他人
-    assert anon_client.get("/api/usage", params={"owner": "a_deadbeef"}).json()["owner_id"] == mine["owner_id"]
+    usages.bump_usage("a_deadbeef", requests=1, tokens=5)
+    assert anon_client.get("/api/usage", params={"owner": "a_deadbeef"}).json() == mine
 
     # 管理员不带 owner：全站汇总
     all_site = admin_client.get("/api/usage").json()
@@ -147,4 +155,7 @@ def test_usage_self_and_admin_scope(admin_client, anon_client):
     assert all_site["requests"] >= mine["requests"]
 
     # 管理员带 owner：查指定主体
-    assert admin_client.get("/api/usage", params={"owner": "a_deadbeef"}).json()["owner_id"] == "a_deadbeef"
+    selected = admin_client.get("/api/usage", params={"owner": "a_deadbeef"}).json()
+    assert selected["owner_id"] == "anon" and "a_deadbeef" not in str(selected)
+    assert selected["requests"] == 1 and selected["tokens"] == 5
+    assert admin_client.get("/api/usage", params={"owner": "u:7"}).json()["owner_id"] == "u:7"

@@ -9,6 +9,7 @@ venv/
 
 # 索引与运行产物（可由 ingest 重建，不入库）
 data/index/*
+data/local-hybrid/
 !data/index/.gitkeep
 # 索引重建前的回滚备份（二进制、体积大，绝不入库）
 data/index.backup-*/
@@ -69,9 +70,15 @@ Thumbs.db
 # 编辑器本地变更列表（记录工作区文件分组，非项目内容）
 .openidea/
 
+# 学校表格、论文草稿和个人参考资料只保存在本机
+/论文/
+
 # 演示与临时文件
 *.log
 tmp/
+/civilqa-web-build/
+/pytest-of-*/
+/jieba.cache
 
 # pytest 临时目录（含 session 级 tmp，不入库）
 .pytest-tmp/

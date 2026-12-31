@@ -1,6 +1,7 @@
 import os
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +13,8 @@ if str(ROOT) not in sys.path:
 # 身份层必须在 app.config 首次 load_config 之前定好：管理员密码固定，
 # 认证库指向 tests/_tmp 下的进程级临时文件，绝不写 data/auth.db。
 os.environ.setdefault("CIVIL_QA_ADMIN_PASSWORD", "test-pass-123")
-os.environ.setdefault("CIVIL_QA_AUTH_DB", str(ROOT / "tests" / "_tmp" / f"auth-{os.getpid()}.db"))
+# Windows 会复用 PID。旧试验的改密状态不能影响新一轮，保留显式隔离目录覆盖。
+os.environ.setdefault("CIVIL_QA_AUTH_DB", str(ROOT / "tests" / "_tmp" / f"auth-{os.getpid()}-{uuid4().hex}.db"))
 
 # 测试必须离线：config.yaml 默认启用 NVIDIA 向量与精排，但单元测试只验证
 # 确定性逻辑，不能依赖网络、额度或第三方服务可用性。

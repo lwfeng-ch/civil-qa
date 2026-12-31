@@ -1,31 +1,46 @@
 <script setup>
-/**
- * 问答测试台。
- *
- * 信息层级（改造前「输入区 / 决策过程 / 验收结果 / 答案」四块几乎等权，
- * 读者看不出「先输入、再看过程、最后看答案」这条顺序）：
- *   ① 输入卡：问题 + 模式（模式说明紧跟选择器）+ 示例 chip + 运行态（正在跑 / 已跑 12.3s）；
- *   ② 双栏：左「决策过程时间轴」、右「验收结果」——过程是事实流，判定是对它的结论；
- *   ③ 答案区：正文 + 引用条文 + 免责声明，最后才是它，因为答案必须由过程与判定支撑。
- *
- * 语义不变：仍走 /ask/stream 的 SSE；事件判定 cls 逻辑（evClass）原样保留。
- */
-import { onMounted, onBeforeUnmount, ref, computed } from 'vue'
+import { onMounted, onBeforeUnmount, ref, computed, inject } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuth } from '../useAuth'
 import { api, openStream, statusMeta, renderAnswer, fmtMs, fmtInt } from '../api'
 
-const question = ref('房东不退押金怎么办？')
-const mode = ref('normal')
+const auth = useAuth()
+const router = useRouter()
+const session = inject('adminDebugSession')
+const saved = session.value?.bench
+const question = ref(session.value?.question || '房东不退押金怎么办？')
+const mode = ref(saved?.mode || 'normal')
+const submitted = ref(saved?.submitted || null)
 const scenarios = ref([])
 const running = ref(false)
-const events = ref([])
-const result = ref(null)
-const error = ref('')
+const stopped = ref(saved?.stopped || false)
+const events = ref(saved?.events || [])
+const result = ref(saved?.result || null)
+const error = ref(saved?.error || '')
 const startedAt = ref(0)
 const elapsed = ref(0)
 const showJson = ref(false)
 const scenarioErr = ref('')
 let es = null
 let timer = null
+let generation = 0
+
+function inspectQuestion() {
+  const q = question.value.trim()
+  if (running.value || !q || !auth.has('admin.retrieval')) return
+  session.value = {
+    question: q,
+    bench: {
+      mode: mode.value, submitted: submitted.value, result: result.value, events: events.value,
+      stopped: stopped.value, error: error.value
+    }
+  }
+  router.push('/admin/retrieval')
+}
+
+const changed = computed(() => submitted.value &&
+  (question.value.trim() !== submitted.value.question || mode.value !== submitted.value.mode))
+const verdict = computed(() => statusMeta(result.value?.status === 'pass' ? 'passed' : result.value?.status))
 
 const examples = [
   '定金和订金有什么区别？',
@@ -108,7 +123,10 @@ function clearTimer() {
 }
 
 function stop() {
-  if (es) { es.close(); es = null }
+  if (running.value && !result.value && !error.value) stopped.value = true
+  generation++
+  es?.close()
+  es = null
   running.value = false
   clearTimer()
 }
@@ -117,28 +135,40 @@ function run() {
   const q = question.value.trim()
   if (!q || running.value) return
   reset()
+  stopped.value = false
+  submitted.value = { question: q, mode: mode.value }
   running.value = true
   startedAt.value = Date.now()
   elapsed.value = 0
   clearTimer()
   timer = setInterval(() => { elapsed.value = (Date.now() - startedAt.value) / 1000 }, 100)
 
-  es = openStream(
-    `/ask/stream?question=${encodeURIComponent(q)}&mode=${mode.value}`,
-    {
-      onEvent: (name, data) => {
-        if (name === 'row') return
-        pushEvent(name, data)
-      },
-      onResult: (data) => { result.value = data },
-      onError: (msg) => { error.value = msg; running.value = false; clearTimer() },
-      onDone: () => {
-        running.value = false
-        clearTimer()
-        es = null
+  // 关闭 EventSource 后，旧连接已排队的回调也不能改写新一轮。
+  const current = ++generation
+  try {
+    es = openStream(
+      `/ask/stream?question=${encodeURIComponent(q)}&mode=${encodeURIComponent(mode.value)}`,
+      {
+        onEvent(name, data) {
+          if (current === generation && name !== 'row') pushEvent(name, data)
+        },
+        onResult(data) { if (current === generation) result.value = data },
+        onError(msg) {
+          if (current !== generation) return
+          error.value = msg || '连接中断'
+          stop()
+        },
+        onDone() {
+          if (current !== generation) return
+          if (!result.value) error.value = '连接已结束，未收到作答结果。'
+          stop()
+        }
       }
-    }
-  )
+    )
+  } catch (e) {
+    error.value = e.message || '未能连接作答服务。'
+    stop()
+  }
 }
 
 onMounted(async () => {
@@ -153,185 +183,140 @@ onBeforeUnmount(() => { stop() })
 </script>
 
 <template>
-  <!-- ① 输入卡 -->
-  <div class="card">
-    <label class="field" for="bn-q">提问内容</label>
-    <textarea
-      id="bn-q"
-      v-model="question"
-      class="textarea"
-      placeholder="写下一个民事法律问题，例如「房东不退押金怎么办？」（Ctrl + Enter 直接运行）"
-      :disabled="running"
-      @keydown.ctrl.enter="run"
-    ></textarea>
-
-    <div class="chip-list" style="margin-top: var(--sp-2)">
-      <button v-for="ex in examples" :key="ex" class="chip" :disabled="running" @click="question = ex">
-        {{ ex }}
-      </button>
+  <section class="card bench-form" aria-label="作答设置">
+    <div class="row wrap between">
+      <label for="bn-q">提问内容</label>
+      <details class="examples">
+        <summary>选择示例</summary>
+        <div class="col" role="group" aria-label="示例问题">
+          <button v-for="ex in examples" :key="ex" type="button" :disabled="running"
+            @click="question = ex; $event.currentTarget.closest('details').open = false">{{ ex }}</button>
+        </div>
+      </details>
     </div>
-
-    <div class="divider"></div>
-
-    <div class="row wrap" style="align-items: flex-end">
-      <div style="flex: 0 1 260px; min-width: 180px">
+    <textarea id="bn-q" v-model="question" class="textarea" placeholder="写下一个民事法律问题"
+      :disabled="running" aria-keyshortcuts="Control+Enter Meta+Enter"
+      @keydown.ctrl.enter.prevent="!$event.isComposing && run()" @keydown.meta.enter.prevent="!$event.isComposing && run()"></textarea>
+    <div class="bench-controls">
+      <div>
         <label class="field" for="bn-mode">作答方式</label>
-        <select id="bn-mode" v-model="mode" class="select" :disabled="running">
+        <select id="bn-mode" v-model="mode" class="select" :disabled="running || !scenarios.length">
+          <option v-if="!scenarios.length" :value="mode">{{ mode === 'normal' ? '正常作答' : mode }}</option>
           <option v-for="s in scenarios" :key="s.mode" :value="s.mode">{{ s.label }}</option>
         </select>
       </div>
-      <span class="spacer"></span>
-      <button class="btn" :disabled="!running" @click="stop">中止</button>
-      <button class="btn primary" :disabled="running || !question.trim()" @click="run">
-        {{ running ? '运行中…' : '开始问答' }}
-      </button>
-    </div>
-
-    <!-- 模式说明紧跟选择器：不同模式是「故意让链路出错」的对照，选错会误判系统坏了 -->
-    <div class="field-hint">
-      {{ modeHint || '选择作答方式后，这里会说明它的用途。' }}
-    </div>
-    <div v-if="scenarioErr" class="state-err" role="alert" style="margin-top: var(--sp-3)">
-      <span class="strong">作答方式列表加载失败</span>
-      <span class="small">{{ scenarioErr }}（仍可用默认方式运行）</span>
-    </div>
-
-    <!-- 运行态：正在跑 / 已跑多少秒。没有这条，长首字延迟会被当成卡死 -->
-    <div v-if="running" class="run-state" role="status">
-      <span class="tag info">正在作答</span>
-      <span class="mono strong" style="margin-left: var(--sp-2)">已用时 {{ elapsed.toFixed(1) }} 秒</span>
-      <span class="dim small" style="margin-left: var(--sp-2)">已进行 {{ events.length }} 步</span>
-      <span class="spacer"></span>
-      <span class="small dim">首次查找通常需要十几秒，属正常现象</span>
-    </div>
-    <div v-else-if="result" class="run-state">
-      <span class="tag" :class="statusMeta(result.status).cls">{{ statusMeta(result.status).text }}</span>
-      <span class="mono small dim" style="margin-left: var(--sp-2)">
-        用时 {{ result.elapsed_s }} 秒 · 查找 {{ result.rounds }} 轮 · 消耗 {{ fmtInt(result.tokens) }} 个单位
-      </span>
-    </div>
-  </div>
-
-  <div v-if="error" class="state-err" role="alert" style="margin-top: var(--sp-3)">
-    <span class="strong">运行失败</span>
-    <span class="small">{{ error }}</span>
-  </div>
-
-  <!-- ② 双栏：决策过程（左） + 验收结果（右） -->
-  <div class="split" style="margin-top: var(--sp-3)">
-    <div class="card tight">
-      <div class="card-head">
-        作答过程
-        <span class="hint">共 {{ events.length }} 步 · 按发生顺序</span>
-      </div>
-      <div class="card-body">
-        <div v-if="!events.length" class="empty sm">
-          还没有开始。点「开始问答」后，这里会逐步显示系统做了什么：理解问题、查找法条、核对引用。
-        </div>
-        <div v-else class="timeline">
-          <div v-for="(e, i) in events" :key="i" class="tl-item" :class="evClass(e)">
-            <span class="t">{{ e.at.toFixed(2) }}s</span>
-            <span class="msg"><b>{{ labelOf(e.name) }}</b>　{{ detailOf(e) }}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card tight">
-      <div class="card-head">
-        回答质量检查
-        <span v-if="result" class="tag" :class="statusMeta(result.status).cls">
-          {{ statusMeta(result.status).text }}
-        </span>
-        <span v-else class="hint">由系统规则自动判定，不由模型自己评价</span>
-      </div>
-      <div class="card-body">
-        <div v-if="!result" class="empty sm">
-          等待结果。系统会逐条核对：条号是否存在、法律名称是否对得上、原文能否找到、条文是否仍然有效。
-        </div>
+      <div class="row wrap">
+        <button v-if="running" class="btn" @click="stop">停止接收</button>
         <template v-else>
-          <div class="grid grid-3" style="margin-bottom: var(--sp-3)">
-            <div>
-              <div class="xsmall dim">查找轮次</div>
-              <div class="mono strong">{{ result.rounds }}</div>
-            </div>
-            <div>
-              <div class="xsmall dim">消耗</div>
-              <div class="mono strong">{{ fmtInt(result.tokens) }}</div>
-            </div>
-            <div>
-              <div class="xsmall dim">用时</div>
-              <div class="mono strong">{{ fmtMs((result.elapsed_s || 0) * 1000) }}</div>
-            </div>
-          </div>
-          <div class="kv">
-            <span class="k">会话</span><span class="v mono small">{{ result.session_id }}</span>
-            <span class="k">检查结果</span>
-            <span class="v small">{{ (result.checks || []).join(' · ') || '—' }}</span>
-            <template v-if="result.gate">
-              <span class="k">提前结束原因</span>
-              <span class="v small warn-text">{{ result.gate_reason || result.gate }}</span>
-            </template>
-            <span class="k">找到的法条</span>
-            <span class="v small">{{ (result.evidence_ids || []).length }} 条</span>
-          </div>
-          <div v-if="result.trace_id" class="row" style="margin-top: var(--sp-3)">
-            <router-link class="btn sm ghost" :to="`/obs/traces/${result.trace_id}`">查看完整作答记录 →</router-link>
-          </div>
+          <button v-if="auth.has('admin.retrieval')" class="btn" :disabled="!question.trim()" @click="inspectQuestion">用此题检索</button>
+          <button class="btn primary" :disabled="!question.trim()" title="Ctrl + Enter" @click="run">开始问答</button>
         </template>
       </div>
     </div>
+    <p class="field-hint">{{ mode === 'auto' ? '按服务配置运行' : '脚本演示' }}<template v-if="modeHint"> · {{ modeHint }}</template></p>
+    <div v-if="scenarioErr" class="state-err" role="alert">作答方式列表读取失败，保留当前方式。{{ scenarioErr }}</div>
+    <div v-if="running" class="run-state">
+      <span class="tag info" role="status">正在作答</span>
+      <span class="mono small">{{ elapsed.toFixed(1) }} 秒 · {{ events.length }} 步</span>
+      <span class="small muted">停止接收后，服务端可能继续作答。</span>
+    </div>
+    <p v-else-if="stopped" class="run-state small" role="status">已停止接收，服务端可能仍在作答。</p>
+    <p v-if="changed" class="run-state small" role="status">
+      下方为上次运行 · {{ scenarios.find(s => s.mode === submitted.mode)?.label || submitted.mode }} · {{ submitted.question }}
+    </p>
+  </section>
+  <div v-if="error" class="state-err" role="alert" style="margin-top: var(--sp-3)">
+    <strong>运行失败</strong> {{ error }}
   </div>
 
-  <!-- ③ 答案区 -->
-  <div v-if="result" class="card tight" style="margin-top: var(--sp-3)">
-    <div class="card-head">
-      回答
-      <button class="btn sm ghost" @click="showJson = !showJson">
-        {{ showJson ? '查看正文' : '查看原始数据' }}
-      </button>
-    </div>
-    <div class="card-body">
-      <pre v-if="showJson" class="pre">{{ JSON.stringify(result, null, 2) }}</pre>
-      <template v-else>
-        <div class="answer" v-html="renderAnswer(result.answer)"></div>
-
-        <template v-if="result.citations?.length">
-          <div class="divider"></div>
-          <div class="card-sub">引用的法条（{{ result.citations.length }} 条）</div>
-          <ul class="cite-list">
-            <li v-for="c in result.citations" :key="c.id || c.article_id" class="cite-row">
-              <span class="tag accent mono">{{ c.id || c.article_id }}</span>
-              <span class="small dim">{{ c.context }}</span>
-              <div class="small muted cite-snippet">{{ c.snippet }}…</div>
-            </li>
-          </ul>
+  <div v-if="result" class="bench-output">
+    <section class="card tight">
+      <header class="card-head">
+        回答
+        <button class="btn sm ghost" :aria-pressed="showJson" @click="showJson = !showJson">
+          {{ showJson ? '查看正文' : '查看原始数据' }}
+        </button>
+      </header>
+      <div class="card-body">
+        <pre v-if="showJson" class="pre">{{ JSON.stringify(result, null, 2) }}</pre>
+        <template v-else>
+          <div v-if="result.answer" class="answer rich" v-html="renderAnswer(result.answer)"></div>
+          <p v-else class="muted">没有交付回答正文。{{ result.gate_reason || verdict.text }}</p>
+          <template v-if="result.citations?.length">
+            <div class="divider"></div>
+            <div class="card-sub">引用的法条（{{ result.citations.length }} 条）</div>
+            <ul class="cite-list">
+              <li v-for="c in result.citations" :key="c.id || c.article_id" class="cite-row">
+                <router-link v-if="auth.has('admin.corpus') && (c.id || c.article_id)" class="cite-link"
+                  :to="{ path: '/admin/corpus', query: { article: c.id || c.article_id } }">{{ c.id || c.article_id }} · 查原文</router-link>
+                <strong v-else>{{ c.id || c.article_id }}</strong>
+                <span class="small dim">{{ c.context }}</span>
+                <p v-if="c.snippet" class="small muted cite-snippet">{{ c.snippet }}</p>
+              </li>
+            </ul>
+          </template>
+          <div class="disclaimer">回答仅供参考，不构成法律意见。具体个案请咨询执业律师。</div>
         </template>
-
-        <div class="disclaimer">回答依据现行有效法条生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。</div>
-      </template>
-    </div>
+      </div>
+    </section>
+    <section class="card tight">
+      <header class="card-head">
+        回答质量检查
+        <span class="tag" role="status" :class="verdict.cls">{{ verdict.text }}</span>
+      </header>
+      <div class="card-body">
+        <div class="kv">
+          <span class="k">用时</span><span class="v">{{ fmtMs(result.elapsed_s == null ? null : Math.round(result.elapsed_s * 1000)) }}</span>
+          <span class="k">查找轮次</span><span class="v">{{ result.rounds }}</span>
+          <span class="k">消耗</span><span class="v">{{ fmtInt(result.tokens) }} token</span>
+          <span class="k">找到的法条</span><span class="v">{{ (result.evidence_ids || []).length }} 条</span>
+          <template v-if="result.gate">
+            <span class="k">提前结束原因</span><span class="v warn-text">{{ result.gate_reason || result.gate }}</span>
+          </template>
+          <span class="k">检查结果</span><span class="v">{{ (result.checks || []).join(' · ') || '暂无检查项' }}</span>
+          <span class="k">会话</span><span class="v mono">{{ result.session_id || '—' }}</span>
+        </div>
+        <router-link v-if="result.trace_id && auth.has('monitor.read')" class="btn sm trace-link"
+          :to="'/obs/traces/' + encodeURIComponent(result.trace_id)">查看完整作答记录</router-link>
+      </div>
+    </section>
   </div>
+
+  <details v-if="running || events.length" class="card bench-events" :open="running">
+    <summary>作答过程 · {{ events.length }} 步</summary>
+    <p v-if="!events.length" class="small muted">等待第一步…</p>
+    <div v-else class="timeline">
+      <div v-for="(e, i) in events" :key="i" class="tl-item" :class="evClass(e)">
+        <span class="t">{{ e.at.toFixed(2) }}s</span>
+        <span class="msg"><b>{{ labelOf(e.name) }}</b>　{{ detailOf(e) }}</span>
+      </div>
+    </div>
+  </details>
 </template>
 
 <style scoped>
-/* 只做版式，零色值 */
-.run-state {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  flex-wrap: wrap;
-  margin-top: var(--sp-3);
-  padding-top: 10px;
-  border-top: 1px solid var(--line-soft);
-}
-
-.cite-list { list-style: none; margin: 0; padding: 0; }
+.bench-form { position: relative; }
+.bench-form .textarea { margin: 8px 0 12px; min-height: 110px; font-size: 16px; line-height: 1.7; }
+.examples summary, .bench-events summary { cursor: pointer; }
+.examples summary { color: var(--accent); font-size: 14px; padding: 6px 0; }
+.examples .col { position: absolute; z-index: 2; right: 16px; top: 56px; width: min(420px, calc(100% - 32px)); padding: 8px; gap: 0; background: var(--panel); border-radius: 18px; box-shadow: var(--shadow-3); }
+.examples button { display: block; font: inherit; text-align: left; padding: 10px 12px; color: var(--text); background: transparent; border: 0; border-radius: 12px; cursor: pointer; }
+.examples button:hover { background: var(--panel-2); }
+.bench-controls { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+.bench-controls > div:first-child { flex: 0 1 260px; min-width: 0; }
+.bench-controls .btn { min-height: 42px; }
+.bench-form .field-hint { font-size: 13px; margin-top: 10px; }
+.bench-output { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr); align-items: start; margin-top: 16px; }
+.bench-output .card { margin-top: 0; }
+.bench-events, .trace-link, .bench-events .timeline { margin-top: 16px; }
+.run-state { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; padding: 12px; border-radius: 12px; background: var(--panel-2); }
+.cite-list { list-style: none; }
 .cite-row { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
 .cite-row:last-child { border-bottom: 0; }
+.cite-link { color: var(--accent); margin-right: 8px; }
 .cite-snippet { margin-top: 3px; line-height: 1.8; }
-
-@media (max-width: 720px) {
-  .cite-row .tag { display: inline-block; margin-bottom: 4px; }
+@media (max-width: 760px) {
+  .bench-output { grid-template-columns: minmax(0, 1fr); }
+  .bench-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
 </style>

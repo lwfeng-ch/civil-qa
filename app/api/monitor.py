@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from ..auth.deps import require_permission
+from ..auth.deps import permissions_of, require_permission
 from ..chat.store import ChatStore
 from ..observe import get_store
 from ..observe.store import ObsStore
@@ -75,7 +75,7 @@ def _decode_span(span: dict) -> dict:
 @router.get("/status")
 def obs_status(_: dict = _read) -> dict:
     store = get_store()
-    base = {
+    base: dict[str, object] = {
         "enabled": store is not None,
         "sessions": len(_session_store().recent(500)),
     }
@@ -90,7 +90,17 @@ def obs_status(_: dict = _read) -> dict:
 
 @router.get("/overview")
 def overview(hours: float = Query(24, gt=0, le=24 * 90), _: dict = _read) -> dict:
-    return _obs().overview(hours)
+    data = _obs().overview(hours)
+    traces = data["traces"]
+    cancelled = traces["by_status"].get("cancelled", 0)
+    if cancelled:
+        denominator = traces["total"] - traces["running"] - cancelled
+        quality = data["quality"]
+        quality["pass_rate"] = round(traces["passed"] / denominator, 4) if denominator else 0.0
+        quality["fail_rate"] = round(traces["failed"] / denominator, 4) if denominator else 0.0
+        for gate in ("cancelled", "user_cancelled"):
+            quality["gates"].pop(gate, None)
+    return data
 
 
 @router.get("/timeseries")
@@ -99,7 +109,25 @@ def timeseries(
     buckets: int = Query(24, ge=4, le=96),
     _: dict = _read,
 ) -> dict:
-    return _obs().timeseries(hours, buckets)
+    # Keep the original observation-store contract for historical replay. Its
+    # failed bucket includes every finished non-pass, including user cancellation.
+    # Both reads share one SQLite snapshot, so a late cancellation cannot move buckets.
+    st = _obs()
+    connection = st._conn()
+    with connection:
+        connection.execute("BEGIN")
+        series = st.timeseries(hours, buckets)
+        slots = series["buckets"]
+        start = slots[0]["t"]
+        step = hours * 3600 / len(slots)
+        for row in connection.execute(
+            "SELECT started_at FROM obs_traces WHERE status='cancelled' AND started_at>=?", (start,)
+        ):
+            index = min(len(slots) - 1, int((row["started_at"] - start) / step))
+            slot = slots[index]
+            slot["failed"] -= 1
+            slot["cancelled"] = slot.get("cancelled", 0) + 1
+    return series
 
 
 # ---------------- 调用链路 ----------------
@@ -180,18 +208,21 @@ def list_sessions(
         except Exception:  # noqa: BLE001  观测不可用时仍返回会话列表
             rollup = {}
 
-    return {
-        "items": [{**s, **rollup.get(s["id"], {})} for s in display],
-        "total": len(display),
-    }
+    # 匿名 owner_id 同时用作身份 Cookie，合并观测字段后再剔除。
+    rows = [{**s, **rollup.get(s["id"], {})} for s in display]
+    for row in rows:
+        row.pop("owner_id", None)
+    return {"items": rows, "total": len(rows)}
 
 
 @router.get("/session/{session_id}")
-def get_session(session_id: str, _: dict = _read) -> dict:
+def get_session(session_id: str, user: dict = _read) -> dict:
     st = _session_store()
     if not st.exists(session_id):
         raise HTTPException(404, "会话不存在")
     messages = st.messages(session_id)
+    if "admin.feedback" not in permissions_of(user):
+        messages = [{key: value for key, value in msg.items() if key != "feedback"} for msg in messages]
     store = get_store()
     rows = store.traces_for_session(session_id) if store is not None else []
     return {

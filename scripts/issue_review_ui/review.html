@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@hash@@'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>民事问答 · 独立评阅</title>
+<style>@@css@@</style>
+</head>
+<body>
+<header>
+  <h1>民事问答 <span>独立评阅</span></h1>
+  <div class="tools">
+    <button id="load">导入续评</button><input type="file" accept=".csv,text/csv" id="file" hidden>
+    <button id="save">导出草稿</button>
+    <button class="primary" id="finish">导出完整表</button>
+  </div>
+</header>
+<main>
+  <noscript>请使用允许本地 JavaScript 的浏览器打开，或使用原 CSV 表。</noscript>
+  <nav aria-label="评阅导航">
+    <label for="jump">当前盲码</label><select id="jump"></select>
+    <button id="previous">上一份</button><button id="next">下一份</button>
+    <button id="missing">下一份未完成</button>
+    <div class="progress"><progress id="meter" aria-label="评阅进度"></progress><strong id="progress"></strong></div>
+  </nav>
+  <div class="notice" id="message" role="status" aria-live="polite"></div>
+  <div class="layout">
+    <article>
+      <details id="history"><summary>查看先前问答</summary><div class="prose" id="context"></div></details>
+      <h2 id="current" tabindex="-1"></h2>
+      <div class="prose" id="question"></div>
+      <h2>实际答复</h2>
+      <div class="prose" id="answer"></div>
+    </article>
+    <aside aria-label="填写意见">
+      <h2>本问评阅</h2>
+      <details><summary>评阅标准</summary>
+        <p>逐问独立判断。先看必要前文，再对照适用时点的法条原文。恰当澄清或保留也可充分回应。</p>
+        <p>同句并引时逐条核对支撑关系，尤其关注数值、单位、比较方向与例外。改变结论的主体、事实、条件或例外错误属于关键错误。</p>
+        <p>无法判断时注明原因，初评完成前请独立保留意见。导出完整表后交给组织者。</p>
+      </details>
+      <div id="ratings"></div>
+      <label for="notes" class="label">理由和相关原句</label>
+      <textarea id="notes" rows="5" maxlength="4000" placeholder="写明判断依据，必要时注明遗漏或可替代的条文。" autocomplete="off" spellcheck="false"></textarea>
+      <div class="actions"><span id="state"></span><button id="continue" class="primary">完成并继续</button></div>
+      <p class="hint">评分只保留在当前页面。关页或刷新前请导出草稿，重新打开后可导入续评。</p>
+    </aside>
+  </div>
+</main>
+<script id="payload" type="application/json">@@payload@@</script>
+<script>@@js@@</script>
+</body>
+</html>

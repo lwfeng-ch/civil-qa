@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
+import sqlite3
 import threading
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
@@ -12,12 +15,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..auth.deps import auth_store, require_permission
+from ..auth.deps import auth_store, permissions_of, require_permission
 from ..config import Config
-from ..corpus.db import connect as db_connect
+from ..corpus.db import article_record, connect as db_connect
 from ..corpus.db import stats as db_stats
 from ..eval import run_eval
+from ..eval_store import Problem
+from ..quality_feedback import Regression, attach_results, build_regression, normalize
 from ..guard import ServiceDegraded
+from ..loop.trace import trace_path_for
 from ..retrieval.understanding import analyze
 from ..security.pii import mask
 from .runtime import cfg as _cfg
@@ -111,7 +117,7 @@ def list_articles(
         raise HTTPException(404, "语料库不存在")
     where, params = ["1=1"], []
     if q.strip():
-        where.append("(text LIKE ? OR article_no_cn LIKE ? OR id LIKE ?)")
+        where.append("(article_body(text) LIKE ? OR article_no_cn LIKE ? OR id LIKE ?)")
         like = f"%{q.strip()}%"
         params += [like, like, like]
     if part:
@@ -130,7 +136,7 @@ def list_articles(
         ).fetchall()
         items = []
         for r in rows:
-            d = dict(r)
+            d = article_record(r)
             d["snippet"] = d["text"][:120].replace("\n", " ")
             d.pop("text")
             items.append(d)
@@ -186,6 +192,8 @@ def _blocked_dict(message: str, rule: str) -> dict:
 
 @router.post("/ask", dependencies=[Depends(require_permission("admin.bench"))])
 def ask(req: AskReq, request: Request) -> dict:
+    if any(key.partition(".")[0] in {"llm", "nvidia"} for key in req.overrides):
+        raise HTTPException(403, "请通过模型设置管理服务配置。")
     question = req.question
     if _cfg().security.mask_pii:
         question = mask(question)[0]
@@ -340,9 +348,14 @@ def eval_run(mode: str = "normal") -> StreamingResponse:
 
 # ---------------- 轨迹 ----------------
 
+def _chat_trace_path() -> Path:
+    # 与 Engine、FixedPipeline 写入端共用目录，避免演示实例读到正式提问。
+    return trace_path_for(os.getenv("CIVIL_QA_TRACE_DIR") or ROOT / "logs", "chat")
+
+
 @router.get("/traces", dependencies=[Depends(require_permission("admin.traces"))])
 def traces(limit: int = 50) -> dict:
-    path = ROOT / "logs" / "traces.jsonl"
+    path = _chat_trace_path()
     if not path.exists():
         return {"sessions": []}
     sessions: dict[str, dict] = {}
@@ -351,24 +364,34 @@ def traces(limit: int = 50) -> dict:
             rec = json.loads(line)
         except json.JSONDecodeError:
             continue
-        sid = rec.get("session", "")
-        s = sessions.setdefault(
-            sid, {"session": sid, "started": rec.get("ts", 0), "question": "", "status": "", "events": 0, "rounds": 0}
-        )
+        if not isinstance(rec, dict):
+            continue
+        sid = rec.get("session")
+        if not isinstance(sid, str) or not sid:
+            continue
+        # ts restarts for each turn. Moving the current session to the tail preserves file order.
+        s = sessions.pop(sid, None)
+        if s is None:
+            s = dict(session=sid, started=rec.get("ts", 0), question="", status="", events=0, rounds=0, turns=0)
+        sessions[sid] = s
         s["events"] += 1
         s["last_ts"] = rec.get("ts", 0)
         if rec.get("event") == "start":
             s["question"] = rec.get("question", "")
+            s["turns"] += 1
+            s.update(rounds=0, status="incomplete")
+        if rec.get("event") == "blocked":
+            s["status"] = "blocked"
         if rec.get("event") == "final":
             s["status"] = rec.get("status", "")
             s["rounds"] = rec.get("rounds", 0)
-    items = sorted(sessions.values(), key=lambda x: x.get("last_ts", 0), reverse=True)[:limit]
+    items = list(reversed(sessions.values()))[:max(0, limit)]
     return {"sessions": items}
 
 
 @router.get("/trace", dependencies=[Depends(require_permission("admin.traces"))])
 def trace(session: str) -> dict:
-    path = ROOT / "logs" / "traces.jsonl"
+    path = _chat_trace_path()
     events = []
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -444,9 +467,38 @@ def get_config() -> dict:
 def put_config(body: ConfigPatch, request: Request) -> dict:
     from ..loop import providers as _providers
 
+    if body.persist and os.getenv("CIVIL_QA_LOCAL_DEMO") == "1":
+        raise HTTPException(409, "演示环境使用独立数据，不能写回项目配置。请取消勾选持久化。")
+
     # 配置热更新与 make_engine 的配置快照共用同一把锁：避免并发请求看到半更新配置。
     with _config_lock():
         cfg = _cfg()
+        if any(key.startswith("llm.") and key[4:] in _LLM_WRITABLE for key in body.patch):
+            if "admin.models" not in permissions_of(request.state.user):
+                raise HTTPException(403, "模型配置需要模型管理权限。")
+            # Validate the full destination before applying any fields, independent of input order.
+            if {"llm.model", "llm.base_url", "llm.api_style", "llm.provider"} & body.patch.keys():
+                target_url = body.patch.get("llm.base_url", cfg.llm.base_url)
+                if not isinstance(target_url, str) or not target_url.startswith("https://"):
+                    raise HTTPException(400, "模型地址必须使用 HTTPS。")
+                target_style = body.patch.get("llm.api_style", cfg.llm.api_style)
+                name = body.patch.get("llm.model", cfg.llm.model)
+                if not isinstance(name, str) or not name.strip() or target_style not in ("openai", "gemini"):
+                    raise HTTPException(400, "请检查模型名称和接口类型。")
+                if cfg.llm.api_key and (target_url.rstrip("/") != cfg.llm.base_url.rstrip("/")
+                                        or target_style != cfg.llm.api_style):
+                    raise HTTPException(403, "已有服务密钥，请先在服务端配置目标提供商的凭据。")
+                preset = _providers.by_model(name)
+                if preset and (target_url.rstrip("/") != preset.base_url.rstrip("/") or target_style != preset.api_style):
+                    raise HTTPException(400, "请按模型目录选择匹配的地址和接口类型。")
+            if "llm.context_window" in body.patch:
+                err = _providers.validate_context_window(
+                    body.patch["llm.context_window"], str(body.patch.get("llm.model", cfg.llm.model)),
+                    api_style=str(body.patch.get("llm.api_style", cfg.llm.api_style)),
+                    base_url=str(body.patch.get("llm.base_url", cfg.llm.base_url)),
+                )
+                if err:
+                    raise HTTPException(400, err)
         # before 采集要容忍非法 key：patch 里可能有前端拼错或不该暴露的段；
         # 只采集允许写的段，避免把 llm.api_key 之类的密钥写进审计
         before = {
@@ -471,17 +523,6 @@ def put_config(body: ConfigPatch, request: Request) -> dict:
             if target is None or not hasattr(target, field):
                 rejected.append(key)
                 continue
-            # 上下文窗口必须与模型能力匹配：前端校验能被绕过，所以后端再校验一次。
-            # 超出上限会导致静默截断或 400，属于「看起来成功、实际坏了」的失效形态。
-            if section == "llm" and field == "context_window":
-                err = _providers.validate_context_window(
-                    value,
-                    str(getattr(target, "model", "")),
-                    api_style=str(getattr(target, "api_style", "openai")),
-                    base_url=str(getattr(target, "base_url", "")),
-                )
-                if err:
-                    raise HTTPException(400, err)
             try:
                 setattr(target, field, value)
             except (TypeError, ValueError) as e:
@@ -528,11 +569,35 @@ def reload_index(request: Request) -> dict:
 
 class FeedbackReview(BaseModel):
     status: str
+    revision: int | None = Field(None, ge=1, strict=True)
+    review_note: str = Field("", max_length=300)
 
 
 @router.get("/feedback", dependencies=[Depends(require_permission("admin.feedback"))])
-def list_feedback(status: str = Query("open"), limit: int = Query(50, ge=1, le=200)) -> dict:
-    return {"items": _store().list_feedback(status, limit)}
+def list_feedback(
+    request: Request, response: Response, status: str = Query("open"),
+    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+    feedback_id: int | None = Query(None, ge=1),
+) -> dict:
+    from .evaluation import service
+
+    if status not in {"all", "open", "accepted", "rejected"}:
+        raise HTTPException(400, "未知的反馈状态")
+    response.headers["Cache-Control"] = "no-store"
+    permissions = permissions_of(request.state.user)
+    uid = int(request.state.user["id"]) if "admin.eval" in permissions else None
+    page = _store().feedback_page(status, limit, offset, feedback_id, uid)
+    if "monitor.read" not in permissions:
+        for item in page["items"]:
+            item["trace_id"] = None
+    if uid is not None and any(item["regression"] for item in page["items"]):
+        try:
+            attach_results(service().store, uid, page["items"])
+        except Problem as exc:
+            raise HTTPException(exc.status, exc.detail["message"]) from None
+        except (sqlite3.Error, OSError):
+            raise HTTPException(503, "评测库暂不可用") from None
+    return page
 
 
 @router.get("/feedback/export", dependencies=[Depends(require_permission("admin.feedback"))])
@@ -540,14 +605,19 @@ def export_feedback(limit: int = Query(500, ge=1, le=5000)) -> Response:
     """已采纳反馈导出为 JSONL 评测候选（question / answer / rating / reason）。"""
     rows = _store().feedback_export(limit)
     body = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
-    return Response(content=body, media_type="application/x-ndjson")
+    return Response(content=body, media_type="application/x-ndjson",
+                    headers={"Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="feedback.jsonl"'})
 
 
 @router.patch("/feedback/{fid}", dependencies=[Depends(require_permission("admin.feedback"))])
 def review_feedback(fid: int, body: FeedbackReview, request: Request) -> dict:
     if body.status not in {"accepted", "rejected"}:
         raise HTTPException(400, "status 只能是 accepted 或 rejected")
-    ok = _store().review_feedback(fid, body.status, f"u:{request.state.user['id']}")
+    try:
+        ok = _store().review_feedback(fid, body.status, f"u:{request.state.user['id']}",
+                                       revision=body.revision, review_note=body.review_note)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
     if not ok:
         raise HTTPException(404, "反馈不存在")
     auth_store().audit(
@@ -560,3 +630,29 @@ def review_feedback(fid: int, body: FeedbackReview, request: Request) -> dict:
         result="ok",
     )
     return {"ok": True}
+
+
+@router.post("/feedback/{fid}/regression", dependencies=[
+    Depends(require_permission("admin.feedback")), Depends(require_permission("admin.eval")),
+])
+def submit_regression(fid: int, body: Regression, request: Request) -> dict:
+    from .evaluation import service
+
+    user = request.state.user
+    uid = int(user["id"])
+    try:
+        uri = Path(_cfg().db_path).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as corpus:
+            items = normalize(fid, body, corpus)
+        result = build_regression(_store(), service().store, uid, fid, body.revision, items)
+    except Problem as exc:
+        raise HTTPException(exc.status, exc.detail["message"]) from None
+    except (sqlite3.Error, OSError):
+        raise HTTPException(503, "反馈、法条或评测库暂不可用") from None
+    if result["created"]:
+        auth_store().audit(
+            "feedback.regression", actor=f"u:{uid}", role=user["role"], target=str(fid),
+            after=json.dumps(dict(revision=body.revision, set_id=result["set_id"])),
+            ip=request.client.host if request.client else "", result="ok",
+        )
+    return result

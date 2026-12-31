@@ -17,10 +17,9 @@
 
 对照的公平性约束（写在代码里，避免日后被"优化"掉）
 --------------------------------------------------
-1. **两种模式共用同一个 Retriever 实例**。若各自建检索器，或一边开向量一边关，
-   测出来的就是检索差异而不是编排差异。
-2. **共用同一个 Verifier 与同一套验收规则**。流水线不能绕过条文锚定。
-3. **共用同一份题集、同一个提示词版本、同一个驱动**。
+1. 两种模式逐题新建 Retriever，使用相同的检索配置和索引。
+2. 使用相同的验收规则。流水线不能绕过条文锚定。
+3. 使用相同的题集、提示词版本和驱动配置。
 4. 唯一的变量是编排结构：Loop 可多轮检索 + 门控 + 反馈重试；
    流水线单轮检索 + 至多一次重写。
 
@@ -76,22 +75,19 @@ def to_markdown(result: dict, n_items: int, date: str) -> str:
                 delta = f"{d:+.1f}%"
         return f"| {label} | {fmt(b)} | {fmt(a)} | {delta} |"
 
-    # 自检模式的报告必须带醒目警告：它的结论方向是反的（见 to_markdown 上方说明）
+    # 自检模式只验证链路，模拟回答无法量化真实模型的编排收益。
     warn = ""
     if result.get("_selftest"):
         warn = (
             "> **本报告为离线自检产物，不可作为实验结论引用。**\n"
-            "> 脚本模型每轮返回相同的检索计划，Loop 会正确判定 `no_progress` 并触发门控，\n"
-            "> 而流水线没有门控、单轮即交卷，因此 Loop 必然全数降级。\n"
-            "> 这个差异来自假模型的退化行为，不是编排结构的真实收益。\n"
-            "> 论文数据必须用 `--mode normal` 打真实模型重跑。\n"
+            "> 模拟回答仅用于检查流程。包括 `no_progress` 在内的门控结果不能用于推断真实模型表现。\n"
         )
 
     lines = [
         f"# 双模式对照实验报告（{date}）",
         "",
         warn,
-        f"题集规模：{n_items} 题。两种模式共用同一 Retriever、同一 Verifier、同一提示词版本。",
+        f"题集规模：{n_items} 题。两种模式逐题新建检索器，使用相同的索引、检索配置和验收规则。",
         "",
     ]
 
@@ -115,6 +111,7 @@ def to_markdown(result: dict, n_items: int, date: str) -> str:
     for label, md_name in (("pipeline", "固定流水线"), ("loop", "Agent Loop")):
         cls = result.get(label, {}).get("summary", {}).get("retrieval_degrade") or {}
         if not cls:
+            health_lines.append(f"> {md_name}缺少检索健康证据，状态未知，对照不可用于论文结论。")
             continue
         n, n_deg = cls.get("n_items", 0), cls.get("n_degraded_items", 0)
         ratio = cls.get("degraded_ratio", 0.0)
@@ -122,6 +119,10 @@ def to_markdown(result: dict, n_items: int, date: str) -> str:
             f"> 检索健康（{md_name}）：n_degraded_items = {n_deg} / {n}（ratio = {ratio * 100:.1f}%）"
             f"→ {cls.get('verdict')}"
         )
+        if cls.get("source") != "search_events":
+            health_lines.append(f"> {md_name}仅有题末快照，无法排除中途降级，对照不可用于论文结论。")
+        elif cls.get("n_unknown_items"):
+            health_lines.append(f"> {md_name}有 {cls['n_unknown_items']} 题状态未知或未检索，对照不可用于论文结论。")
     if health_lines:
         lines += health_lines + [""]
 
@@ -192,10 +193,7 @@ def to_markdown(result: dict, n_items: int, date: str) -> str:
             a, b = bc_l[c], bc_p[c]
             pa_, pb_ = a.get("pass_rate"), b.get("pass_rate")
             diff = f"{(pa_ - pb_) * 100:+.2f}pp" if (pa_ is not None and pb_ is not None) else "—"
-            lines.append(
-                f"| {c} | {a.get('n')} | {_fmt(pb_, 4) if pb_ else '—'} | "
-                f"{_fmt(pa_, 4) if pa_ else '—'} | {diff} |"
-            )
+            lines.append(f"| {c} | {a.get('n')} | {_fmt(pb_, 4)} | {_fmt(pa_, 4)} | {diff} |")
         lines += [
             "",
             "> 预期差异集中在 cross（跨条）与 multi（多步）题：这两类需要多轮补充检索，"
@@ -218,7 +216,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--seed", type=int, default=42, help="分层抽样随机种子")
     ap.add_argument("--ids", default="")
-    ap.add_argument("--mode", default="normal", help="normal=真实模型；fake=离线自检（等价于脚本模型）")
+    ap.add_argument("--mode", choices=("normal", "fake"), default="normal", help="normal=按配置运行；fake=离线自检")
+    ap.add_argument(
+        "--allow-degraded",
+        action="store_true",
+        help="检索降级超过阈值时继续收集排障数据，保留降级标记。默认终止对照实验。",
+    )
     ap.add_argument("--out", default="")
     ap.add_argument("--date", default="")
     ap.add_argument(
@@ -230,16 +233,16 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     from app.config import load_config
-    from app.eval import load_questions, run_eval
+    from app.eval import _build_engine, load_questions, run_eval
+    from app.eval_health import combine_health
+    from app.eval_worker import Capture
     # 分层抽样必须与 run_eval.py 共用同一份实现：两套配额规则会让两次实验的题不可比
     from scripts.run_eval import (
         DEGRADED_RATIO_LIMIT,
         _add_quality_tiers,
         _classify_degrade,
         _retrieval_probe,
-        _safe_health,
         format_coverage,
-        make_health_capturing_factory,
         print_token_budget,
         stratify_indices,
     )
@@ -273,27 +276,22 @@ def main(argv: list[str] | None = None) -> int:
     out = Path(args.out or f"reports/compare-{date}.json")
 
     cfg = load_config()
-    if args.mode == "fake":
-        # 脚本模型只用于验证「对照链路能跑通」，**不能用于产出论文结论**。
-        # 原因：FakeDriver 每轮返回同样的 plan，Loop 会正确判定 no_progress 并触发门控，
-        # 而流水线没有门控、单轮就交卷，于是 Loop 必然全崩、流水线必然全过。
-        # 这个差异来自假模型的退化行为，不是编排结构的真实收益。
+    selftest = args.mode == "fake" or cfg.llm.provider == "fake"
+    if selftest:
         cfg.llm.provider = "fake"
         cfg.llm.fake_mode = "normal"  # type: ignore[attr-defined]
-        print(
-            "[!] 离线自检模式：脚本模型不会真正检索-思考-作答，"
-            "Loop 会因 no_progress 门控全数降级。结果**只能验证链路，不能作为实验结论**。"
-        )
+        cfg.retrieval.vector_enabled = cfg.retrieval.rerank_enabled = False
+        print("[!] 离线自检使用脚本模型，仅用于验证链路，不能作为实验结论。")
     # 关键：两种模式各跑一遍同一份 items，且都从同一个 cfg 出发
     result: dict = {}
     # 抽样口径随结果落盘：报告必须能自证「这 24 题是怎么来的」
     if sampling:
         result["sampling"] = sampling
     # 自检产物要在报告里自带警告，避免被误当作实验结论
-    if args.mode == "fake":
+    if selftest:
         result["_selftest"] = True
     # 跑批前打印 token 预算：两种模式各跑一遍，成本要按「两遍」合计
-    print_token_budget(cfg, len(items) * len(MODES), mode=args.mode)
+    print_token_budget(cfg, len(items) * len(MODES), mode="fake" if selftest else args.mode)
 
     # 降级探测：对照实验对降级尤其敏感——两种模式必须跑在同一套检索条件下，
     # 否则测出来的差异会混入「一个模式恰好遇上网络抖动」这种无关变量。
@@ -311,23 +309,40 @@ def main(argv: list[str] | None = None) -> int:
     for label in MODES:
         print(f"\n=== 运行模式：{label}（{len(items)} 题）===", flush=True)
         t0 = time.time()
-        # 逐题采集 health：Engine 每题新建，所以快照不会带上历史残留
-        factory, engines = make_health_capturing_factory(cfg)
-        per_item_health: list[dict] = []
+        # run_eval 逐题串行建引擎，复用工作台的逐次检索判定。题末恢复不能抹去中途降级。
+        capture = None
 
-        def _capture(row: dict, _engines=engines, _acc=per_item_health) -> None:
-            _acc.append({"id": row.get("id"), "retrieval_health": _safe_health(_engines[-1])})
+        def factory(mode):
+            nonlocal capture
+            engine = _build_engine(cfg, mode)
+            capture = Capture(lambda: engine)
+            return capture
 
+        def _capture(row: dict) -> None:
+            turns = [t["retrieval_status"] for t in capture.turns] if capture else []
+            if row.get("status") == "error":
+                turns.append("unknown")
+            status = combine_health(turns) if turns else "unknown"
+            row["retrieval_health"] = {
+                "status": status,
+                "degraded": None if status in ("unknown", "no_search") else status == "degraded",
+            }
+
+        # app.eval 的 "loop" 是反复检索的故障模拟场景。受控循环要走正常驱动。
         res = run_eval(
             cfg,
-            mode=label,
+            mode="normal" if label == "loop" else label,
             items=items,
             trace_dir="logs/compare",
             stop_on_error=False,
             on_row=_capture,
             engine_factory=factory,
         )
-        degrade = _classify_degrade(per_item_health)
+        res["summary"]["mode"] = label
+        degrade = _classify_degrade(res["rows"])
+        degrade["source"] = "search_events"
+        if degrade["n_unknown_items"] and degrade["verdict"] == "clean":
+            degrade["verdict"] = "unknown"
         res["summary"]["retrieval_degrade"] = degrade
         res["summary"]["retrieval_top_k"] = int(getattr(getattr(cfg, "retrieval", None), "top_k", 0) or 0)
         # 三层质量判据：对照实验同样必须区分「流程完成」与「答靠依据」，

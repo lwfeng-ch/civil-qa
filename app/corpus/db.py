@@ -14,7 +14,17 @@ import sqlite3
 from pathlib import Path
 from typing import Iterable
 
-from .parser import Article
+from .parser import Article, article_body
+
+
+def article_record(row: sqlite3.Row) -> dict:
+    """旧库的正文和长度都按新解析规则返回，无需改写磁盘数据。"""
+    record = dict(row)
+    record["text"] = article_body(record["text"])
+    if "char_len" in record:
+        record["char_len"] = len(record["text"])
+    return record
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS articles (
@@ -62,6 +72,7 @@ def connect(path: str | Path) -> sqlite3.Connection:
     p.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(p)
     conn.row_factory = sqlite3.Row
+    conn.create_function("article_body", 1, article_body, deterministic=True)
     return conn
 
 
@@ -122,7 +133,7 @@ def stats(path: str | Path) -> dict:
             for r in conn.execute("SELECT status, COUNT(*) c FROM articles GROUP BY status")
         }
         longest = conn.execute(
-            "SELECT id, char_len FROM articles ORDER BY char_len DESC LIMIT 3"
+            "SELECT id, length(article_body(text)) AS char_len FROM articles ORDER BY char_len DESC LIMIT 3"
         ).fetchall()
         meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM build_meta")}
         return {
@@ -215,6 +226,6 @@ def by_law(path: str | Path, law_abbr: str) -> list[dict]:
                FROM articles WHERE law_abbr = ? OR statute = ? ORDER BY article_no""",
             (law_abbr, law_abbr),
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [article_record(r) for r in rows]
     finally:
         conn.close()

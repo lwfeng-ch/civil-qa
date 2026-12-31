@@ -1,4 +1,5 @@
 import { esc as mdEsc, extractRefs, render as mdRender, restoreRefs } from './markdown'
+import { connectChatJob } from './chatJob.mjs'
 
 const BASE = '/api'
 
@@ -8,7 +9,25 @@ const BASE = '/api'
  * 不自动跳转的公开路径：这些页面上出现 401 是**正常状态**（还没登录），
  * 而不是「会话过期」。与 main.js 的 `meta.layout === 'blank'` 路由保持一致。
  */
-export const PUBLIC_PATHS = ['/admin/login', '/admin/register', '/403']
+export const PUBLIC_PATHS = ['/', '/admin/login', '/admin/register', '/403']
+
+export function internalReturnPath(value, fallback = '/') {
+  if (typeof value !== 'string' || !/^\/(?!\/)/.test(value) || /[\\\u0000-\u001f\u007f]/.test(value)) return fallback
+  try {
+    const url = new URL(value, 'https://local.invalid')
+    if (url.origin !== 'https://local.invalid' || url.pathname.startsWith('//') ||
+        /^\/admin\/login\/?$/i.test(url.pathname)) return fallback
+    return value
+  } catch {
+    return fallback
+  }
+}
+
+export function workspaceEntry(auth) {
+  if (auth.has('admin.dashboard')) return '/admin/dashboard'
+  const item = (auth.menus.value || []).flatMap(group => group.items || []).find(i => i.path)
+  return internalReturnPath(item?.path, '/account')
+}
 
 export class AuthError extends Error {}
 
@@ -51,7 +70,11 @@ async function req(path, options = {}) {
       // 曾经的实现无条件 `location.href = '/admin/login'`，导致注册页一打开就被
       // 跳回登录页（页面挂载时会探测 /auth/me，未登录必然 401）——注册入口事实上
       // 不可用，而服务端路由与构建产物都是好的，光看 200 完全发现不了。
-      if (!PUBLIC_PATHS.includes(location.pathname)) location.href = '/admin/login'
+      // 身份探测由路由守卫决定下一页；已挂载的受限页面失效时带回完整路径。
+      if (path !== '/auth/me' && !PUBLIC_PATHS.includes(location.pathname)) {
+        const next = internalReturnPath(location.pathname + location.search + location.hash)
+        location.replace('/admin/login?next=' + encodeURIComponent(next))
+      }
       throw new AuthError(detail)
     }
     const error = new ApiError(`${res.status} ${detail}`, { status: res.status, code, requestId })
@@ -161,17 +184,27 @@ export const api = {
   auditActions: () => req('/audit/actions'),
   configSchema: () => req('/config/schema'),
   feedback: (payload) => req('/chat/feedback', { method: 'POST', body: JSON.stringify(payload) }),
-  feedbackList: (status = 'open') => req(`/feedback?status=${encodeURIComponent(status)}`),
-  reviewFeedback: (id, status) => req(`/feedback/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  feedbackList: (status = 'open', params = {}) => req(`/feedback?${qs({ ...params, status })}`),
+  reviewFeedback: (id, data) => req(`/feedback/${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: JSON.stringify(typeof data === 'string' ? { status: data } : data)
+  }),
+  feedbackRegression: (id, data) => req(`/feedback/${encodeURIComponent(id)}/regression`, {
+    method: 'POST', body: JSON.stringify(data)
+  }),
+  job: id => req('/chat/jobs/' + encodeURIComponent(id)),
+  ackJob: id => req('/chat/jobs/' + encodeURIComponent(id) + '/ack', { method: 'POST' }),
   usage: () => req('/usage')
 }
 
-export function openStream(path, { onEvent, onResult, onError, onDone }) {
+export function openStream(path, handlers) {
+  if (typeof path === 'object') return connectChatJob(path, handlers, req)
+  const { onStart, onEvent, onResult, onError, onDone } = handlers
   const es = new EventSource(BASE + path, { withCredentials: true })
   es.onmessage = (e) => {
     let msg
     try { msg = JSON.parse(e.data) } catch (err) { return }
-    if (msg.type === 'event') onEvent && onEvent(msg.event, msg.data)
+    if (msg.type === 'start') onStart?.(msg.session_id)
+    else if (msg.type === 'event') onEvent && onEvent(msg.event, msg.data)
     else if (msg.type === 'result') onResult && onResult(msg.data)
     else if (msg.type === 'row') onEvent && onEvent('row', msg.data)
     else if (msg.type === 'summary') onResult && onResult(msg.data)
@@ -188,6 +221,7 @@ export const STATUS = {
   degraded: { cls: 'warn', text: '未完整作答' },
   blocked: { cls: 'bad', text: '超出范围' },
   error: { cls: 'bad', text: '出错了' },
+  cancelled: { cls: 'neutral', text: '已取消' },
   running: { cls: 'info', text: '进行中' },
   incomplete: { cls: 'neutral', text: '未正常结束' },
   ok: { cls: 'ok', text: '正常' }
@@ -278,6 +312,7 @@ const qs = (params) => {
 }
 
 export const monitor = {
+  deliveries: (limit = 50) => req(`/monitor/deliveries?limit=${limit}`),
   status: () => req('/monitor/status'),
   overview: (hours = 24) => req(`/monitor/overview?hours=${hours}`),
   timeseries: (hours = 24, buckets = 24) => req(`/monitor/timeseries?hours=${hours}&buckets=${buckets}`),

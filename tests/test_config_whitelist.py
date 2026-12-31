@@ -110,8 +110,9 @@ def test_api_key_never_persisted(client: TestClient, monkeypatch, tmp_path) -> N
         captured["text"] = text
 
     monkeypatch.setattr("pathlib.Path.write_text", fake_write)
-    r = client.put("/api/config", json={"patch": {"llm.model": "gemini-4-hydrogen"}, "persist": True})
+    r = client.put("/api/config", json={"patch": {"llm.model": "nvidia/nemotron-3.5-super-vl-120b-a12b"}, "persist": True})
     assert r.status_code == 200, r.text
+    assert "nvidia/nemotron-3.5-super-vl-120b-a12b" in captured["text"]
     assert "SERVER-SECRET-KEEP" not in captured.get("text", ""), "api_key 泄漏到 config.yaml"
 
 
@@ -124,21 +125,51 @@ def test_unknown_section_rejected(client: TestClient) -> None:
 # ---------------------------------------------------------------- 可写字段
 
 
-def test_model_switch_is_allowed(client: TestClient) -> None:
+def test_model_switch_is_allowed(client: TestClient, cfg) -> None:
+    cfg.llm.api_key = ""
+    url = "https://generativelanguage.googleapis.com/v1beta"
     r = client.put("/api/config", json={
-        "patch": {"llm.model": "gemini-4-hydrogen", "llm.api_style": "gemini"},
+        "patch": {"llm.model": "gemini-4-hydrogen", "llm.api_style": "gemini", "llm.base_url": url},
         "persist": False,
     })
     assert r.status_code == 200
     applied = r.json()["applied"]
     assert applied["llm.model"] == "gemini-4-hydrogen"
     assert applied["llm.api_style"] == "gemini"
+    assert applied["llm.base_url"] == url
+
+
+@pytest.mark.parametrize("changes", [
+    {"llm.model": "gemini-4-hydrogen"},
+    {"llm.api_style": "gemini"},
+    {"llm.model": "gemini-4-hydrogen", "llm.api_style": "gemini"},
+    {"llm.base_url": "https://generativelanguage.googleapis.com/v1beta", "llm.api_style": "gemini"},
+])
+def test_partial_cross_provider_changes_never_carry_a_service_key(client, cfg, changes):
+    before = vars(cfg.llm).copy()
+    response = client.put("/api/config", json={"patch": changes})
+    assert response.status_code in (400, 403)
+    assert before == vars(cfg.llm)
+    assert "SERVER-SECRET-KEEP" not in response.text
 
 
 def test_context_window_within_cap_allowed(client: TestClient) -> None:
     r = client.put("/api/config", json={"patch": {"llm.context_window": 64000}, "persist": False})
     assert r.status_code == 200
     assert r.json()["applied"]["llm.context_window"] == 64000
+
+
+def test_model_endpoint_change_with_bound_key_is_rejected_before_any_change(client, cfg):
+    before = vars(cfg.llm).copy()
+    r = client.put("/api/config", json={"patch": {"llm.model": "trial", "llm.base_url": "https://example.org/v1"}})
+    assert r.status_code in (400, 403) and "SERVER-SECRET-KEEP" not in r.text
+    assert vars(cfg.llm) == before
+
+
+def test_model_permission_is_required_for_endpoint_writes(client, cfg, monkeypatch):
+    monkeypatch.setattr(A, "permissions_of", lambda _: {"admin.config.write"})
+    r = client.put("/api/config", json={"patch": {"llm.model": "trial"}})
+    assert r.status_code == 403 and cfg.llm.model != "trial"
 
 
 def test_context_window_over_cap_is_400(client: TestClient, cfg) -> None:

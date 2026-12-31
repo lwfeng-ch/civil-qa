@@ -18,6 +18,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Query, Request
 
 from ..auth.deps import auth_store, require_owner, require_permission
+from ..auth.store import public_owner_id
 from .runtime import ROOT, cfg
 
 router = APIRouter(prefix="/api", tags=["quality"])
@@ -74,7 +75,8 @@ def quality(
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
 
-    finished = [r for r in rows if r["status"] != "running"]
+    # A cancellation has no delivered answer to evaluate. Recorded token cost is accounted for separately.
+    finished = [r for r in rows if r["status"] not in {"running", "cancelled"}]
     usable = [r for r in finished if not (r["status"] == "error" and not r["gate"])]
     base = len(finished) or 1
 
@@ -92,6 +94,7 @@ def quality(
         "window_hours": hours,
         "total": len(finished),
         "running": counts.get("running", 0),
+        "cancelled": counts.get("cancelled", 0),
         "status": counts,
         "refusal_rate": round(counts.get("give_up", 0) / base, 4),
         "degrade_rate": round(sum(1 for r in usable if r["status"] == "degraded") / (len(usable) or 1), 4),
@@ -174,6 +177,6 @@ def usage(request: Request, owner: str = Query("", description="管理员可查�
     else:
         target = owner if (owner and is_admin) else me
         data = auth_store().usage_on(target, day)
-        data.update({"owner_id": target, "day": day})
+        data.update({"owner_id": public_owner_id(target), "day": day})
     data["currency"] = cfg().pricing.currency
     return data

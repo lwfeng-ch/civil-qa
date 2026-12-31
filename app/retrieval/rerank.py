@@ -232,6 +232,12 @@ class OnnxReranker:
     """整批成功后才提交精排结果，失败保留原来的候选顺序与分值。"""
 
     def __init__(self, model, cfg: "Config"):
+        from ..config import ConfigError, _env_number
+
+        # 在实例构建时固定推理量，避免同批查询因环境变化而使用不同的精排深度。
+        self.depth = _env_number("CIVIL_QA_ONNX_RERANK_DEPTH", int, 6)
+        if not 2 <= self.depth <= 50:
+            raise ConfigError("CIVIL_QA_ONNX_RERANK_DEPTH 必须在 2 到 50 之间")
         self.model = model
         self.cfg = cfg
         self.last_meta = {}
@@ -246,7 +252,7 @@ class OnnxReranker:
         if not hits:
             return [], {}
         # CPU 实例只重排固定前缀。保留完整召回池，top_k 仍只影响最终裁剪。
-        candidates, tail = hits[:6], hits[6:]
+        candidates, tail = hits[:self.depth], hits[self.depth:]
         scores = self.model.score(query, [h.article.text for h in candidates])
         if len(scores) != len(candidates) or not all(math.isfinite(x) for x in scores):
             raise ValueError('精排缺分或得分非法')

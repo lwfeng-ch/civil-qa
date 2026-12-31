@@ -82,6 +82,26 @@ def test_pipeline_shares_retriever(cfg, retriever, tmp_path):
     assert isinstance(p.evidence_ids, list)
 
 
+@pytest.mark.parametrize("prior,applicability", [(False, "0"), (True, "1"), (False, "1")])
+def test_pipeline_uses_same_prior_and_original_question(cfg, retriever, tmp_path, monkeypatch, prior, applicability):
+    from app.loop import pipeline
+
+    q = "房东不退押金怎么办？"
+    calls = []
+    original = pipeline.search_recorded
+
+    def record(*args, **kwargs):
+        calls.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(cfg.retrieval, "domain_prior", prior)
+    monkeypatch.setenv("CIVIL_QA_APPLICABILITY", applicability)
+    monkeypatch.setattr(pipeline, "search_recorded", record)
+    _run_pipeline(cfg, retriever, q, tmp_path)
+    assert calls
+    assert all(c.get("use_domain_prior") is prior and c.get("question") == q for c in calls)
+
+
 def test_pipeline_still_enforces_verifier(cfg, retriever, tmp_path):
     """流水线不能绕过验收：悬空引用必须被拦下并降级，而不是直接输出。"""
     p = _run_pipeline(cfg, retriever, "定金和订金有什么区别？", tmp_path)

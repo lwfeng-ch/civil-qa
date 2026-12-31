@@ -75,6 +75,8 @@
 
 **数据存储三分**：`logs/traces.jsonl`（事实源，一行一事件，可复算）/ `data/observability.db`（查询与聚合）/ `data/sessions.db`（会话正文）。`data/index/*` 可重建、**不入库**。
 
+**交付版本（2027-01-01）**　用户端新入口 `POST /api/chat/jobs` 创建任务，按编号订阅 SSE，并可取消和确认接收。任务窗口为单进程、有界、短期缓存，已交付的问答成对入库。会话库 v3 包含评价版本、审阅和私有回归题关联。管理端 `/admin/feedback` 需 admin.feedback，建题另需 admin.eval，监控联查需 monitor.read。详见 `docs/specs/2027-01-01-系统交付说明.md`。
+
 **质量门现状**：`ruff` 仅开 `F`+`E9`、`line-length=120`；`pytest` 必须离线（`tests/conftest.py` 注入 `CIVIL_QA_OFFLINE=1`）。
 
 ---
@@ -117,12 +119,13 @@
 
 ## 8. 命令与测试验证
 
-**解释器**：裸 `python` 缺依赖，必须用 conda 环境（`README` 与交接文档一致）：
+**解释器**：本机使用由 Conda 的 Python 3.11 创建的项目独立环境。裸 `python` 缺依赖。直接执行下方命令或使用已装齐依赖的 `civil-qa` 环境。
 
 ```powershell
-conda activate civil-qa
-# 或直接：& D:/ProgramData/anaconda3/envs/civil-qa/python.exe ...
+$env:PATH = "$PWD\.venv\Scripts;D:\Git\bin;$env:PATH"
 $env:PYTHONIOENCODING='utf-8'; $env:PYTHONUTF8='1'   # Windows 中文输出必备
+$env:TMPDIR = "$PWD\tests\_tmp\local"
+New-Item -ItemType Directory -Path $env:TMPDIR -Force | Out-Null
 ```
 
 **质量门（提交前必须两条都真跑，并贴关键输出）**：
@@ -151,7 +154,28 @@ python -m app.cli demo      # 离线七类场景，无 API
 **启动与前端**：
 
 ```powershell
-python scripts/start_platform.py            # 含自检/建库/前端构建/端口检查；--offline 断网演示
+.\启动问答.cmd --offline                    # Windows 模拟问答，演示数据在 tests/_tmp/windows/，不写回配置
+.\启动优化问答.cmd --grounded --check       # 第四轮本地 ONNX 混合检索试查，不生成回答
+python scripts/replay_ranked_brief.py --check  # 仅离线核对候选排序，依赖本机冻结轨迹
+python scripts/summarize_ranked_pilot.py --check  # 核对十题对照及其判据，不重新生成
+python scripts/audit_ranked_traces.py --check     # 核对逐问记录、本地检索与观测库
+python scripts/summarize_issue_ablation.py --check # 四组实测与登记对照
+python scripts/audit_issue_delivery.py --check     # 四组逐题引文丢失阶段
+python scripts/replay_issue_paragraph.py --check   # 后续段内规则的冻结原稿回放
+python scripts/issue_paired_sensitivity.py --check # 交付指标与留一题分析
+python -B -I -S -X utf8 scripts/verify_issue_tables.py # 只用标准库与四份冻结报告复核论文表格
+python scripts/issue_attribution_probes.py --check # 已知来源的受控引用编辑
+python scripts/audit_mixed_citations.py --check    # 第一版并引对照
+python scripts/audit_mixed_citations.py --literal --check # 连续汉字边界勘误
+python scripts/issue_blind_review.py --check       # 双人逐问评阅材料
+python scripts/replay_issue_decisions.py --check  # 原条件重现及首次改变判定时的引擎终态
+python scripts/build_issue_review_ui.py --check  # 离线空白评阅页及源表指纹
+python scripts/check_issue_holdout.py --check      # 候选集封存与聚合审计
+.\启动优化问答.cmd --issue-paragraph --check      # 本地段内核对预检
+.\启动优化问答.cmd --issue-mixed --check          # 包含逐条并引核对
+.\启动优化问答.cmd --nim super --issue-mixed --check # 试用模型可选 super、ultra、lightning
+python scripts/summarize_nim_screen.py --check    # 本机八模型筛选原始摘要的只读复核
+python scripts/start_platform.py            # 含自检/建库/前端构建/端口检查；--offline 只关向量和精排
 python -m app.cli serve                     # http://127.0.0.1:8000
 python scripts/build_web.py                 # 构建必须走脚本：中文路径下 esbuild 报 winapi error #5
 cd web; npm run dev                         # 5173，自动代理 /api → 8000
@@ -167,6 +191,7 @@ python -m app.cli ingest
 **验证纪律**
 
 - 测试必须**离线**：`tests/conftest.py` 已注入 `CIVIL_QA_OFFLINE=1`、`CIVIL_QA_PROVIDER=fake`、`CIVIL_QA_OBS=0`、`CIVIL_QA_GUARD=0`，轨迹重定向到 `tests/_tmp/traces`。**不得为了让用例通过而拆除这些开关。**
+- 默认临时认证库采用进程号和每轮随机标识，避免 Windows 进程号复用时读入旧状态。请保留 `tests/_tmp/ranked-pilot-20261231/` 下的十题试验原始资料。项目正式用例可另用 `python -m pytest -o addopts="" -q --ignore=tests/_tmp` 区分本机候选稿，不替代上述全量命令。
 - 需要索引的用例签名里加 `index_ready` fixture，缺索引时 `skip`（环境缺前置 ≠ 契约违规，不许改成 fail 或偷偷建索引）。
 - 需要验证 NVIDIA 请求构造的用例一律 monkeypatch HTTP 层，**不实际出网**。
 - 宣称「完成/已修复/通过」前，必须有一条本轮真实命令输出支撑；未跑就写「未验证」。
@@ -218,5 +243,5 @@ python -m app.cli ingest
 | A1 | 本文件命名为 `AGENTS.md`（DSH 自动注入名）。|
 | A2 | **已核实（2026-12-17）**：`data/index/articles.jsonl` 实测 3154 行 / 24 部，与 `corpus.db` 的 `count(*)`、`sqlite .cli stats` 三处一致；`config.yaml` 的 `corpus.expected_total: 1260` **仅校验民法典**，不代表全库规模，勿据此写论文数据表。`docs/specs` 中「11 部 2688 条」「26 部」等旧口径均已被 3154 条取代。 | 引用语料规模一律写 3154 条 / 24 部，并注明实测来源 |
 | A3 | `config.yaml` 中「其他队友正拿这份索引跑对照实验」属并行期注释，当前是否仍成立未知。 | 决定能否重建共享索引（§10 已按最保守处理） |
-| A4 | 交接文档称「22 个本地 commit 未 push」，远端状态本轮未核实。 | 涉及交付/备份时需先 `git status`/`git log` 确认 |
-| A5 | 仓库无根级 `AGENTS.md`、无 `dsh.md`；`.codeartsdoer/AGENTS.md` 仅 9 行语言上下文，本文件与其不冲突、保留不动。 | 无 |
+| A4 | 2026-12-28 核对时，`main` 与 `origin/main` 均为 `e1251c4`。本地写作复核分支 `thesis/local-review-20261228` 基于迁移包和远端开发分支共有的 `523393d`，另有未提交改动。见 [本地交接](docs/specs/2026-12-28-交接文档.md)。 | 涉及交付或备份时重新核对 Git 状态，注意 docs、reports、论文及索引不随 Git 同步 |
+| A5 | 本文件位于仓库根目录，`.codeartsdoer/AGENTS.md` 保留原样。 | 无 |

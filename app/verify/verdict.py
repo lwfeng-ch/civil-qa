@@ -115,6 +115,11 @@ class VerdictResult:
     #: `threshold / claims_total / claims_with_citation / findings`，是「标定误报率」
     #: 的唯一数据来源——此前这些信息只存在于打回路径的 `feedback` 文本里。
     support_report: dict = field(default_factory=dict)
+    fact_number_count: int = 0
+    source_number_count: int = 0
+    money_number_count: int = 0
+    omitted_basis: list[str] = field(default_factory=list)
+    issue_review: dict = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -653,6 +658,9 @@ class Verifier:
         # `tests/test_refs_semantics.py` 有合成断言「6 条 ok + 1 条悬空 → refs:7 且 pass」。
         # 真正的超限打回写的是下方门控的 `too_many_refs:N`，两者不可混用。
         res.checks.append(f"refs:{len(report.checks)}")
+        res.fact_number_count = report.fact_number_count
+        res.source_number_count = report.source_number_count
+        res.money_number_count = report.money_number_count
 
         if report.blocking:
             res.step = "anchor_blocking"
@@ -677,6 +685,12 @@ class Verifier:
             res.answer = answer
 
         from ..answer_quality import enabled as quality_enabled
+        if report.money_error:
+            res.step = "number_anchor"
+            res.feedback = report.money_error
+            res.missing_numbers = list(report.missing_numbers)
+            res.checks.extend(["amount_unverified", "number_anchor_failed"])
+            return res
         amount_check = self.cfg.number_anchor and quality_enabled() and "定金" in (question or "")
         if amount_check and not report.ok and report.missing_numbers:
             from .amount import is_deposit_request

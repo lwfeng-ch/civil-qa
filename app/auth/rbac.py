@@ -128,6 +128,7 @@ MENU_SPEC: tuple[tuple[str, str, str, str, str], ...] = (
     ("问答与质量", "/admin/bench", "单次作答", "admin.bench", ""),
     ("问答与质量", "/admin/retrieval", "法条检索", "admin.retrieval", ""),
     ("问答与质量", "/admin/corpus", "法条浏览", "admin.corpus", ""),
+    ("问答与质量", "/admin/feedback", "反馈审阅", "admin.feedback", ""),
     ("问答与质量", "/admin/eval", "质量评测", "admin.eval", "跑批"),
     ("问答与质量", "/admin/traces", "作答记录", "admin.traces", ""),
     ("问答与质量", "/admin/settings", "参数设置", "admin.config.read", "改配置"),

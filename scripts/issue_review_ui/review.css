@@ -1,0 +1,62 @@
+* { box-sizing: border-box }
+:root { color-scheme: light dark; --paper:#fff; --wash:#f3f5f2; --ink:#14251f; --muted:#4d615a; --line:#ced9d3; --accent:#1a5947; --active:#e4f1ea; --danger:#9c341b }
+@media(prefers-color-scheme:dark) {
+  :root { --paper:#182422; --wash:#0f1917; --ink:#f3f8f6; --muted:#c4d8cf; --line:#425951; --accent:#a5dfca; --active:#28473b; --danger:#ffb29d }
+}
+body { margin:0; font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--wash) }
+header, nav, .tools, .actions, .progress { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+header { background:var(--paper); padding:17px max(4vw,calc(50vw - 610px)); justify-content:space-between; border-bottom:1px solid var(--line) }
+h1 { margin:0; font-size:20px; font-weight:650 }
+h1 span { margin-left:10px; color:var(--muted); font-weight:500; font-size:15px }
+h2 { font-size:17px; margin:0 0 10px; color:var(--accent) }
+main { width:min(92vw,1220px); margin:24px auto }
+button, select, textarea { font:inherit; color:inherit; background:var(--paper); border:1px solid var(--line); border-radius:8px; padding:8px 14px; min-height:42px }
+button,select,summary,label:has(input) { cursor:pointer; touch-action:manipulation }
+button:hover:not(:disabled),select:hover { border-color:var(--accent) }
+button:disabled { opacity:.5; cursor:default }
+.primary { color:var(--paper); background:var(--accent); border-color:var(--accent); font-weight:600 }
+button:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+h2:focus { outline:0 }
+nav,.tools,.progress,.hint,.notice,.actions,details p { font-size:14px; color:var(--muted) }
+progress { accent-color:var(--accent); height:10px; width:120px }
+.progress { margin-left:auto }
+.notice { padding:10px 0; min-height:42px }
+.notice.error, .invalid { color:var(--danger) }
+.layout { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(350px,1fr); gap:22px; align-items:start }
+article,aside { min-width:0; padding:clamp(18px,2.6vw,36px); background:var(--paper); border:1px solid var(--line); border-radius:16px }
+article { max-height:calc(100dvh - 48px); overflow:auto; position:sticky; top:20px }
+.prose { white-space:pre-wrap; font-size:16px; line-height:1.96; overflow-wrap:anywhere }
+#question { padding-bottom:22px; margin-bottom:22px; border-bottom:1px solid var(--line); font-weight:600 }
+details { margin-bottom:20px; background:var(--wash); padding:10px 14px; border-radius:8px }
+summary { color:var(--accent); font-size:14px; font-weight:600 }
+#context { margin-top:12px; font-size:14px }
+fieldset { border:0; padding:0; margin:0 0 18px; min-inline-size:0 }
+legend,.label { font-weight:600; margin:0 0 7px; padding:0; display:block }
+.options { display:flex; gap:7px; flex-wrap:wrap }
+.options label { display:flex; align-items:center; gap:6px; min-height:40px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); font-size:14px }
+.options label:has(input:checked) { color:var(--accent); background:var(--active); border-color:var(--accent) }
+.options input { margin:0; accent-color:var(--accent); width:15px; height:15px }
+textarea { width:100%; resize:vertical; min-height:110px; font-size:16px }
+textarea.invalid { border-color:var(--danger) }
+.actions { justify-content:space-between; margin-top:12px }
+.hint { margin:18px 0 0 }
+@media(max-width:850px){
+  .layout { grid-template-columns:100%; gap:14px }
+  article { position:static; max-height:none }
+  main { margin:14px auto }
+  header { padding:12px 4vw }
+  button,select { padding:8px 10px }
+  .progress { margin-left:0 }
+}
+@media(max-width:480px){
+  .tools { display:grid; width:100%; grid-template-columns:1fr 1fr 1.1fr; gap:6px }
+  .tools button { padding-inline:3px; font-size:13px }
+  nav { gap:6px }
+  nav>label { display:none }
+  .progress { margin-left:auto; gap:4px }
+  progress { width:52px }
+  .prose { font-size:15px }
+  main { width:94vw }
+  article,aside { padding:16px }
+  .options label { min-height:44px }
+}

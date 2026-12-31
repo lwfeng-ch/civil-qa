@@ -4,7 +4,7 @@
 断言的是状态码、响应体形状与审计行——这些是运维/前端真正依赖的东西。
 
 隔离纪律（沿用 tests/conftest.py 的既有做法）：
-- `CIVIL_QA_AUTH_DB` 已指向 `tests/_tmp/auth-<pid>.db`；
+- `CIVIL_QA_AUTH_DB` 默认指向 `tests/_tmp/auth-<pid>-<本轮随机标识>.db`。
 - 注册类用例会新建账号，因此**不得**复用 session 级 `admin_client` 去注册，
   否则用例之间会因用户名冲突互相影响。需要新身份的用例一律自建 `TestClient`。
 """

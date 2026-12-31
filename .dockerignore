@@ -44,6 +44,10 @@ data/eval/
 # ---------- 索引与运行产物：可由语料重建，且体积大 ----------
 data/index/
 data/index.backup-*/
+data/local-hybrid/
+civilqa-web-build/
+pytest-of-*/
+jieba.cache
 logs/
 tests/_tmp/
 .pytest-tmp/
@@ -68,6 +72,7 @@ node_modules/
 
 # ---------- 大而无用的文档/报告（不进运行时镜像） ----------
 reports/
+论文/
 参考资料/
 *.docx
 

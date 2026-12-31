@@ -1,24 +1,33 @@
 <script setup>
-/**
- * 检索调试。
- *
- * 信息层级（改造前「编章先验」与「章级线索」是两张并列小卡：一张只有三五条条形，
- * 一张只有几个 tag，各自都撑不起一张卡，读者还要来回看才知道它们在说同一件事）：
- *   ① 输入卡：查询 + Top-K + 示例 chip；
- *   ② 一张「查询理解」卡，左栏编先验（软加权），右栏章级线索（×1.12）+ 口径说明；
- *   ③ 召回明细表：得分条 + 来源 tag + 特征折叠进 title，宽表走 .table-scroll 兜底；
- *   ④ 点行开抽屉看原文，抽屉头部给「编 / 章 / 节」的层级路径。
- */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, inject, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuth } from '../useAuth'
 import { api, fmtPct } from '../api'
 
-const query = ref('房东不退押金怎么办？')
+const auth = useAuth()
+const router = useRouter()
+const session = inject('adminDebugSession')
+const query = ref(session.value?.question || '房东不退押金怎么办？')
 const topK = ref(10)
 const diag = ref(null)
+const submitted = ref(null)
 const loading = ref(false)
 const err = ref('')
+const dialog = ref(null)
+const detailId = ref('')
 const detail = ref(null)
 const detailErr = ref('')
+let detailRequest = 0
+
+const validK = computed(() => Number.isInteger(topK.value) && topK.value >= 3 && topK.value <= 30)
+const changed = computed(() => submitted.value &&
+  (query.value.trim() !== submitted.value.query || topK.value !== submitted.value.topK))
+function toBench() {
+  const q = query.value.trim()
+  if (!q || !auth.has('admin.bench') || loading.value) return
+  session.value = { ...session.value, question: q }
+  router.push('/admin/bench')
+}
 
 const examples = [
   '房东不退押金怎么办？',
@@ -62,69 +71,79 @@ const chapterScores = computed(() => {
 })
 
 async function run() {
-  if (!query.value.trim() || loading.value) return
+  const q = query.value.trim()
+  if (!q || !validK.value || loading.value) return
   loading.value = true
+  submitted.value = { query: q, topK: topK.value }
   err.value = ''
+  diag.value = null
   try {
-    diag.value = await api.retrieval(query.value.trim(), topK.value)
+    diag.value = await api.retrieval(q, topK.value)
   } catch (e) {
-    err.value = e.message
-    diag.value = null
+    err.value = e.message || '检索未完成'
   } finally {
     loading.value = false
   }
 }
 
 async function openArticle(id) {
+  const request = ++detailRequest
+  detailId.value = id
+  detail.value = null
   detailErr.value = ''
+  if (!dialog.value.open) dialog.value.showModal()
   try {
-    detail.value = await api.article(id)
+    const data = await api.article(id)
+    if (request !== detailRequest) return
+    if (data?.id !== id) throw new Error('返回的条号与所选条文不一致。')
+    detail.value = data
   } catch (e) {
-    detailErr.value = e.message
+    if (request === detailRequest) detailErr.value = e.message || '条文读取失败'
   }
 }
 
-onMounted(run)
+function closeArticle() {
+  detailRequest++
+  dialog.value.close()
+}
+onBeforeUnmount(() => { detailRequest++ })
 </script>
 
 <template>
-  <!-- ① 输入卡 -->
-  <div class="card">
-    <div class="row wrap" style="align-items: flex-end">
-      <div style="flex: 1 1 260px; min-width: 0">
-        <label class="field" for="rt-q">检索查询</label>
-        <input id="rt-q" v-model="query" class="input" @keydown.enter="run" />
-      </div>
-      <div style="flex: 0 0 auto; width: 110px">
-        <label class="field" for="rt-k">Top-K</label>
-        <input id="rt-k" v-model.number="topK" type="number" min="3" max="30" class="input" />
-      </div>
-      <button class="btn primary" :disabled="loading || !query.trim()" @click="run">
+  <form class="card retrieval-form" @submit.prevent="run">
+    <div class="inputs">
+      <label>检索查询
+        <input id="rt-q" v-model="query" class="input" type="search" :disabled="loading" required />
+      </label>
+      <label>条数上限 Top-K
+        <input id="rt-k" v-model.number="topK" type="number" min="3" max="30" step="1" required
+          class="input" :disabled="loading" :aria-invalid="!validK" :aria-describedby="validK ? undefined : 'k-error'" />
+      </label>
+      <button class="btn primary" :disabled="loading || !query.trim() || !validK" type="submit">
         {{ loading ? '检索中…' : '执行检索' }}
       </button>
     </div>
-
-    <div class="chip-list" style="margin-top: var(--sp-2)">
-      <button v-for="ex in examples" :key="ex" class="chip" @click="query = ex; run()">{{ ex }}</button>
+    <p v-if="!validK" id="k-error" class="field-hint err-text" role="alert">条数上限须为 3 到 30 之间的整数。</p>
+    <div class="examples">
+      <div class="chip-list" role="group" aria-label="填入示例">
+        <button v-for="ex in examples" :key="ex" type="button" class="chip" :disabled="loading" @click="query = ex">{{ ex }}</button>
+      </div>
+      <button v-if="auth.has('admin.bench')" type="button" class="btn sm" :disabled="loading || !query.trim()" @click="toBench">
+        {{ session?.bench ? '带回单次作答' : '用此题作答' }}
+      </button>
     </div>
-
-    <div v-if="err" class="state-err" role="alert" style="margin-top: var(--sp-3)">
-      <span class="strong">检索失败</span>
-      <span class="small">{{ err }}</span>
-    </div>
-  </div>
-
-  <div v-if="loading && !diag" class="card" style="margin-top: var(--sp-3)">
-    <div class="empty sm">正在做查询理解与召回…</div>
-  </div>
+    <div v-if="err" class="state-err" role="alert">检索失败 · {{ err }}</div>
+    <p v-if="loading" class="small muted" role="status">正在分析问题并查找法条…</p>
+    <p v-else-if="diag && changed" class="banner info" role="status">
+      输入已修改。下方仍为「{{ submitted.query }}」的结果，条数上限 {{ submitted.topK }}。
+    </p>
+  </form>
 
   <template v-if="diag">
-    <!-- ② 查询理解：先验与章线索是同一件事的两半，合成一张卡 -->
-    <div class="card tight" style="margin-top: var(--sp-3)">
-      <div class="card-head">
-        查询理解
-        <span class="hint">编码先验 · 章级线索 · 只加权不过滤</span>
-      </div>
+    <details v-if="diag.intent" class="card interpretation">
+      <summary>查询理解
+        <span>{{ [diag.intent.domains?.[0]?.name, diag.intent.chapters?.[0]].filter(Boolean).join(' · ') || '未识别出编章' }}</span>
+      </summary>
       <div class="card-body">
         <div class="split even">
           <!-- 左：编先验 -->
@@ -167,7 +186,7 @@ onMounted(run)
 
           <!-- 右：章级线索 -->
           <div>
-            <div class="card-sub">章级线索（命中后 ×1.12）</div>
+            <div class="card-sub">章级线索</div>
             <div v-if="!chapterScores.length" class="empty sm">本次未命中任何章。</div>
             <template v-else>
               <div v-for="c in chapterScores" :key="c.name" class="meter-row">
@@ -188,122 +207,120 @@ onMounted(run)
             </template>
             <div class="divider"></div>
             <div class="small dim" style="line-height: 1.9">
-              编的粒度不够细：同一编内「租赁合同」与「融资租赁合同」措辞高度相似。
-              章级线索只用于加权，不做过滤——跨章问题一旦硬过滤就会漏召回。
+              章级线索用于调整检索权重，跨章结果仍可入选。
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </details>
 
-    <!-- ③ 召回明细 -->
-    <div class="card tight" style="margin-top: var(--sp-3)">
-      <div class="card-head">
-        召回明细
-        <span class="hint">{{ diag.hits.length }} 条 · RRF 融合 + 元数据先验 · 点行看原文</span>
-      </div>
-      <div v-if="!diag.hits.length" class="empty">
-        这次查询没有召回任何条文。把问题写得更具体一点，或调大 Top-K 再看。
-      </div>
-      <div v-else class="table-scroll">
-        <table class="table">
-          <caption>得分条按本批次最大值归一，只表示相对强弱，不跨批次可比</caption>
-          <thead>
-            <tr>
-              <th class="num" style="width: 46px">#</th>
-              <th style="width: 150px">条文</th>
-              <th style="width: 168px">得分</th>
-              <th style="width: 96px">来源</th>
-              <th>编 / 章</th>
-              <th style="width: 96px">特征</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="h in diag.hits"
-              :key="h.id"
-              class="rowlink"
-              tabindex="0"
-              @click="openArticle(h.id)"
-              @keydown.enter="openArticle(h.id)"
-            >
-              <td class="num mono dim">{{ h.rank }}</td>
-              <!-- id 形如《劳动合同法》#第12条：拆成「法名」+「条号」两段读，
-                   不再假设所有命中都来自民法典（语料里有 20+ 部单行法）。 -->
-              <td class="strong small">
-                <div class="mono">{{ articleLaw(h.id) }}</div>
-                <div class="mono">{{ articleNo(h.id) }}</div>
-              </td>
-              <td>
-                <div class="meter">
-                  <div class="bar-track">
-                    <div class="bar-fill" :style="{ width: barPct(h.score) + '%' }"></div>
-                  </div>
-                  <span class="val">{{ h.score.toFixed(4) }}</span>
-                </div>
-              </td>
-              <td>
-                <span class="tag" :class="h.source === 'article_no' ? 'accent' : 'neutral'">{{ h.source }}</span>
-              </td>
-              <td class="small">
-                <template v-if="h.part">{{ h.part }}<span class="dim"> / </span></template>{{ h.chapter || '—' }}
-              </td>
-              <td class="mono xsmall dim" :title="JSON.stringify(h.features, null, 2)">
-                <span aria-hidden="true">悬停看</span>
-                <span class="sr-only">特征明细：{{ JSON.stringify(h.features) }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <section class="card results">
+      <header>
+        <h2>检索结果 · {{ diag.hits.length }} 条</h2>
+        <span class="small dim">得分条按本次最低与最高分缩放，仅供本次比较</span>
+      </header>
+      <p v-if="!diag.hits.length" class="empty sm">未找到相关条文。请补充关键词或调大条数上限。</p>
+      <ol v-else>
+        <li v-for="h in diag.hits" :key="h.id">
+          <div class="hit">
+            <button type="button" class="hit-open" :aria-label="'查看' + h.id + '原文'" @click="openArticle(h.id)">
+              <span class="rank">{{ h.rank }}</span>
+              <span class="hit-text">
+                <strong>{{ articleLaw(h.id) }}{{ articleNo(h.id) }}</strong>
+                <span v-if="h.part || h.chapter" class="small dim">{{ [h.part, h.chapter].filter(Boolean).join(' / ') }}</span>
+                <span v-if="h.text" class="snippet">{{ h.text }}</span>
+              </span>
+            </button>
+            <div class="metrics">
+              <span class="tag neutral">{{ h.source }}</span>
+              <div class="meter">
+                <div class="bar-track"><div class="bar-fill" :style="{ width: barPct(h.score) + '%' }"></div></div>
+                <span class="val">{{ h.score.toFixed(4) }}</span>
+              </div>
+            </div>
+          </div>
+          <details v-if="h.features && Object.keys(h.features).length" class="hit-features">
+            <summary>查看检索特征</summary>
+            <pre class="pre">{{ JSON.stringify(h.features, null, 2) }}</pre>
+          </details>
+        </li>
+      </ol>
+    </section>
   </template>
 
-  <!-- ④ 原文抽屉 -->
-  <div v-if="detail" class="drawer-mask" @click="detail = null"></div>
-  <div v-if="detail" class="drawer" role="dialog" aria-modal="true" :aria-label="`条文 ${detail.id}`">
+  <dialog ref="dialog" class="drawer retrieval-article" aria-modal="true" :aria-label="'条文 ' + detailId"
+    @cancel.prevent="closeArticle" @click.self="closeArticle">
     <div class="dh">
-      <div style="min-width: 0">
-        <div class="strong">《{{ detail.law || detail.law_abbr || '民法典' }}》{{ detail.article_no_cn }}</div>
-        <!-- 面包屑式层级路径：编 / 章 / 节，一眼看出这条在法典里的位置 -->
-        <div class="small dim crumb-path">
-          <span v-if="detail.part">{{ detail.part }}</span>
-          <span v-if="detail.part" class="ph-sep">/</span>
-          <span>{{ detail.chapter || '—' }}</span>
-          <template v-if="detail.section">
-            <span class="ph-sep">/</span>
-            <span>{{ detail.section }}</span>
-          </template>
-        </div>
+      <div>
+        <strong>{{ detailId.replace('#', '') }}</strong>
+        <p v-if="detail" class="small dim">{{ [detail.part, detail.chapter, detail.section].filter(Boolean).join(' / ') }}</p>
       </div>
-      <button class="btn sm ghost" @click="detail = null">关闭</button>
+      <button type="button" class="btn sm" autofocus @click="closeArticle">关闭</button>
     </div>
-    <div class="db">
-      <div class="answer">{{ detail.text }}</div>
+    <div v-if="detail" class="db" tabindex="0" aria-label="条文原文与效力信息">
+      <div class="law-text">{{ detail.text }}</div>
       <div class="divider"></div>
       <div class="kv">
-        <span class="k">条号</span><span class="v mono">{{ detail.article_no_cn }}（{{ detail.article_no }}）</span>
-        <span class="k">字数</span><span class="v mono">{{ detail.char_len }}</span>
+        <span class="k">法律</span><span class="v">{{ detail.law || detail.law_abbr }}</span>
+        <span class="k">条号</span><span class="v">{{ detail.article_no_cn }}（{{ detail.article_no }}）</span>
+        <span class="k">字数</span><span class="v">{{ detail.char_len }}</span>
         <span class="k">效力</span><span class="v">{{ detail.status }} · {{ detail.effective_date }}</span>
         <span class="k">来源文件</span><span class="v mono small">{{ detail.source_file }}</span>
       </div>
     </div>
-  </div>
-
-  <div v-if="detailErr" class="state-err" role="alert" style="margin-top: var(--sp-3)">
-    <span class="strong">条文读取失败</span>
-    <span class="small">{{ detailErr }}</span>
-  </div>
+    <div v-else-if="detailErr" class="db state-err" role="alert">
+      条文读取失败 · {{ detailErr }}
+      <button type="button" class="btn sm" @click="openArticle(detailId)">重试</button>
+    </div>
+    <div v-else class="db muted" role="status">正在读取法条原文…</div>
+  </dialog>
 </template>
 
 <style scoped>
-/* 只做版式，零色值 */
-.crumb-path {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  flex-wrap: wrap;
-  margin-top: 4px;
-  line-height: 1.7;
+.inputs { display: grid; grid-template-columns: minmax(0, 1fr) 122px auto; align-items: end; gap: 12px; }
+.inputs label { display: grid; gap: 6px; font-size: 14px; }
+.inputs .btn { min-height: 42px; }
+.examples, .results header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.examples { margin-top: 16px; }
+.chip-list { flex: 1 1 580px; }
+.chip { min-height: 32px; padding: 6px 12px; font-size: 13px; text-align: left; }
+.retrieval-form :is(.banner, .state-err, p) { margin-top: 12px; }
+.interpretation { padding-block: 0; }
+summary { cursor: pointer; color: var(--accent); }
+.interpretation > summary { padding: 16px 0; color: var(--text); }
+.interpretation > summary span { margin-left: 10px; color: var(--dim); font-size: 14px; }
+.interpretation .card-body { padding: 6px 0 20px; }
+.interpretation .tag { white-space: normal; }
+.results h2 { font-size: 18px; font-weight: 500; }
+.results ol { margin-top: 12px; list-style: none; }
+.results li { padding: 10px 0; }
+.results li + li { border-top: 1px solid var(--line-soft); }
+.hit { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 180px; gap: 8px 24px; }
+.hit-open { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; align-items: start; text-align: left; background: transparent; color: var(--text); padding: 8px 0; border: 0; cursor: pointer; font: inherit; }
+.hit-open strong { font-weight: 550; color: var(--accent); }
+.hit-open:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.hit-open .rank { font-size: 13px; color: var(--dim); line-height: 26px; border-radius: 50%; background: var(--panel-2); text-align: center; }
+.hit-text .small { margin-left: 10px; }
+.snippet { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 14px; margin-top: 4px; }
+.metrics { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.metrics .tag { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.metrics .meter { width: 100%; }
+.hit-features { margin-left: 38px; font-size: 13px; }
+.hit-features summary { width: fit-content; padding: 6px 0; }
+.retrieval-article:not([open]) { display: none; }
+.retrieval-article { margin: 0 0 0 auto; min-height: 100dvh; max-height: 100dvh; max-width: 100%; padding: 0; border: 0; color: var(--text); }
+.retrieval-article::backdrop { background: var(--mask); }
+.retrieval-article .dh { overflow-wrap: anywhere; }
+.retrieval-article .db { overscroll-behavior: contain; }
+.retrieval-article .law-text { white-space: pre-wrap; }
+@media (max-width: 720px) {
+  .inputs { grid-template-columns: minmax(0, 1fr) auto; }
+  .inputs label:first-child { grid-column: 1 / -1; }
+  .inputs .input { font-size: 16px; }
+  .hit { grid-template-columns: minmax(0, 1fr); }
+  .hit-text .small { display: block; margin: 2px 0; }
+  .metrics { display: flex; margin-left: 38px; flex-wrap: wrap; align-items: center; }
+  .metrics .meter { flex: 1 0 105px; }
+  .retrieval-article { inset: auto 0 0; width: 100%; min-height: 0; height: 85dvh; border-radius: 20px 20px 0 0; }
 }
 </style>

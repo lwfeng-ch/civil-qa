@@ -8,7 +8,8 @@
  *   2. 结果条数、当前窗口、是否在自动刷新都收进 .hint，筛选一变就能确认「我筛的是什么」；
  *   3. 行渲染交给 components/TraceRow.vue，避免与「最近链路」「本会话链路」三份模板漂移。
  */
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onUnmounted, reactive, ref } from 'vue'
+import MonitorGate from '../components/MonitorGate.vue'
 import { useRouter } from 'vue-router'
 import { monitor } from '../api'
 import TraceRow from '../components/TraceRow.vue'
@@ -68,8 +69,11 @@ const filterHint = computed(() => {
   return parts.join(' · ')
 })
 
+let requestVersion = 0
 async function load(opts = {}) {
   const { silent = false } = opts
+  if (silent && loading.value) return
+  const version = ++requestVersion
   if (!silent) loading.value = true
   err.value = ''
   try {
@@ -81,13 +85,14 @@ async function load(opts = {}) {
       limit: SIZE,
       offset: page.value * SIZE
     })
+    if (version !== requestVersion) return
     rows.value = data.items || []
     total.value = data.total || 0
     once.value = true
   } catch (e) {
-    err.value = e.message
+    if (version === requestVersion) err.value = e.message
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -120,11 +125,11 @@ function toggleAuto() {
   if (auto.value) timer = setInterval(() => load({ silent: true }), 5000)
 }
 
-onMounted(load)
-onUnmounted(() => { if (timer) clearInterval(timer) })
+onUnmounted(() => { requestVersion++; if (timer) clearInterval(timer) })
 </script>
 
 <template>
+  <MonitorGate @ready="load">
   <div class="card tight filter-card">
     <div class="filter-bar">
       <div class="seg" role="group" aria-label="时间范围">
@@ -218,6 +223,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <button class="btn sm" :disabled="(page + 1) * SIZE >= total" @click="go(1)">下一页</button>
     </div>
   </div>
+  </MonitorGate>
 </template>
 
 <style scoped>

@@ -19,11 +19,13 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Callable
 
 from .config import Config
 from .judge import JudgeResult, judge, must_not_kind, summarize
+from .security.pii import mask
 from .verify.verdict import strip_ref_tags
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -114,8 +116,41 @@ def run_eval(
     return {"rows": rows, "summary": summary}
 
 
+EXPERIMENT_OPTIONS = (
+    "CIVIL_QA_TURN_EVIDENCE", "CIVIL_QA_BASIS_RETRY", "CIVIL_QA_ANSWER_SHAPE",
+    "CIVIL_QA_RANKED_BRIEF", "CIVIL_QA_MONEY_FORMAT", "CIVIL_QA_MONEY_CONFLICT",
+    "CIVIL_QA_ISSUE_GUIDE", "CIVIL_QA_ISSUE_CHECK", "CIVIL_QA_ISSUE_PARAGRAPH",
+    "CIVIL_QA_ISSUE_MIXED",
+)
+
+
+def experiment_flags() -> dict[str, bool]:
+    """Share the exact opt-in settings between the run fingerprint and its records."""
+    from .loop.protocol import fair_prompt_enabled
+
+    names = (*EXPERIMENT_OPTIONS, "CIVIL_QA_FOCUSED", "CIVIL_QA_GROUNDED", "CIVIL_QA_EVENT_YEARS")
+    flags = {key: os.getenv(key) == "1" for key in names}
+    flags["CIVIL_QA_FAIR"] = fair_prompt_enabled()
+    return flags
+
+
 def evaluate_item(it, engine, kind, trace_dir, stop_on_error):
     """共用逐题执行与判定。禁止项口径由完整题集决定。"""
+    flags = experiment_flags()
+    archive = flags["CIVIL_QA_TURN_EVIDENCE"]
+    deliveries = []
+
+    def run_turn(question, **kwargs):
+        # 只存实际交付，不用未验收的 decision 草稿填补缺失。历史回填与判分仍使用原文。
+        if not archive:
+            return engine.run(question, **kwargs)
+        turn = dict(question=mask(question)[0], answer=None, status="error", citations=[])
+        deliveries.append(turn)
+        result = engine.run(question, **kwargs)
+        turn.update(answer=mask(result.answer or "")[0], status=result.status,
+                    citations=[c.article_id for c in result.citations])
+        return result
+
     try:
         # 多轮题必须真跑多轮。
         #
@@ -140,7 +175,7 @@ def evaluate_item(it, engine, kind, trace_dir, stop_on_error):
             last_answer = ""
             last_checks: list[str] = []
             for turn_q in turns:
-                res = engine.run(
+                res = run_turn(
                     turn_q,
                     history=history,
                     trace_kind="eval",
@@ -178,7 +213,7 @@ def evaluate_item(it, engine, kind, trace_dir, stop_on_error):
         else:
             # 评测跑分与真实问答共用 Engine，观测层按 kind=eval 单独归类，
             # 否则调参时「评测把线上指标带偏」会很难发现。
-            res = engine.run(
+            res = run_turn(
                 it.get("question") or "",
                 trace_kind="eval",
                 trace_dir=trace_dir,
@@ -244,6 +279,12 @@ def evaluate_item(it, engine, kind, trace_dir, stop_on_error):
         "checks": list(checks),
         "answer": answer,
     }
+    if archive:
+        row["question"] = mask(row["question"])[0]
+        row["answer"] = mask(answer)[0]
+        row["turn_details"] = deliveries
+        row["all_turns_passed"] = status == "passed" and all(d["status"] == "passed" for d in deliveries)
+        row["experiment_flags"] = flags
     return row, jr
 
 

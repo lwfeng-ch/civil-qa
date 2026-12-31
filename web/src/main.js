@@ -1,5 +1,6 @@
 import { createApp, defineAsyncComponent } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
+import { internalReturnPath, workspaceEntry } from './api'
 import App from './App.vue'
 import './styles/index.css'
 
@@ -23,6 +24,7 @@ const Dashboard = defineAsyncComponent(() => import('./views/Dashboard.vue'))
 const Bench = defineAsyncComponent(() => import('./views/Bench.vue'))
 const Retrieval = defineAsyncComponent(() => import('./views/Retrieval.vue'))
 const Corpus = defineAsyncComponent(() => import('./views/Corpus.vue'))
+const Feedback = defineAsyncComponent(() => import('./views/Feedback.vue'))
 const Eval = defineAsyncComponent(() => import('./views/Eval.vue'))
 const Traces = defineAsyncComponent(() => import('./views/Traces.vue'))
 const Settings = defineAsyncComponent(() => import('./views/Settings.vue'))
@@ -74,6 +76,11 @@ const router = createRouter({
       path: '/admin/corpus',
       component: Corpus,
       meta: { title: '法条浏览', sub: '按编章筛选、全文查找与逐条核对', docTitle: '法条浏览', perm: 'admin.corpus' }
+    },
+    {
+      path: '/admin/feedback',
+      component: Feedback,
+      meta: { title: '反馈审阅', sub: '核对用户意见和原始答复，将采纳的问题整理为回归题', docTitle: '反馈审阅', perm: 'admin.feedback' }
     },
     {
       path: '/admin/eval',
@@ -170,7 +177,7 @@ router.beforeEach(async (to) => {
     // 已登录访问登录页时直接回控制台，避免「登录成功后又手动点回来」的空转
     if (to.path === '/admin/login' && !to.query.stay) {
       await loadAuth()
-      if (auth.isLoggedIn.value) return { path: '/admin/dashboard' }
+      if (auth.isLoggedIn.value) return internalReturnPath(to.query.next, workspaceEntry(auth))
     }
     return true
   }

@@ -1,0 +1,18 @@
+.chat-shell, .cite-panel {
+  --prose-max: 760px;
+  --glass: var(--panel);
+  --shine: var(--line-soft);
+  --app-icon: var(--accent-fill);
+  --icon-shadow: none;
+  font-family: var(--font-sans);
+  color: var(--text);
+}
+.chat-shell .jump-latest { align-self: center; flex: none; color: var(--accent); background: var(--panel); box-shadow: var(--shadow-2); margin: 2px auto 6px; min-height: 36px; }
+.chat-shell .answer-recovery { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); padding: 10px 12px; margin-top: 8px; background: var(--panel-2); border-radius: 12px; font-size: 13px; }
+.hist-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 16px 14px; }
+.hist-search input { flex: 1; width: 100%; min-width: 0; min-height: 42px; padding: 8px 12px; font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border-ctl); border-radius: 8px; }
+.hist-search input:focus-visible { border-color: var(--accent); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.chat-shell .send.send-stop { background: var(--panel-3); color: var(--text); border: 1px solid var(--border-ctl); }
+@media (max-width: 480px) {
+  .chat-shell .jump-latest, .chat-shell .retry-question { min-height: 40px; }
+}

@@ -70,7 +70,8 @@ def list_models() -> dict[str, Any]:
     cfg = _cfg()
     cur = cfg.llm
     return {
-        "presets": [p.to_public() for p in P.chat_presets()],
+        "presets": [dict(p.to_public(), base_url=p.base_url) for p in P.chat_presets()],
+        "server_key_base_url": cur.base_url.rstrip("/") if cur.api_key else "",
         # embedding 模型单列：换它会要求重建索引，不能与对话模型混在下拉里
         "embedding_presets": [p.to_public() for p in P.PRESETS if "embedding" in p.tags],
         "current": {
@@ -115,12 +116,16 @@ def test_model(body: TestRequest, request: Request) -> dict[str, Any]:
 
     base_url = (body.base_url or "").strip()
     api_key = (body.api_key or "").strip()
-    if body.use_server_key:
-        api_key = cfg.llm.api_key or ""
-        if preset is not None:
-            base_url = preset.base_url
-    if not base_url and preset is not None:
+    if preset is not None:
+        if base_url and base_url.rstrip("/") != preset.base_url.rstrip("/"):
+            raise HTTPException(400, "预设服务地址不一致，请刷新模型目录。")
         base_url = preset.base_url
+        style = preset.api_style
+    if body.use_server_key:
+        if (not base_url or base_url.rstrip("/") != cfg.llm.base_url.rstrip("/")
+                or style != cfg.llm.api_style):
+            raise HTTPException(403, "服务密钥仅限当前配置的地址与接口类型。")
+        api_key = cfg.llm.api_key or ""
     if not base_url:
         raise HTTPException(400, "缺少 base_url（自定义模型必须提供）")
     if not base_url.startswith("https://"):
@@ -128,8 +133,6 @@ def test_model(body: TestRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(400, "base_url 必须是 https://，否则 API Key 会明文传输")
     if not api_key:
         raise HTTPException(400, "缺少 api_key（或选择使用服务级密钥）")
-    if preset is not None:
-        style = preset.api_style
 
     prompt = "只回答两个字：可用"
     t0 = time.time()
@@ -138,18 +141,19 @@ def test_model(body: TestRequest, request: Request) -> dict[str, Any]:
             text = _probe_gemini(base_url, body.model, api_key, prompt)
         else:
             text = _probe_openai(base_url, body.model, api_key, prompt)
+        if not isinstance(text, str) or not text.strip():
+            raise HTTPException(400, "服务未返回有效文本，请检查该模型的响应格式。")
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001  测试端点要把失败原因给人看，不是 500
-        # 注意：异常文本里可能带 url，但不会带 key（我们从不把 key 拼进 url）
-        raise HTTPException(400, f"连接失败：{type(e).__name__}: {str(e)[:300]}") from e
+    except Exception as e:  # 上游响应和异常文本可能回显请求数据。
+        raise HTTPException(400, f"连接失败，请核对端点和凭据（{type(e).__name__}）。") from None
     return {
         "ok": True,
         "provider": provider or (preset.provider if preset else "custom"),
         "api_style": style,
         "model": body.model,
         "latency_ms": int((time.time() - t0) * 1000),
-        "reply_preview": text[:60],
+        "reply_preview": text.replace(api_key, "[已隐去]")[:60],
     }
 
 

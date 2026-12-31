@@ -7,6 +7,8 @@ from __future__ import annotations
 import threading
 import time
 
+from ..chat.jobs import Cancelled
+
 # 视为「服务不可用」的错误前缀。OpenAIDriver 对 HTTP 4xx/5xx 与重试耗尽
 # 是**返回** Decision(valid=False)，不抛异常；只捕获异常会让 5xx 故障永不熔断。
 _UNAVAILABLE_PREFIXES = ("模型调用失败", "HTTP ", "响应非 JSON")
@@ -33,20 +35,24 @@ class Breaker:
         with self._lock:
             return self._state
 
-    def before(self) -> None:
+    def before(self) -> bool:
+        """Return whether this particular call acquired the half-open probe."""
         with self._lock:
             now = time.time()
             if self._state == "closed":
-                return
+                return False
             if self._state == "open":
                 if now - self._opened_at < self.cooldown_s:
                     raise ServiceDegraded("模型服务连续失败，已暂停调用")
                 self._state = "half_open"
-                self._probing = True
-                return
             if self._probing:
                 raise ServiceDegraded("模型服务恢复探测中")
             self._probing = True
+            return True
+
+    def abandon_probe(self) -> None:
+        with self._lock:
+            self._probing = False
 
     def record(self, ok: bool) -> None:
         with self._lock:
@@ -69,9 +75,13 @@ class BreakerDriver:
         self.breaker = breaker
 
     def decide(self, messages, runtime):
-        self.breaker.before()
+        probing = self.breaker.before()
         try:
             decision = self.inner.decide(messages, runtime)
+        except Cancelled:
+            if probing:
+                self.breaker.abandon_probe()
+            raise
         except Exception:
             self.breaker.record(False)
             raise

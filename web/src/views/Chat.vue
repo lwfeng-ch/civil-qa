@@ -2,9 +2,7 @@
 /**
  * 问答页 —— 面向提问者的主界面。
  *
- * 版式参照当代对话产品（ChatGPT / Claude）的几条做法，而不是"法律工具箱"：
- *   1. **空态是居中的、克制的欢迎区**：一行标题 + 一行说明 + 一个输入框。
- *      示例问题放在输入框下方做成 2 列小卡，不是占半屏的"1-2-1 编号卡阵列"。
+ *   1. 咨询工作区同时支持直接提问与案情草稿，示例只填入可编辑的输入框。
  *   2. **输入框是页面的主角**：圆角、带细阴影、内部有发送按钮，
  *      聚焦时轻微提亮而不是画一圈朱砂。空态时它居中，开聊后落到底部并吸底。
  *   3. **消息不是卡片**：用户消息是右对齐的药丸气泡；助手回答是**无边框正文**
@@ -16,7 +14,10 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, openStream, statusMeta, renderAnswer, fmtTime } from '../api'
+import { extractRefs, restoreRefs } from '../markdown'
 import { useTicker } from '../useAsync'
+import { cycleTheme } from '../useTheme'
+import CivilMark from '../components/CivilMark.vue'
 
 const route = useRoute()
 
@@ -27,19 +28,140 @@ const sessionId = ref(localStorage.getItem('civilqa_session') || '')
 const listEl = ref(null)
 const taEl = ref(null)
 const provider = ref('')
-const articles = ref(0)
+const articles = ref(null)
+let stream = null
+let sessionVersion = 0
+const followLatest = ref(true)
+const sessionDrafts = new Map()
+const composeMode = ref('direct')
+const correcting = ref(false)
+const caseFields = reactive({ facts: '', goal: '', materials: '' })
+const factsEl = ref(null)
+const goalEl = ref(null)
+const casePreview = computed(() => [
+  ['事情经过', caseFields.facts], ['想解决的问题', caseFields.goal], ['现有材料', caseFields.materials]
+].filter(([, value]) => value.trim()).map(([label, value]) => label + '\n' + value.trim()).join('\n\n'))
+const caseSubmission = computed(() => correcting.value && casePreview.value
+  ? '案情更正（请以本次信息为准）\n\n' + casePreview.value : casePreview.value)
+
+function savedDraft() {
+  return { mode: composeMode.value, direct: input.value, fields: { ...caseFields }, correcting: correcting.value }
+}
+
+function putDraft(draft) {
+  input.value = draft?.direct || ''
+  composeMode.value = draft?.mode || 'direct'
+  correcting.value = Boolean(draft?.correcting)
+  Object.assign(caseFields, { facts: '', goal: '', materials: '' }, draft?.fields)
+}
+
+function focusComposer() {
+  nextTick(() => (composeMode.value === 'case' ? factsEl.value : taEl.value)?.focus())
+}
+
+function changeMode(mode) {
+  composeMode.value = mode
+  focusComposer()
+}
+
+function chooseExample(example) {
+  const structured = composeMode.value === 'case'
+  const before = structured ? caseFields.goal : input.value
+  const after = !before.trim() ? example : before.includes(example) ? before : before + '\n' + example
+  if (structured) caseFields.goal = after
+  else input.value = after
+  nextTick(() => (structured ? goalEl.value : taEl.value)?.focus())
+}
+
+function followUp(index) {
+  const previous = messages.value[index - 1]
+  if (index < messages.value.length - 1 && previous?.role === 'user' && !input.value.trim()) {
+    const question = previous.content.replace(/\s+/g, ' ').trim()
+    input.value = '关于“' + question.slice(0, 90) + (question.length > 90 ? '…' : '') + '”，'
+  }
+  changeMode('direct')
+}
+
+function caseFromText(content) {
+  const fields = {}
+  const labels = { '事情经过': 'facts', '想解决的问题': 'goal', '现有材料': 'materials' }
+  const raw = content.replace(/^案情更正（请以本次信息为准）\n\n/, '')
+  if (!/^(事情经过|想解决的问题)\n/.test(raw)) return null
+  for (const part of raw.split(/\n\n(?=(?:事情经过|想解决的问题|现有材料)\n)/)) {
+    const end = part.indexOf('\n')
+    const name = labels[part.slice(0, end)]
+    if (!name || Object.hasOwn(fields, name)) return null
+    fields[name] = part.slice(end + 1)
+  }
+  return fields
+}
+
+function editFacts(index) {
+  const original = messages.value[index - 1]
+  if (!original || casePreview.value) return
+  const fields = original.fields || caseFromText(original.content)
+  Object.assign(caseFields, { facts: '', goal: '', materials: '' }, fields || { facts: original.content })
+  correcting.value = true
+  changeMode('case')
+}
+
+function questionsAt(i) {
+  const previous = messages.value[i - 1]
+  if (previous?.role !== 'user') return []
+  const fields = previous.fields || caseFromText(previous.content)
+  const focus = fields ? fields.goal || '' : previous.content
+  const parts = focus.split(/[？?；;\n]+/).map(p => p.trim()).filter(Boolean)
+  return parts.length > 1 && parts.length <= 6 ? parts : []
+}
+
+function askAbout(part) {
+  const extra = '请结合前面的案情，单独说明“' + part + '”并列出直接依据。'
+  if (!input.value.includes(extra)) input.value = [input.value.trim(), extra].filter(Boolean).join('\n')
+  changeMode('direct')
+}
+
+function sessionText() {
+  const content = ['民事咨询记录', '根据本页当前内容导出。答复仅供参考，请核对原文并注意个人信息。']
+  for (const m of messages.value) {
+    if (m.role === 'user') {
+      content.push('【提问】', m.content)
+      continue
+    }
+    const label = m.status === 'give_up' ? '暂未作答' : m.status === 'interrupted' ? '已停止等待' : statusMeta(m.status).text
+    content.push('【答复】' + label, m.content ? answerText(m) : m.connectionNote || '本次未收到回答')
+    if (m.reviewNote) content.push('审阅说明\n' + m.reviewNote)
+  }
+  return content.join('\n\n')
+}
+
+function exportSession() {
+  const url = URL.createObjectURL(new Blob(['\uFEFF', sessionText()], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = '民事咨询记录.txt'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+function keepDraft() {
+  if (input.value.trim() || casePreview.value || composeMode.value === 'case') sessionDrafts.set(sessionId.value, savedDraft())
+  else sessionDrafts.delete(sessionId.value)
+}
 
 const { now, start: startClock, stop: stopClock } = useTicker(200)
 
 const examples = [
-  { t: '定金和订金有什么区别？', d: '合同订立 · 违约责任' },
-  { t: '房东不退押金怎么办？', d: '租赁合同 · 返还义务' },
-  { t: '楼上装修噪音扰民怎么办？', d: '相邻关系 · 侵权责任' },
-  { t: '借钱没写借条还能要回来吗？', d: '借款合同 · 证据' }
+  { t: '定金和订金有什么区别？', d: '合同订立 · 违约责任', icon: 'M5 3h10l4 4v14H5z M14 3v5h5 M9 12h6 M9 16h4' },
+  { t: '房东不退押金怎么办？', d: '租赁合同 · 返还义务', icon: 'M2 11l10-8 10 8 M5 9v12h5v-7h4v7h5V9' },
+  { t: '楼上装修噪音扰民怎么办？', d: '相邻关系 · 侵权责任', icon: 'M3 10v4 M7.5 6v12 M12 3v18 M16.5 8v8 M21 10v4' },
+  { t: '借钱没写借条还能要回来吗？', d: '借款合同 · 证据', icon: 'M3 6h16v5 M3 6l12-3v3 M3 6v14h16v-4 M21 11h-5a2.5 2.5 0 0 0 0 5h5z' }
 ]
 
 const isEmpty = computed(() => messages.value.length === 0)
-const canSend = computed(() => input.value.trim().length > 0 && !sending.value)
+const canSend = computed(() => !sending.value &&
+  (composeMode.value === 'case' ? Boolean(caseFields.facts.trim() || caseFields.goal.trim()) : Boolean(input.value.trim())))
 
 /* 验收层 step → 用户能读懂的一句话。
    step 取值来自 app/verify/verdict.py（pass / empty / no_answer / smalltalk /
@@ -56,7 +178,8 @@ const VERIFY_REASON = {
   no_citation: '回答没有标注依据的法条',
   chain_repair: '说的道理和被引用的法条对不上',
   chain_partial: '有些说法缺少法条依据',
-  support_gate: '结论缺少法条依据'
+  support_gate: '结论缺少法条依据',
+  issue_gap: '正在逐项核对分问与引文'
 }
 
 /* 从 checks 里取「已删除的悬空引用条数」（`dangling_stripped:N`）。
@@ -168,11 +291,12 @@ function elapsedOf(m) {
 
 /** 等待期告诉用户「此刻在等什么」——首字延迟里最重要的一行字。 */
 function waitingLabel(m) {
+  if (m.stopping) return '正在取消作答…'
   const last = (m.events || [])[m.events.length - 1]
   if (!last) return '正在准备…'
   if (last.name === 'start') return '正在理解你的问题…'
   if (last.name === 'intent') return '正在查找相关法条…'
-  if (last.name === 'verify') return '正在根据核对结果修改回答…'
+  if (last.name === 'verify') return last.data?.status === 'pass' ? '引用已核对，正在整理答复…' : '正在根据核对结果修改回答…'
   if (last.name === 'decision' && last.data?.tool === 'submit_answer') return '正在逐条核对引用的法条…'
   if (last.name === 'blocked' || last.name === 'gate_triggered') return '正在收尾…'
   return '正在继续查找…'
@@ -181,16 +305,97 @@ function waitingLabel(m) {
 /** 折叠状态下的一行摘要：最后一步动作 + 计时。 */
 function progressLine(m) {
   const last = (m.events || [])[m.events.length - 1]
-  const label = m.streaming ? waitingLabel(m) : (last ? describe(last).label : '已完成')
+  const label = m.streaming ? waitingLabel(m)
+    : m.status === 'interrupted' ? '已停止等待'
+      : m.status === 'error' ? '连接已结束' : (last ? describe(last).label : '已完成')
   return `${label} · ${elapsedOf(m).toFixed(0)}s`
 }
 
 const showSteps = (m) => m.streaming || (m.events && m.events.length > 0)
 
-async function scrollBottom() {
+function trackReading() {
+  const el = listEl.value
+  if (el) followLatest.value = el.scrollHeight - el.clientHeight - el.scrollTop <= 56
+}
+
+async function scrollBottom(force = false) {
+  if (force) followLatest.value = true
   await nextTick()
-  if (!listEl.value) return
+  if (!listEl.value || !followLatest.value) return
   listEl.value.scrollTop = listEl.value.scrollHeight
+}
+
+async function revealAnswer(item) {
+  await nextTick()
+  const el = listEl.value
+  if (messages.value[item.__index] !== item) return
+  const body = el?.querySelector?.(`[data-message-index="${item.__index}"]`)
+  if (!followLatest.value || !body?.getBoundingClientRect || !el.getBoundingClientRect) return
+  el.scrollTop += body.getBoundingClientRect().top - el.getBoundingClientRect().top - 20
+  trackReading()
+}
+
+function rememberSession(sid) {
+  if (typeof sid !== 'string' || !sid.trim()) return
+  sessionId.value = sid
+  try { localStorage.setItem('civilqa_session', sid) } catch { /* keep it for the current tab */ }
+}
+
+function pendingJob(sid, value) {
+  if (!sid) return ''
+  try {
+    const key = 'civilqa_pending_' + sid
+    if (value === null) window.sessionStorage?.removeItem(key)
+    else if (value) window.sessionStorage?.setItem(key, value)
+    return window.sessionStorage?.getItem(key) || ''
+  } catch { return '' }
+}
+
+async function stopWaiting() {
+  const item = messages.value.at(-1)
+  if (!sending.value || !item?.streaming || item.stopping) return
+  if (stream?.cancel) {
+    item.stopping = true
+    item.jobNote = '正在请求取消，等待服务确认…'
+    try {
+      await stream.cancel()
+    } catch {
+      item.stopping = false
+      item.jobNote = '尚未确认取消，仍在接收本次结果。可以稍后再试。'
+    }
+    return
+  }
+  sessionVersion++
+  stream?.close()
+  stream = null
+  if (item.status === 'running') {
+    item.status = 'interrupted'
+    item.connectionNote = '已停止接收本次回答。稍后可从历史会话查看服务器保存的结果。'
+  }
+  item.elapsed = item.elapsed || Math.max(0, (Date.now() - item.startedAt) / 1000)
+  item.streaming = false
+  sending.value = false
+  stopClock()
+  nextTick(() => taEl.value?.focus())
+}
+
+function canRecover(index) {
+  const question = messages.value[index - 1]
+  if (sending.value || question?.role !== 'user') return false
+  return question.fields ? !casePreview.value : !input.value.trim()
+}
+
+function restoreQuestion(index) {
+  if (!canRecover(index)) return
+  const original = messages.value[index - 1]
+  if (original.fields) {
+    Object.assign(caseFields, original.fields)
+    correcting.value = Boolean(original.correcting)
+    changeMode('case')
+  } else {
+    input.value = original.content
+    changeMode('direct')
+  }
 }
 
 /** 输入框随内容长高（最多 200px），这是对话产品的标准行为 */
@@ -200,39 +405,66 @@ function autoGrow() {
   el.style.height = 'auto'
   el.style.height = Math.min(el.scrollHeight, 200) + 'px'
 }
-watch(input, () => nextTick(autoGrow))
+watch([input, composeMode], () => nextTick(autoGrow))
 
 function send(text) {
-  const q = (text ?? input.value).trim()
-  if (!q || sending.value) return
-  input.value = ''
+  const structured = text === undefined && composeMode.value === 'case'
+  const q = (text ?? (structured ? caseSubmission.value : input.value)).trim()
+  if (!q || sending.value || (structured && !canSend.value)) return
+  const version = ++sessionVersion
+  sessionDrafts.delete(sessionId.value)
+  const fields = structured ? { ...caseFields } : null
+  const correction = structured && correcting.value
+  if (structured) {
+    correcting.value = false
+    Object.assign(caseFields, { facts: '', goal: '', materials: '' })
+    composeMode.value = 'direct'
+  } else input.value = ''
   sending.value = true
   startClock()
 
   messages.value.forEach(m => { if (m.role === 'assistant') m.showProcess = false })
-  messages.value.push({ role: 'user', content: q })
+  messages.value.push({ role: 'user', content: q, fields, correcting: correction })
 
-  const item = {
+  // 事件回调直接写 item，使用响应式对象让明细随每次事件更新，不依赖计时器刷新。
+  const item = reactive({
     role: 'assistant', content: '', citations: [], events: [],
     status: 'running', streaming: true, showProcess: false,
     message_id: null,
     startedAt: Date.now(), rounds: 0, tokens: 0, elapsed: 0, trace_id: ''
-  }
+  })
   messages.value.push(item)
   // 身份标：引用面板用它判断「当前显示的是不是这条回答的引用」。
   // 用 push 后的真实下标，避免与 v-for 的 i 漂移。
   item.__index = messages.value.length - 1
-  scrollBottom()
+  scrollBottom(true)
 
-  openStream(`/chat/stream?question=${encodeURIComponent(q)}&session_id=${sessionId.value}&mode=auto`, {
+  subscribeAnswer(item, version, { question: q, session_id: sessionId.value })
+}
+
+function subscribeAnswer(item, version, payload) {
+  stream = openStream(payload, {
+    onStart: (sid, id) => {
+      if (version !== sessionVersion) return
+      rememberSession(sid)
+      item.jobId = id
+      pendingJob(sid, id)
+    },
+    onReconnecting: () => {
+      if (version === sessionVersion && !item.stopping) item.jobNote = '连接中断，正在恢复原任务…'
+    },
     onEvent: (name, data) => {
-      if (name === 'row') return
+      if (version !== sessionVersion || name === 'row') return
+      if (!item.stopping) item.jobNote = ''
       item.events.push({ name, data })
       scrollBottom()
     },
     onResult: (data) => {
-      sessionId.value = data.session_id
-      localStorage.setItem('civilqa_session', data.session_id)
+      if (version !== sessionVersion) return
+      rememberSession(data.session_id)
+      pendingJob(sessionId.value, null)
+      item.jobNote = ''
+      delete item.connectionNote
       item.content = data.answer
       item.message_id = data.message_id || null
       item.citations = data.citations || []
@@ -241,35 +473,97 @@ function send(text) {
       item.tokens = data.tokens
       item.elapsed = data.elapsed_s
       item.trace_id = data.trace_id || ''
+      item.evidence = data.evidence_stats
       // 交付答案里被剥离的悬空引用（后端 `result.stripped`，仅 pass 时有值）。
       item.stripped = data.stripped || []
       // 默认展开：回答一到就把它自己的引用装进右侧面板，读者不用先点一次。
       // 这里**不移动焦点**——用户此刻多半还在输入框里，抢焦点会打断下一步操作。
       // 若用户此前主动折叠了面板，这里也不强行弹回（citeCollapsed 由用户掌控）。
-      if (item.citations.length) mountCites(item, item.citations[0].id || item.citations[0].article_id)
+      if (item.citations.length && (followLatest.value || !citeHasContext.value)) mountCites(item, item.citations[0].id || item.citations[0].article_id)
       // 零引用时必须把面板清掉：否则右侧还挂着上一条回答的引用，
       // 用户会以为「这条没有依据的回答」其实有 6 条依据（前端评审 2026-12-15）。
-      else closeCites(false)
+      else if (!item.citations.length && followLatest.value) closeCites(false)
       // 正文此刻才被 v-html 写入（onResult 之前答案是空的）。.ref-btn 的 .on
       // 是 syncAnswerRefs 用 DOM 直接 toggle 的，v-html 重写会把它清掉，
       // 因此挂载面板后补一次同步，保证「默认选中的首条」在正文里也是高亮的。
       nextTick(syncAnswerRefs)
-      scrollBottom()
+      revealAnswer(item)
     },
-    onError: (msg) => {
-      item.status = 'error'
-      item.content = `请求失败：${msg}`
+    onError: (msg, code) => {
+      if (version !== sessionVersion) return
+      item.jobNote = ''
+      item.canReconnect = code === 'disconnected' && Boolean(item.jobId)
+      if (item.jobId && !item.canReconnect) pendingJob(sessionId.value, null)
+      sessionVersion++
+      stream?.close()
+      stream = null
+      // 末尾的 done 丢失时，已经收到的完整回答仍可阅读。
+      if (item.status === 'running') {
+        if (followLatest.value || citePanel.value?.messageIndex === item.__index) closeCites(false)
+        item.status = code === 'cancelled' ? 'cancelled' : 'error'
+        item.connectionNote = msg || '连接中断，请稍后重试。'
+      }
       item.streaming = false
       sending.value = false
       stopClock()
     },
     onDone: () => {
+      if (version !== sessionVersion) return
+      sessionVersion++
+      stream = null
       item.streaming = false
       sending.value = false
       stopClock()
-      scrollBottom()
+      if (item.status === 'running') {
+        item.status = 'error'
+        item.connectionNote = '连接已结束，尚未收到完整回答。'
+      }
     }
   })
+}
+
+function resumeAnswer(item) {
+  if (sending.value || !item.jobId || messages.value.at(-1) !== item) return
+  item.status = 'running'
+  item.events = []
+  item.connectionNote = ''
+  item.jobNote = '正在恢复原任务…'
+  item.streaming = true
+  item.canReconnect = false
+  item.stopping = false
+  sending.value = true
+  startClock()
+  subscribeAnswer(item, ++sessionVersion, { job_id: item.jobId })
+}
+
+async function restorePending(sid, version) {
+  const id = pendingJob(sid)
+  if (!id || sending.value) return
+  try {
+    const snapshot = await api.job(id)
+    if (version !== sessionVersion || sessionId.value !== sid || sending.value) return
+    if (snapshot.session_id !== sid || ['failed', 'cancelled'].includes(snapshot.status)) {
+      pendingJob(sid, null)
+      return
+    }
+    if (snapshot.status === 'completed' && snapshot.message_id &&
+        messages.value.some(m => m.role === 'assistant' && m.message_id === snapshot.message_id)) {
+      await nextTick()
+      if (sessionVersion !== version || sessionId.value !== sid) return
+      if (!snapshot.delivered) await api.ackJob(id)
+      if (pendingJob(sid) !== id) return
+      pendingJob(sid, null)
+      return
+    }
+    messages.value.push({ role: 'user', content: snapshot.question || '继续接收上次提问的结果' })
+    const item = reactive({ role: 'assistant', __index: messages.value.length, jobId: id, content: '',
+      citations: [], events: [], startedAt: snapshot.created_at * 1000 || Date.now() })
+    messages.value.push(item)
+    resumeAnswer(item)
+    scrollBottom(true)
+  } catch (e) {
+    if ([404, 410].includes(e.status) && pendingJob(sid) === id) pendingJob(sid, null)
+  }
 }
 
 function onKeydown(e) {
@@ -289,15 +583,13 @@ function citeParts(raw) {
 
 /* ── 引用面板（问答与引用整合为同一页面的两栏）──
    设计要点：
-   - **默认展开**：回答一生成、只要带引用，右侧面板就自动出现并把首条设为当前项，
+   - **桌面默认展开**：回答一生成、只要带引用，右侧面板就自动出现并把首条设为当前项，
      读者不需要先点一次「查看引用」才知道有出处。正文同时收窄让位（≥1200px）。
    - **可折叠**：面板标题栏有折叠按钮；折叠 ≠ 关闭 —— 折叠后正文恢复原宽，
      但面板状态、当前选中项、已取到的条文全文都保留，再展开时原地还原。
      这也是为什么用 v-show 而不是 v-if：v-show 才能保住滚动位置与已加载内容。
-   - **会话内保持**：折叠状态存在组件内的 citeCollapsed，切会话不清零
-     （同一会话里反复提问时不会每答一次就弹回来）；刷新页面回到默认展开。
-     刻意不写 localStorage：默认展开是本页的**语义**，不该被上一次的临时折叠记住。
-   - **窄屏**（<1200px）退化为底部弹层；折叠即完全隐藏，正文不受遮挡。
+   - **会话内保持**：桌面端主动折叠后，后续追问保持折叠，切换会话时复位。
+   - **窄屏**（<1200px）默认收起，主动点击后显示底部弹层，避免遮挡新回答。
 
    焦点与键盘：展开时焦点移入当前条的折叠头；Esc 关闭并把焦点还给触发它的元素；
    面板内 ↑/↓ 切换、Home/End 到首末。 */
@@ -309,18 +601,55 @@ const citeBody = reactive({})    // id -> { loading, error, data }
    为什么不用 checks 里的 `dangling_stripped:N`：那个在打回轮也会写，
    拿它当「已交付答案删了几条」会算错（架构/前端评审 2026-12-15 一致结论）。 */
 const citeStripped = ref(0)
-/* 「复制条号」的临时反馈状态；无权限依赖，是匿名用户唯一的核对路径。 */
 const copiedId = ref('')
+const copyError = ref(false)
 let copiedTimer = null
 const citePanelEl = ref(null)
-const citeCloseEl = ref(null)
+const citeExpandEl = ref(null)
+const compactMedia = window.matchMedia?.('(max-width: 1199px)')
+const compact = ref(Boolean(compactMedia?.matches))
 let citeReturnEl = null          // 折叠/关闭后要归还焦点的元素
 
 // 有引用上下文（哪怕折叠了）就算「页面是两栏形态」
 const citeHasContext = computed(() => Boolean(citePanel.value))
 // 真的显示面板 = 有上下文且未折叠
 const citeOpen = computed(() => citeHasContext.value && !citeCollapsed.value)
-const citeItems = computed(() => citePanel.value?.items || [])
+const citeModal = computed(() => compact.value && citeOpen.value)
+
+function onCompactChange(e) {
+  compact.value = e.matches
+  if (!citeModal.value) return
+  if (histOpen.value) {
+    citeCollapsed.value = true
+    return
+  }
+  // 从常驻侧栏变为底部弹层时，焦点不能留在将要 inert 的背景中。
+  if (!citePanelEl.value?.contains?.(document.activeElement)) {
+    nextTick(() => citePanelEl.value?.querySelector('.cp-item.on .cp-trigger')?.focus())
+  }
+}
+// 在计算属性内读取 citeBody，面板才能在异步请求结束后显示全文或错误状态。
+const citeItems = computed(() => (citePanel.value?.items || []).map(citeOf))
+const relatedOnly = computed(() => citePanel.value?.status !== 'passed')
+const citeQuery = ref('')
+const keyword = computed(() => citeQuery.value.trim())
+// 只在实际取到的全文中逐字查找，不把摘要当作完整语料。输入不进入正则或 HTML。
+const matches = computed(() => {
+  const text = citeBody[citeActive.value]?.data?.text || ''
+  return keyword.value ? text.split(keyword.value) : [text]
+})
+const matchNumber = ref(0)
+watch([keyword, citeActive], () => { matchNumber.value = 0 }, { flush: 'sync' })
+
+// 只在用户主动定位时滚动，不移动搜索框焦点，也不把字面匹配当成结论的依据。
+function locateMatch(step) {
+  const count = matches.value.length - 1
+  if (!count) return
+  const start = matchNumber.value || (step < 0 ? 1 : 0)
+  matchNumber.value = ((start - 1 + step + count) % count) + 1
+  const marks = citePanelEl.value?.querySelectorAll('.cp-item.on .cp-law mark')
+  marks?.[matchNumber.value - 1]?.scrollIntoView({ block: 'center' })
+}
 
 /** 一条引用的完整展示数据：先用消息里已有的 snippet 兜底，再把 /api/article 的正文补进来。 */
 function citeOf(c) {
@@ -329,7 +658,7 @@ function citeOf(c) {
   const body = citeBody[id] || {}
   return {
     id,
-    law: c.law || parts.law.replace(/[《》]/g, '') || '—',
+    law: (c.law || parts.law || '—').replace(/[《》]/g, ''),
     no: c.article_no_cn || parts.no || id,
     snippet: c.snippet || '',
     context: c.context || '',
@@ -345,19 +674,24 @@ function citeOf(c) {
  * 只有用户**主动点击**引用徽记时才需要把焦点跟进面板。
  */
 async function mountCites(m, id, { focus = false, returnEl = null } = {}) {
-  const items = (m.citations || []).map(citeOf)
+  const items = m.citations || []
   if (!items.length) return
   // messageIndex 记录「这批引用属于哪一条回答」：跨消息点胶囊时据此判断要不要重挂，
   // 否则面板会一直停在最早上一条回答的引用上（条数与选中项都对不上）。
-  citePanel.value = { items, messageIndex: m.__index ?? null }
-  citeActive.value = id || items[0].id
+  citePanel.value = { items, status: m.status, messageIndex: m.__index ?? null }
+  citeQuery.value = ''
+  citeReturnEl = null
+  citeActive.value = id || items[0].id || items[0].article_id
   // 剥离量跟着「哪一条回答的引用」走，不能跨消息残留。
   // null = 未知（历史回放），此时不渲染该句，而不是显示「0 处」。
   citeStripped.value = Array.isArray(m.stripped) ? m.stripped.length : null
   // 主动点击时顺带展开（若之前折叠过，点引用的意图就是「我要看」）
   if (focus) citeCollapsed.value = false
+  else if (compact.value) citeCollapsed.value = true
   await nextTick()
-  await loadCite(citeActive.value)
+  syncAnswerRefs()
+  // 加载全文与移动焦点互不依赖。慢请求返回时用户可能已经切到另一条。
+  loadCite(citeActive.value)
   if (focus) {
     citeReturnEl = returnEl || document.activeElement
     const trigger = citePanelEl.value?.querySelector('.cp-item.on .cp-trigger')
@@ -368,9 +702,33 @@ async function mountCites(m, id, { focus = false, returnEl = null } = {}) {
   }
 }
 
-/** 复制「《法名》第 N 条」到剪贴板——匿名用户也能用的核对路径。 */
-async function copyCite(c) {
-  const text = `${c.law || ''}${c.no || ''}`.trim() || c.id
+/** 匿名用户也能复制题录和库内原文。剪贴板被禁止时仍可手动选取正文。 */
+async function copyCite(c, full = false) {
+  const text = `《${c.law}》${c.no}` + (full ? `\n${c.full}` : '')
+  return copyText(text, full ? c.id + ':text' : c.id)
+}
+
+// 与 renderAnswer 共用协议解析与题录顺序。正文可重复标注同一条，未随回答交付的条号不编序。
+function copyAnswer(m) {
+  if (m.role !== 'assistant' || !m.content || m.streaming) return
+  return copyText(answerText(m), m)
+}
+
+function answerText(m) {
+  const sources = (m.citations || []).map(c => c.id || c.article_id || '')
+  const { text, ids } = extractRefs(m.content)
+  const body = restoreRefs(text, i => {
+    const id = ids[i] || ''
+    const n = id ? sources.indexOf(id) : -1
+    return n < 0 ? '[' + id.replace('#', '') + '（未附原文）]' : '[' + (n + 1) + ']'
+  })
+  const lines = sources.map((id, i) => '[' + (i + 1) + '] ' + id.replace('#', ''))
+  const heading = m.status === 'passed' ? '引用法条' : '相关条文（仅供查阅，未确认能支持结论）'
+  return lines.length ? [body, '', heading, ...lines].join('\n') : body
+}
+
+async function copyText(text, target) {
+  let ok = true
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -381,11 +739,14 @@ async function copyCite(c) {
     ta.style.position = 'fixed'
     ta.style.opacity = '0'
     document.body.appendChild(ta)
+    const focused = document.activeElement
     ta.select()
-    try { document.execCommand('copy') } catch { /* 复制失败不阻断阅读 */ }
+    try { ok = document.execCommand('copy') } catch { ok = false }
     document.body.removeChild(ta)
+    focused?.focus({ preventScroll: true })
   }
-  copiedId.value = c.id
+  copiedId.value = target
+  copyError.value = !ok
   if (copiedTimer) clearTimeout(copiedTimer)
   copiedTimer = setTimeout(() => { copiedId.value = '' }, 1800)
 }
@@ -395,34 +756,98 @@ async function selectCite(id, { focus = false } = {}) {
   if (!id) return
   if (citeCollapsed.value) citeCollapsed.value = false
   citeActive.value = id
-  await loadCite(id)
+  loadCite(id)
   await nextTick()
   syncAnswerRefs()
   const el = citePanelEl.value?.querySelector(`[data-cite-id="${cssEscape(id)}"]`)
   if (el) {
-    el.scrollIntoView({ block: 'nearest' })
-    // 高亮是一次性反馈：选中态本身常驻（.on + aria-current），
-    // 这里再闪一下左侧色条，帮眼睛在长列表里找到「刚跳到这一条」。
+    const trigger = el.querySelector('.cp-trigger')
+    trigger?.scrollIntoView({ block: 'nearest' })
+    // 保持选中态，并短暂提亮刚定位到的条目。
     el.classList.remove('flash')
     void el.offsetWidth
     el.classList.add('flash')
-    if (focus) {
-      const trigger = el.querySelector('.cp-trigger')
-      if (trigger) trigger.focus({ preventScroll: true })
-    }
+    if (focus) trigger?.focus({ preventScroll: true })
   }
 }
 
-/**
- * 让「依据」段落里命中的那个 ［第N条］ 也带上 .on。
- * 为什么用 DOM 同步而不是重渲染：正文是 v-html 生成的，重渲染会丢掉用户的页面滚动位置
- * 并打断选中文字；这里只增删一个 class，代价最小且不触发布局抖动。
- */
+// v-html 正文保持原位，更新按钮状态和回跳目标，避免重绘打断用户选中文字。
+const answerLinks = ref([])
+// Live models often write the full article name directly. Bind only exact, delivered IDs
+// inside text nodes, never code examples, links or a different turn's citations.
+function linkArticleNames(el, citations) {
+  if (!el.ownerDocument || !citations?.length) return
+  const ids = new Map()
+  for (const cite of citations) {
+    const id = cite.id || cite.article_id
+    if (!/^《[\u4e00-\u9fff]{2,32}》#第[1-9]\d{0,4}条$/.test(id)) continue
+    ids.set(id.replace('#', ''), id)
+    if (cite.article_no_cn) ids.set(id.split('#')[0] + cite.article_no_cn, id)
+  }
+  if (!ids.size) return
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, doc.defaultView.NodeFilter.SHOW_TEXT)
+  const nodes = []
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.data.includes('《') && !n.parentElement.closest('a,pre,code,button')) nodes.push(n)
+  }
+  for (const node of nodes) {
+    const fragment = doc.createDocumentFragment()
+    let start = 0
+    for (const match of node.data.matchAll(/《[\u4e00-\u9fff]{2,32}》第[一二三四五六七八九十百千万零〇\d]{1,12}条(?!\s*之\s*[一二三四五六七八九十百千万零〇\d])/g)) {
+      const id = ids.get(match[0])
+      if (!id) continue
+      const button = doc.createElement('button')
+      button.type = 'button'
+      button.className = 'ref ref-btn named-ref'
+      button.dataset.ref = id
+      button.textContent = match[0]
+      fragment.append(node.data.slice(start, match.index), button)
+      start = match.index + match[0].length
+    }
+    if (start) {
+      fragment.append(node.data.slice(start))
+      node.replaceWith(fragment)
+    }
+  }
+}
+// 会话回放可能以无引文的回答结束。此时关闭面板发生在 DOM 更新前。
+watch(messages, syncAnswerRefs, { flush: 'post' })
 function syncAnswerRefs() {
   const active = citeActive.value
-  document.querySelectorAll('.ans-body .ref-btn').forEach((btn) => {
-    btn.classList.toggle('on', btn.getAttribute('data-ref') === active)
+  const links = []
+  document.querySelectorAll('.ans-body').forEach(el => {
+    const message = messages.value[el.dataset?.messageIndex]
+    if (message?.status === 'passed') linkArticleNames(el, message.citations)
   })
+  document.querySelectorAll('.ans-body .ref-btn').forEach((btn) => {
+    // 连续追问可能反复引用同一法条，选中态只属于当前面板对应的回答。
+    const index = btn.closest('.ans-body')?.dataset.messageIndex
+    const id = btn.getAttribute('data-ref') || ''
+    const source = messages.value[index]?.citations?.find(c => (c.id || c.article_id) === id)
+    const selected = Boolean(source && index === String(citePanel.value?.messageIndex) && id === active)
+    btn.disabled = !source || (btn.classList.contains?.('named-ref') && messages.value[index]?.status !== 'passed')
+    const name = id.replace('#', '')
+    btn.title = source ? name + (source.snippet ? '\n摘要 · ' + source.snippet : '') : name + '（未附原文）'
+    btn.setAttribute('aria-label', source ? '查看原文 ' + name : btn.title)
+    btn.classList.toggle('on', selected)
+    if (selected) {
+      btn.setAttribute('aria-current', 'true')
+      links.push(btn)
+    } else btn.removeAttribute('aria-current')
+  })
+  if (links.length || answerLinks.value.length) answerLinks.value = links
+}
+
+async function locateAnswer() {
+  const links = answerLinks.value
+  const target = links.includes(citeReturnEl) ? citeReturnEl : links[0]
+  if (!target?.isConnected) return
+  citeReturnEl = target
+  if (citeModal.value) citeCollapsed.value = true
+  await nextTick()
+  target.focus({ preventScroll: true })
+  target.scrollIntoView({ block: 'center' })
 }
 
 /** 正文里的 `<button class="ref" data-ref>` → 定位到对应条文。 */
@@ -430,8 +855,8 @@ function onAnswerRefClick(m, e) {
   const btn = e.target.closest ? e.target.closest('[data-ref]') : null
   if (!btn) return
   const id = btn.getAttribute('data-ref')
-  if (!citePanel.value) {
-    // 历史消息可能没有 citations：仍然让点击有反馈，而不是静默无响应
+  if (!m.citations?.some(c => (c.id || c.article_id) === id)) return
+  if (!citePanel.value || citePanel.value.messageIndex !== m.__index) {
     mountCites(m, id, { focus: true, returnEl: btn })
   } else {
     citeReturnEl = btn
@@ -462,10 +887,12 @@ function cssEscape(s) {
 async function loadCite(id) {
   if (!id) return
   const cur = citeBody[id]
-  if (cur && (cur.loading || cur.data || cur.error)) return
+  if (cur && (cur.loading || cur.data)) return
   citeBody[id] = { loading: true }
   try {
-    citeBody[id] = { data: await api.article(id) }
+    const data = await api.article(id)
+    if (!data?.text?.trim() || (data.id && data.id !== id)) throw new Error('条文内容缺失或条号不符')
+    citeBody[id] = { data }
   } catch (e) {
     // 条文取不到时面板仍然可用：题录（法名 + 条号 + 摘要）已经能支撑核对，
     // 只是没拿到全文，因此把原因写在面板里，而不是静默留白。
@@ -479,30 +906,47 @@ function collapseCites() {
   nextTick(() => {
     // 焦点不能留在被隐藏的面板里（否则会掉到 body，键盘用户失去位置）
     if (citeReturnEl && citeReturnEl.isConnected) citeReturnEl.focus()
-    else document.querySelector('.cite-expand')?.focus()
+    else citeExpandEl.value?.focus()
   })
 }
 
 /** 从标题栏的「展开引用」按钮恢复面板。 */
 async function expandCites() {
+  citeReturnEl = citeExpandEl.value
   citeCollapsed.value = false
   await nextTick()
-  await loadCite(citeActive.value)
+  loadCite(citeActive.value)
   const trigger = citePanelEl.value?.querySelector('.cp-item.on .cp-trigger')
   if (trigger) trigger.focus()
 }
 
 function closeCites(restoreFocus = true) {
+  let target = citeReturnEl
+  if (restoreFocus) {
+    // 展开把手及「展开引用」按钮会被卸载。清除选中态前保存该回答的定位入口。
+    const bar = listEl.value?.querySelector?.(`[data-cite-message="${citePanel.value?.messageIndex}"]`)
+    if (!target?.isConnected) {
+      target = bar?.querySelector('.cite-pill.on') || bar?.querySelector('.cite-more') || bar?.querySelector('.cite-pill')
+    }
+  }
   citePanel.value = null
+  citeQuery.value = ''
   citeActive.value = ''
   citeCollapsed.value = false
-  if (restoreFocus && citeReturnEl && citeReturnEl.isConnected) citeReturnEl.focus()
+  syncAnswerRefs()
   citeReturnEl = null
+  if (restoreFocus) {
+    nextTick(() => {
+      if (histOpen.value || citeOpen.value) return
+      const el = target?.isConnected ? target : taEl.value
+      el?.focus()
+    })
+  }
 }
 
 /** 面板内 ↑/↓ 切换条目；Home/End 到首末条。 */
 function onPanelKey(e) {
-  if (!citeOpen.value) return
+  if (!citeOpen.value || e.target.tagName === 'INPUT') return
   const ids = citeItems.value.map(i => i.id)
   const idx = ids.indexOf(citeActive.value)
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -511,13 +955,13 @@ function onPanelKey(e) {
     const next = e.key === 'ArrowDown'
       ? Math.min(ids.length - 1, idx + 1)
       : Math.max(0, idx - 1)
-    selectCite(ids[next])
+    selectCite(ids[next], { focus: true })
   } else if (e.key === 'Home') {
     e.preventDefault()
-    selectCite(ids[0])
+    selectCite(ids[0], { focus: true })
   } else if (e.key === 'End') {
     e.preventDefault()
-    selectCite(ids[ids.length - 1])
+    selectCite(ids[ids.length - 1], { focus: true })
   }
 }
 
@@ -540,6 +984,8 @@ async function rate(m, rating, option) {
     await api.feedback({ session_id: sid, message_id: m.message_id, rating, reason: option?.v || '' })
     m.feedback = rating
     m.fbReason = option
+    m.reviewStatus = 'open'
+    m.reviewNote = ''
     m.fbChoosing = false
   } catch {
     m.fbError = true
@@ -548,24 +994,42 @@ async function rate(m, rating, option) {
   }
 }
 
+function leaveSession() {
+  sessionVersion++
+  stream?.close()
+  stream = null
+  stopClock()
+  sending.value = false
+  closeCites(false)
+}
+
 function newChat() {
+  keepDraft()
+  leaveSession()
   sessionId.value = ''
   localStorage.removeItem('civilqa_session')
   messages.value = []
-  input.value = ''
-  // 新会话没有引用上下文，面板收起；折叠标志也复位，下一个回答默认展开
-  closeCites(false)
-  citeCollapsed.value = false
-  nextTick(() => taEl.value && taEl.value.focus())
+  putDraft(sessionDrafts.get(''))
+  followLatest.value = true
+  focusComposer()
 }
 
 /* ── 历史会话抽屉 ── */
 const histOpen = ref(false)
 const sessions = ref([])
 const histLoading = ref(false)
+const histError = ref('')
+const histQuery = ref('')
+const filteredSessions = computed(() => {
+  const query = histQuery.value.trim().toLocaleLowerCase()
+  return query ? sessions.value.filter(s => (s.title || '未命名会话').toLocaleLowerCase().includes(query)) : sessions.value
+})
+let listRequest = 0
+let historyRequest = 0
 const histArmed = ref('')
 const histCloseEl = ref(null)
 const histToggleEl = ref(null)
+let historyInvoker = null
 let armTimer = null
 
 function renderMessages(list) {
@@ -575,6 +1039,13 @@ function renderMessages(list) {
     role: m.role,
     content: m.content,
     message_id: m.message_id || null,
+    feedback: m.feedback?.rating,
+    fbReason: FB_REASONS.find(r => r.v === m.feedback?.reason),
+    reviewStatus: m.feedback?.review_status,
+    reviewNote: m.feedback?.review_note,
+    evidence: m.meta?.evidence_stats,
+    fields: m.role === 'user' ? caseFromText(m.content || '') : null,
+    correcting: m.role === 'user' && m.content?.startsWith('案情更正（'),
     citations: m.citations || [],
     status: m.role === 'assistant' ? (m.meta?.status || 'passed') : '',
     events: [], showProcess: false, streaming: false,
@@ -588,54 +1059,78 @@ function renderMessages(list) {
 }
 
 /**
- * 回放/切换会话后，把**最后一条带引用的回答**装进面板。
- * 为什么取最后一条而不是第一条：打开历史会话通常是接着上次继续，
- * 读者要核对的是最近那个回答的出处。没有引用就收起面板，保证默认态干净。
+ * 回放只跟随末条消息。末条拒答或中断时不能把之前的引用挂在旁边。
  */
 function syncCitesToLatest() {
-  const last = [...messages.value].reverse().find(m => m.role === 'assistant' && m.citations?.length)
-  if (!last) { closeCites(false); return }
+  const last = messages.value.at(-1)
+  if (last?.role !== 'assistant' || !last.citations?.length) { closeCites(false); return }
   mountCites(last, last.citations[0].id || last.citations[0].article_id)
 }
 
 async function loadSessions() {
+  const request = ++listRequest
+  histError.value = ''
   histLoading.value = true
   try {
-    sessions.value = (await api.chatSessions()).sessions || []
+    const result = await api.chatSessions()
+    if (request === listRequest) sessions.value = result.sessions || []
   } catch (e) {
+    if (request !== listRequest) return
     sessions.value = []
+    histError.value = '无法读取历史会话，请稍后重试。'
   } finally {
-    histLoading.value = false
+    if (request === listRequest) histLoading.value = false
   }
 }
 
-async function openHistory() {
+async function openHistory(event) {
+  historyInvoker = event?.currentTarget || null
+  histQuery.value = ''
   histOpen.value = true
-  await loadSessions()
+  histLoading.value = true
+  histError.value = ''
   await nextTick()
-  if (histCloseEl.value) histCloseEl.value.focus()
+  if (!histOpen.value) return
+  histCloseEl.value?.focus()
+  await loadSessions()
 }
 
 function closeHistory(restoreFocus = false) {
+  historyRequest++
+  listRequest++
   histOpen.value = false
   histArmed.value = ''
   if (armTimer) { clearTimeout(armTimer); armTimer = null }
-  if (restoreFocus && histToggleEl.value) histToggleEl.value.focus()
+  const trigger = historyInvoker
+  historyInvoker = null
+  if (restoreFocus) nextTick(() => {
+    if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus()
+    else if (histToggleEl.value && histToggleEl.value.getClientRects?.().length !== 0) histToggleEl.value.focus()
+  })
 }
 
 async function openSession(sid) {
-  if (sid === sessionId.value) { closeHistory(); return }
+  const tail = messages.value.at(-1)
+  if (sid === sessionId.value && tail?.streaming) {
+    closeHistory(true)
+    return
+  }
+  const request = ++historyRequest
+  const version = sessionVersion
   try {
     const s = await api.chatSession(sid)
+    if (version !== sessionVersion || request !== historyRequest) return
+    keepDraft()
+    leaveSession()
     renderMessages(s.messages)
+    putDraft(sessionDrafts.get(sid))
     sessionId.value = sid
     localStorage.setItem('civilqa_session', sid)
-    closeHistory()
-    scrollBottom()
+    closeHistory(true)
+    scrollBottom(true)
+    await restorePending(sid, sessionVersion)
   } catch (e) {
-    localStorage.removeItem('civilqa_session')
-    sessionId.value = ''
-    closeHistory()
+    if (version === sessionVersion && request === historyRequest) histError.value = '无法打开该会话，请重试。'
   }
 }
 
@@ -652,86 +1147,121 @@ async function removeSession(s) {
   histArmed.value = ''
   try {
     await api.chatDeleteSession(s.id)
+    pendingJob(s.id, null)
+    sessionDrafts.delete(s.id)
     if (s.id === sessionId.value) {
+      leaveSession()
       sessionId.value = ''
       localStorage.removeItem('civilqa_session')
       messages.value = []
+      putDraft(sessionDrafts.get(''))
     }
     await loadSessions()
-  } catch (e) { /* 删不掉就留在列表里，不静默失败 */ }
+  } catch (e) { histError.value = '未能删除该会话，请重试。' }
 }
 
 function onEsc(e) {
   if (e.key !== 'Escape') return
-  // 关闭顺序按「层级由内到外」：面板盖在页面上，先关面板，再关历史抽屉
-  if (citeOpen.value) closeCites(true)
-  else if (histOpen.value) closeHistory(true)
+  if (histOpen.value) closeHistory(true)
+  else if (e.target.tagName === 'INPUT' && citeQuery.value) citeQuery.value = ''
+  else if (citeOpen.value) closeCites(true)
 }
 
 onMounted(async () => {
+  const initial = sessionVersion
+  compactMedia?.addEventListener?.('change', onCompactChange)
   window.addEventListener('keydown', onEsc)
   try {
     const h = await api.health()
     provider.value = h.provider
     // 条数取自 /health（公开接口）。不能用 /stats：它要 admin 权限，
     // 401 会被 api.js 判为「未登录」而把匿名提问者甩到登录页。
-    if (h.articles) articles.value = h.articles
+    if (Number.isSafeInteger(h.articles) && h.articles >= 0) articles.value = h.articles
   } catch (e) { /* 健康检查失败不影响提问 */ }
+  if (initial !== sessionVersion) return
   if (sessionId.value) {
     try {
       const s = await api.chatSession(sessionId.value)
+      if (initial !== sessionVersion) return
       renderMessages(s.messages)
-      scrollBottom()
+      scrollBottom(true)
+      await restorePending(sessionId.value, initial)
     } catch (e) {
+      if (initial !== sessionVersion) return
       localStorage.removeItem('civilqa_session')
       sessionId.value = ''
     }
   }
   const preset = String(route.query.q || '').trim()
-  if (preset && !messages.value.length && !sending.value) send(preset)
+  if (preset && !messages.value.length && !sending.value && !input.value && !casePreview.value) chooseExample(preset)
   nextTick(autoGrow)
 })
 
 onUnmounted(() => {
+  sessionVersion++
+  stream?.close()
+  clearTimeout(armTimer)
+  clearTimeout(copiedTimer)
   stopClock()
+  compactMedia?.removeEventListener?.('change', onCompactChange)
   window.removeEventListener('keydown', onEsc)
 })
 </script>
 
 <template>
   <div class="chat-shell" :class="{ welcome: isEmpty, 'has-cites': citeOpen }">
-    <header class="chat-head">
+    <header class="chat-head" :inert="histOpen || citeModal">
       <div class="ch-brand">
-        <span class="seal" aria-hidden="true">典</span>
-        <div class="ch-brand-text">
-          <span class="ch-name">民法典智能问答</span>
-          <span class="ch-meta">{{ articles || 1260 }} 条现行法条 · 每条引用都可核对</span>
-        </div>
+        <CivilMark class="brand-book" />
+        <span class="ch-name">民法典智能问答</span>
+        <span v-if="provider === 'fake'" class="chat-banner" role="status" title="演示模式使用本地法条生成示例答复">离线演示</span>
       </div>
       <div class="ch-actions">
-        <button ref="histToggleEl" class="btn sm ghost" @click="openHistory">历史</button>
-        <button class="btn sm ghost" :disabled="isEmpty" @click="newChat">新对话</button>
-        <router-link to="/admin/dashboard" class="btn sm ghost">控制台</router-link>
+        <button class="btn sm ghost theme-toggle" aria-label="切换明暗外观" title="切换明暗外观" @click="cycleTheme">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button ref="histToggleEl" class="btn sm ghost" aria-label="历史" title="历史" aria-haspopup="dialog" @click="openHistory">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v5h5 M3.5 9a9 9 0 1 1 1.4 9 M12 7v5l3 2"/></svg>
+          <span>历史</span>
+        </button>
+        <button v-if="!isEmpty" class="btn sm ghost new-conversation" aria-label="新对话" title="新对话" @click="newChat">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h8 M3 6a3 3 0 0 1 3-3 M3 6v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-6 M9 12l10-10 3 3-10 10-4 1z"/></svg>
+          <span>新对话</span>
+        </button>
+        <router-link to="/admin/login" class="btn sm ghost" aria-label="控制台" title="控制台与我的账号">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"/></svg>
+          <span>控制台</span>
+        </router-link>
       </div>
     </header>
 
-    <div v-if="histOpen" class="drawer-mask" @click="closeHistory(true)"></div>
+    <div v-if="histOpen" class="drawer-mask hist-mask" @click="closeHistory(true)"></div>
     <aside v-if="histOpen" class="drawer left hist-drawer" role="dialog" aria-modal="true" aria-label="历史会话">
       <div class="dh">
         <div>
           <div class="hist-title">历史会话</div>
-          <div class="hist-sub">保存在服务器上，仅你自己可见，可随时删除</div>
+          <div class="hist-sub">可搜索最近 30 个会话的标题</div>
         </div>
         <button ref="histCloseEl" class="btn sm ghost" @click="closeHistory(true)">关闭</button>
       </div>
 
       <div class="hist-list">
+        <div v-if="sessions.length" class="hist-search">
+          <input v-model="histQuery" type="search" placeholder="搜索会话标题" aria-label="搜索会话标题" />
+        </div>
+        <div v-if="histError" role="alert" class="state-err">
+          {{ histError }}
+          <button v-if="!sessions.length" class="btn sm" @click="loadSessions">重试</button>
+        </div>
         <div v-if="histLoading" class="empty sm">正在载入…</div>
-        <div v-else-if="!sessions.length" class="empty sm">
+        <div v-else-if="!histError && !sessions.length" class="empty sm">
           还没有历史会话。开始一次咨询后，它会留在这里。
         </div>
+        <div v-else-if="histQuery && !filteredSessions.length" class="empty sm" role="status">
+          没有匹配的会话。<button class="btn sm ghost" @click="histQuery = ''">清除搜索</button>
+        </div>
         <ul v-else class="hist-ul">
-          <li v-for="(s, i) in sessions" :key="s.id" class="hist-item" :class="{ current: s.id === sessionId }">
+          <li v-for="s in filteredSessions" :key="s.id" class="hist-item" :class="{ current: s.id === sessionId }">
             <button class="hist-main" @click="openSession(s.id)">
               <span class="hist-name">{{ s.title || '未命名会话' }}</span>
               <span class="hist-meta">{{ s.n }} 条 · {{ fmtTime(s.updated_at) }}</span>
@@ -749,19 +1279,17 @@ onUnmounted(() => {
 
       <div class="dh hist-foot">
         <button class="btn sm" @click="newChat(); closeHistory()">开新对话</button>
-        <span class="xsmall dim">若清除浏览器数据，这里的记录可能无法再找回</span>
+        <span class="xsmall dim">删除会话会清除消息与原反馈。已确认的脱敏回归题及运行日志分开管理。</span>
       </div>
     </aside>
-
-    <div v-if="provider === 'fake'" class="banner chat-banner">
-      演示模式：当前未接入在线模型，回答由库内法条抽取生成，用于展示完整流程与引用核对，不作为正式答复。
-    </div>
 
     <!-- 折叠后正文恢复原宽，右侧浮出一个「展开引用」把手：
          它是折叠状态下唯一的恢复入口，所以必须可聚焦、有明确的无障碍名称。 -->
     <button
       v-if="citeHasContext && citeCollapsed"
+      ref="citeExpandEl"
       class="cite-expand"
+      :inert="histOpen"
       :aria-label="`展开引用面板，共 ${citeItems.length} 条`"
       @click="expandCites"
     >
@@ -771,18 +1299,8 @@ onUnmounted(() => {
       <span>引用 {{ citeItems.length }}</span>
     </button>
 
-    <div ref="listEl" class="chat-scroll">
-      <!-- 空态：居中、克制。标题一行，说明一行，然后是输入框（在下方 composer 里） -->
-      <div v-if="isEmpty" class="hero">
-        <h1 class="hero-title">遇到民事纠纷，<br />先把法条找对。</h1>
-        <p class="hero-sub">
-          用日常语言说出你遇到的麻烦，不必懂法律术语。
-          每条回答都会附上依据的法条，可以点开逐条核对；
-          查不到可靠依据时，我们会直接告诉你，而不是编一个条号。
-        </p>
-      </div>
-
-      <div class="msg-list">
+    <main class="chat-main consult-workspace" :inert="histOpen || citeModal">
+      <div v-if="!isEmpty" ref="listEl" class="chat-scroll msg-list" role="log" aria-relevant="additions" aria-label="问答记录" @scroll.passive="trackReading">
         <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
           <div v-if="m.role === 'user'" class="bubble user">{{ m.content }}</div>
 
@@ -822,35 +1340,55 @@ onUnmounted(() => {
                  其余页面仍用非交互的 renderAnswer，不凭空多出可聚焦元素。 -->
             <div
               v-if="m.content"
+              :key="sessionId + ':' + i + ':' + m.status + ':' + (m.citations || []).map(c => c.id || c.article_id).join('|')"
               class="ans-body"
+              :data-message-index="i"
               @click="onAnswerRefClick(m, $event)"
-              @keydown.enter="onAnswerRefClick(m, $event)"
               v-html="renderAnswer(m.content, { interactive: true, citations: m.citations })"
             ></div>
             <div v-else-if="m.streaming" class="typing" aria-hidden="true"><span></span><span></span><span></span></div>
+            <p v-if="m.jobNote" role="status" class="small muted">{{ m.jobNote }}</p>
+            <div v-if="m.connectionNote" class="answer-recovery">
+              <p role="status">{{ m.connectionNote }}</p>
+              <button v-if="m.canReconnect && i === messages.length - 1" type="button" class="btn sm"
+                      :disabled="sending" @click="resumeAnswer(m)">重新连接原任务</button>
+              <button
+                v-if="messages[i - 1]?.role === 'user'"
+                class="btn sm retry-question"
+                :disabled="!canRecover(i)"
+                :title="canRecover(i) ? '恢复后可编辑并重新发送' : '请先处理已有草稿或等待当前回答'"
+                @click="restoreQuestion(i)"
+              >恢复原问题</button>
+            </div>
 
-            <!-- 引用入口：面板是默认展开的，这里是「页内索引」而不是唯一入口 ——
-                 点任一条号把右侧面板的当前项切过去，面板折叠时就地展开。
-                 选中态与面板里的 .on 同源（citeActive），两处高亮始终一致。
-
-                 2026-12-15 改版（用户视角）：
-                 旧文案写「依据 N 条 / 等 N 条」——「等 N 条」紧跟在 3 个胶囊后，
-                 会被读成「还有 N 条」，与前面的 N 自相矛盾（同一屏出现两个 6）。
-                 现在改成「N 处引用 · 还有 M 条 →」，并且把「本句标了几处」
-                 （正文里的 [n] 个数）与「本条回答引用了几条法条」分开说：
-                 前者是用户肉眼能数到的，后者是面板里的事实。 -->
-            <div v-if="m.citations?.length" class="cite-bar">
-              <span class="cite-bar-label">本回答依据 {{ m.citations.length }} 条法条</span>
+            <!-- 题录编号与正文共用同一顺序。不同法典可能有相同条号，入口保留法名。 -->
+            <div v-if="m.citations?.length" class="cite-bar" :data-cite-message="i">
+              <div class="cite-bar-head">
+                <span class="cite-bar-label">
+                  <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0 0 4h13M9 7h6M9 11h4M17 17v4"/></svg>
+                  {{ m.status === 'passed' ? '本回答引用' : '相关条文' }} {{ m.citations.length }} 条
+                </span>
+                <button
+                  type="button" class="btn sm ghost cite-open verify-action"
+                  @click="onPillClick(m, citePanel?.messageIndex === i ? citeActive : (m.citations[0].id || m.citations[0].article_id), $event)"
+                >
+                  {{ m.status === 'passed' ? '核对依据' : '查看相关条文' }}
+                  <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                </button>
+              </div>
               <div class="cite-bar-list">
                 <button
                   v-for="(c, ci) in m.citations.slice(0, 3)"
                   :key="c.id || c.article_id"
                   class="cite-pill"
-                  :class="{ on: citeActive === (c.id || c.article_id) }"
-                  :aria-pressed="citeActive === (c.id || c.article_id)"
+                  :class="{ on: citePanel?.messageIndex === i && citeActive === (c.id || c.article_id) }"
+                  :aria-pressed="citePanel?.messageIndex === i && citeActive === (c.id || c.article_id)"
                   :aria-label="`查看引用 ${ci + 1}：${citeParts(c.id || c.article_id).law}${citeParts(c.id || c.article_id).no}`"
                   @click="onPillClick(m, c.id || c.article_id, $event)"
-                >[{{ ci + 1 }}] {{ citeParts(c.id || c.article_id).no }}</button>
+                >
+                  <span class="cite-index">{{ ci + 1 }}</span>
+                  <span class="cite-name">{{ (c.id || c.article_id || '').replace('#', '') }}</span>
+                </button>
                 <button
                   v-if="m.citations.length > 3"
                   class="cite-more"
@@ -858,13 +1396,6 @@ onUnmounted(() => {
                   @click="onPillClick(m, m.citations[3].id || m.citations[3].article_id, $event)"
                 >还有 {{ m.citations.length - 3 }} 条 →</button>
               </div>
-              <button
-                v-if="!citeOpen"
-                class="btn sm ghost cite-open"
-                @click="onPillClick(m, m.citations[0].id || m.citations[0].article_id, $event)"
-              >
-                展开引用
-              </button>
             </div>
             <!-- 空状态必须有话。旧实现 `v-if="m.citations?.length"` 在零引用时
                  整块消失：拒答（give_up）与门控降级（degraded）的用户看到的是
@@ -872,16 +1403,40 @@ onUnmounted(() => {
                  这里按 status 说明**为什么没有**，并给出下一步。 -->
             <p v-else-if="!m.streaming && m.content" class="cite-empty">
               <span class="cite-empty-label">这次回答没有附法条</span>
-              <template v-if="m.status === 'give_up'">（在法条库里没找到能支撑结论的条文，按「查不到就不乱说」处理）</template>
-              <template v-else-if="m.status === 'degraded'">（回答没有完整走完，以下仅为已找到的相关法条）</template>
-              <template v-else-if="m.status === 'blocked'">（这不是民事法律问题，超出本系统受理范围）</template>
+              <template v-if="m.status === 'give_up'">（本次未能提供通过核验的答复，可补充事实后重试）</template>
+              <template v-else-if="m.status === 'degraded'">（本次作答未完成，可稍后重试）</template>
+              <template v-else-if="m.status === 'blocked'">（未能受理本次提问）</template>
+              <template v-else-if="m.status === 'error'">（请求失败，可稍后重试）</template>
               <template v-else>（这次回答没有标注条号。可以追问「请给出法条依据」再问一次）</template>
             </p>
 
+            <details v-if="!m.streaming && m.content && questionsAt(i).length > 1 && m.status !== 'blocked'" class="issue-list">
+              <summary>按原问题逐项追问 · {{ questionsAt(i).length }} 项</summary>
+              <p>选择一项加入草稿，确认后再发送。</p>
+              <button type="button" v-for="(part, pos) in questionsAt(i)" :key="pos" @click="askAbout(part)">
+                <span>{{ pos + 1 }}. {{ part }}</span><span aria-hidden="true">↗</span>
+              </button>
+            </details>
             <div class="ans-foot">
-              <span v-if="!m.streaming" class="tag" :class="statusMeta(m.status).cls">{{ statusMeta(m.status).text }}</span>
+              <span v-if="!m.streaming" class="tag" :class="statusMeta(m.status).cls">{{ m.status === 'give_up' ? '暂未作答' : m.status === 'interrupted' ? '已停止等待' : statusMeta(m.status).text }}</span>
+              <button v-if="m.content && !m.streaming" type="button" class="btn sm ghost answer-copy"
+                      :title="m.citations?.length ? '连同法条编号和题录一起复制' : '复制这条回答'"
+                      @click="copyAnswer(m)" aria-live="polite">
+                <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path v-if="copiedId === m && !copyError" d="m5 12 4 4L19 6"/>
+                  <g v-else><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></g>
+                </svg>
+                {{ copiedId === m ? (copyError ? '请手动选取回答' : '已复制') : '复制回答' }}
+              </button>
+              <button v-if="m.content && !m.streaming" type="button" class="btn sm ghost followup-action" @click="followUp(i)">继续追问</button>
+              <button v-if="m.content && !m.streaming && messages[i-1]?.role === 'user'" type="button"
+                      class="btn sm ghost" :disabled="Boolean(casePreview)" @click="editFacts(i)"
+                      :title="casePreview ? '请先处理已在编辑的案情' : '在新一轮中更正事实'">更正案情</button>
+              <button v-if="m.content && !m.streaming && i === messages.length - 1"
+                      type="button" class="btn sm ghost" @click="exportSession">导出记录</button>
               <details v-if="m.trace_id || m.rounds" class="tech-details">
                 <summary>技术信息</summary>
+                <span v-if="m.evidence" class="ans-stat">检索 {{ m.evidence.retrieved ?? '—' }} 条 · 回填 {{ m.evidence.kept ?? '—' }} 条 · 正式引用 {{ m.evidence.cited ?? '—' }} 条 · 打回 {{ m.evidence.verify_retries ?? '—' }} 次</span>
                 <router-link v-if="m.trace_id" :to="`/obs/traces/${m.trace_id}`" class="ans-link">查看完整作答记录</router-link>
                 <span v-if="m.rounds" class="ans-stat">{{ m.rounds }} 轮查找 · 消耗 {{ m.tokens }} 个单位 · 用时 {{ m.elapsed }} 秒</span>
               </details>
@@ -890,58 +1445,134 @@ onUnmounted(() => {
               <template v-if="m.message_id && !m.streaming">
                 <span v-if="m.fbError" class="fb-label" role="alert">反馈失败，请重新选择</span>
                 <span v-if="m.fbPending" class="fb-label" role="status">提交中…</span>
-                <template v-else-if="m.fbChoosing">
+                <div v-else-if="m.fbChoosing" class="fb-options" role="group" aria-label="选择反馈原因">
                   <span class="fb-label">哪里没帮助？</span>
                   <button v-for="opt in FB_REASONS" :key="opt.v" class="chip" :disabled="m.fbReason?.v === opt.v" @click="rate(m, -1, opt)">{{ opt.t }}</button>
                   <button v-if="m.feedback === undefined" class="chip" @click="rate(m, -1)">跳过</button>
                   <button class="chip" @click="m.fbChoosing = false; m.fbError = false">取消</button>
-                </template>
+                </div>
                 <template v-else-if="m.feedback === undefined">
                   <button class="fb" aria-label="有帮助" title="有帮助" @click="rate(m, 1)">
                     <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 22V10l5-8 1 1v6h6a2 2 0 0 1 2 2l-2 9a2 2 0 0 1-2 1.6H7zM4 10h2v12H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+                    有帮助
                   </button>
                   <button class="fb" aria-label="没帮助" title="没帮助" @click="m.fbChoosing = true; m.fbError = false">
                     <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M17 2v12l-5 8-1-1v-6H5a2 2 0 0 1-2-2l2-9A2 2 0 0 1 7 2.4h10zM20 2h-2v12h2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+                    没帮助
                   </button>
                 </template>
                 <template v-else>
-                  <span class="fb-label" role="status">已反馈<span v-if="m.fbReason"> · {{ m.fbReason.t }}</span></span>
+                  <span class="fb-label" role="status">已反馈<span v-if="m.fbReason"> · {{ m.fbReason.t }}</span>
+                    <span v-if="m.reviewStatus"> · {{ { open: '待审阅', accepted: '已采纳', rejected: '未采纳' }[m.reviewStatus] }}</span>
+                  </span>
                   <button v-if="m.feedback === -1" class="chip" @click="m.fbChoosing = true">{{ m.fbReason ? '修改原因' : '补充原因' }}</button>
+                  <button class="chip" @click="m.feedback === 1 ? m.fbChoosing = true : rate(m, 1)">{{ m.feedback === 1 ? '改为没帮助' : '改为有帮助' }}</button>
                 </template>
               </template>
+            </div>
+            <div v-if="m.reviewNote && m.feedback !== undefined" class="review-note">
+              <strong>审阅回复</strong>
+              <p>{{ m.reviewNote }}</p>
             </div>
           </template>
         </div>
       </div>
 
-      <!-- 空态示例：放在输入框上方，2 列小卡 -->
-      <div v-if="isEmpty" class="ex-wrap">
-        <div class="ex-grid">
-          <button v-for="ex in examples" :key="ex.t" class="ex-card" @click="send(ex.t)">
-            <span class="ex-t">{{ ex.t }}</span>
-            <span class="ex-d">{{ ex.d }}</span>
-          </button>
+      <button v-if="!isEmpty && !followLatest" class="btn sm jump-latest" @click="scrollBottom(true)">↓ 返回最新消息</button>
+      <div class="consult-layout" :class="{ 'building-case': composeMode === 'case' }">
+      <section class="consult-editor" :aria-label="isEmpty ? '咨询编辑器' : '追问编辑器'">
+        <div v-if="isEmpty" class="workspace-intro">
+          <svg class="consult-symbol" viewBox="0 0 248 106" focusable="false" aria-hidden="true" fill="none">
+            <ellipse cx="124" cy="95" rx="92" ry="5" fill="currentColor" opacity=".09"/>
+            <circle cx="162" cy="39" r="33" fill="#FFD763"/>
+            <path d="M57 81C31 81 34 53 54 52C61 25 96 22 108 44C119 45 129 56 124 70L96 81Z" fill="#DBE9FF"/>
+            <path d="M182 76C181 58 194 42 220 41c0 17-9 34-38 35Z" fill="#60D4AE"/>
+            <path d="M62 83C50 59 24 66 16 76Q36 91 62 83Z" fill="#4CC2A7"/>
+            <path d="M65 45C47 29 34 42 19 49M203 81c9 0 16-3 26-10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 6"/>
+            <path d="M36 21v12m-6-6h12M221 13v10m-5-5h10" stroke="#5A91F9" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="192" cy="6" r="3.2" fill="#FF7653"/>
+            <path d="M65 83q26-16 59-1 30-16 59 1v9q-32-3-59 8-28-10-59-8Z" fill="#1250BD"/>
+            <path d="M74 73q24-10 50 8v14q-24-12-53-9Z" fill="#83B7FF"/>
+            <path d="M174 73q-24-10-50 8v14q24-12 53-9Z" fill="#4685F5"/>
+            <path d="M77 80q22-4 44 9m50-9q-22-4-44 9" stroke="#E5F1FF" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M124 13v64M79 31l90-8" stroke="#1C4DA9" stroke-width="5" stroke-linecap="round"/>
+            <path d="M108 79c7-2 11-7 12-14h8c1 7 5 12 12 14Z" fill="#1C4DA9"/>
+            <circle cx="124" cy="27" r="8" fill="#276DED"/>
+            <circle cx="124" cy="27" r="3" fill="#fff"/>
+            <path d="M59 61l20-30 20 30m50-8 20-30 20 30" stroke="#23468E" stroke-width="2.4" stroke-linejoin="round"/>
+            <path d="M55 59h48c-2 10-12 16-24 16S57 69 55 59Z" fill="#377DFC"/>
+            <path d="M145 51h48c-2 10-12 16-24 16s-22-6-24-16Z" fill="#155AD3"/>
+            <path d="M55 59h48m42-8h48" stroke="#23468E" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <h1>{{ composeMode === 'case' ? (correcting ? '更正案情' : '一起理清事情经过') : '有什么法律问题想问？' }}</h1>
+          <p v-if="composeMode === 'direct'" class="catalog-note">{{ articles === null ? '法条数量暂未确认' : '已加载 ' + articles + ' 条法条' }} · 点击回答中的引用查看原文</p>
         </div>
-      </div>
-    </div>
-
-    <div class="composer">
-      <div class="input-shell">
+      <div class="composer input-shell" :class="{ 'is-case': composeMode === 'case' }">
         <textarea
+          v-if="composeMode === 'direct'"
           ref="taEl"
           v-model="input"
           rows="1"
-          :placeholder="sending ? '正在查找与核对法条…' : '说说你遇到的民事法律问题…'"
+          :placeholder="sending ? '可先写下追问，收到答复后发送…' : isEmpty ? '描述一下发生了什么，以及你想解决的问题' : '继续追问，或补充事情经过'"
           aria-label="描述你遇到的民事法律问题"
+          aria-describedby="input-hint"
           @keydown="onKeydown"
         ></textarea>
-        <button class="send" :disabled="!canSend" aria-label="发送" @click="send()">
-          <svg v-if="!sending" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 20V5M12 5l-6 6M12 5l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span v-else class="send-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div v-else class="case-builder">
+          <p id="case-help" class="case-help">
+            <template v-if="correcting">本次更正会作为新的追问发送，原记录保留。
+              <button type="button" class="chip" @click="correcting = false">改为普通提问</button>
+            </template>
+            <template v-else>事情经过和想解决的问题，可任选一项开始填写。</template>
+          </p>
+          <label for="case-facts">事情经过</label>
+          <textarea id="case-facts" ref="factsEl" v-model="caseFields.facts" rows="2" placeholder="按时间顺序写下发生了什么" aria-describedby="case-help"></textarea>
+          <label for="case-goal">想解决的问题</label>
+          <textarea id="case-goal" ref="goalEl" v-model="caseFields.goal" rows="2" placeholder="例如，押金能否退还，需要哪些依据？" aria-describedby="case-help"></textarea>
+          <label for="case-materials">现有材料 <small>选填</small></label>
+          <textarea id="case-materials" v-model="caseFields.materials" rows="2" placeholder="简述合同、收据或沟通记录的要点"></textarea>
+          <details class="case-preview">
+            <summary>预览将发送的内容</summary>
+            <pre v-if="caseSubmission">{{ caseSubmission }}</pre>
+            <p v-else>填写后可在这里查看。</p>
+          </details>
+        </div>
+        <div class="compose-footer">
+          <div class="compose-mode" role="group" aria-label="提问方式">
+            <button type="button" :aria-pressed="composeMode === 'direct'" @click="changeMode('direct')">
+              <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17H4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l-5 4v-4ZM8 9h8m-8 4h5"/></svg>
+              直接提问
+            </button>
+            <button type="button" :aria-pressed="composeMode === 'case'" @click="changeMode('case')">
+              <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8m-8 4h8m-8 4h4"/></svg>
+              整理案情
+            </button>
+          </div>
+          <span id="input-hint" class="input-hint">
+            <span v-if="composeMode === 'direct'" class="key-hint">Shift + Enter 换行</span>
+          </span>
+        <button v-if="sending" class="send send-stop" :disabled="messages.at(-1)?.stopping"
+                aria-label="停止等待" title="请求取消本次作答" @click="stopWaiting">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+        </button>
+        <button v-else class="send" :disabled="!canSend" aria-label="发送" title="发送" @click="send()">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 20V5M12 5l-6 6M12 5l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        </div>
+      </div>
+      </section>
+      <div v-if="isEmpty && composeMode === 'direct'" class="example-prompts" role="group" aria-label="选择一个问题填入草稿">
+        <button v-for="ex in examples.slice(0, 3)" type="button" class="example-prompt" :key="ex.t" @click="chooseExample(ex.t)">
+          <svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24"><path :d="ex.icon"/></svg>
+          <span class="example-title">{{ ex.t }}</span>
         </button>
       </div>
-      <div class="comp-note">回答依据现行有效法条生成，仅供参考，不构成法律意见；具体个案请咨询执业律师。</div>
-    </div>
+      </div>
+      <div class="comp-note">
+        <span v-if="!isEmpty || composeMode === 'case'" class="catalog-status">{{ articles === null ? '法条数量暂未确认' : '已加载 ' + articles + ' 条法条' }} · </span>
+        {{ provider === 'fake' ? '离线回答摘自本地法条，请隐去个人信息。' : '请隐去个人信息，回答仅供参考。' }}
+      </div>
+    </main>
   </div>
 
   <!-- ══ 引用面板 ══
@@ -957,33 +1588,34 @@ onUnmounted(() => {
   <aside
     v-show="citeHasContext"
     ref="citePanelEl"
+    :inert="histOpen"
     class="cite-panel"
     :class="{ collapsed: citeCollapsed }"
-    role="complementary"
+    :role="citeModal ? 'dialog' : 'complementary'"
+    :aria-modal="citeModal ? 'true' : undefined"
     aria-labelledby="cite-panel-title"
     tabindex="-1"
     @keydown="onPanelKey"
   >
     <header class="cp-head">
       <div class="cp-head-text">
-        <h2 id="cite-panel-title" class="cp-title">这条回答依据的法条</h2>
+        <h2 id="cite-panel-title" class="cp-title">
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0 0 4h13M9 7h6M9 11h4M17 17v4"/></svg>
+          {{ relatedOnly ? '相关条文' : '本次引用的法条' }}
+        </h2>
         <p class="cp-sub">
-          共 {{ citeItems.length }} 条 · 条号与原文已核对
+          共 {{ citeItems.length }} 条 · {{ relatedOnly ? '仅供查阅，未确认能支持结论' : '来自本地法条库' }}
           <template v-if="citeStripped">· 另有 {{ citeStripped }} 处查不到出处的引用，已从回答中删除</template>
         </p>
-        <!-- 「可核验范围」是这块面板最容易过度承诺的地方：
-             旧副标题写「原文可核对」，读起来像「逐字权威原文 + 经系统确认适用于你」。
-             实际系统只做了五件确定性的事，其余都做不到。这里把边界摊开，
-             默认一句话摘要，展开看完整清单——既不失可信度，也不藏短板。 -->
+        <!-- 回放、正常作答和降级检索共用面板，不对个案适用性作统一保证。 -->
         <details class="cp-scope">
-          <summary>这些条号核对到了什么程度</summary>
-          <p><strong>已经核对</strong>：条号确实存在于我们的法条库；没有把别的法律的条号算到这部法上；不是已废止的旧法；属于本次查找命中的法条；回答中提到的金额、期限等数字，在被引用的法条原文里能找到。</p>
-          <p><strong>尚未核对</strong>：这条法律是否适用于你的具体情况；法院是否会采纳这个观点；条文后来是否又被修订或有新的司法解释；与官方公布文本是否逐字一致。具体个案请咨询执业律师。</p>
+          <summary>如何核对引用</summary>
+          <p>点击回答中的编号，对照法条的适用条件、金额和期限。输入关键词可在当前条文中逐字查找。</p>
+          <p>库内文本可能未同步最新修订。文字相同也不能证明结论适用于个案，请核对官方文本并咨询执业律师。</p>
         </details>
       </div>
       <div class="cp-head-actions">
         <button
-          ref="citeCollapseEl"
           class="cp-icon-btn"
           aria-label="折叠引用面板"
           title="折叠（正文恢复原宽）"
@@ -993,7 +1625,7 @@ onUnmounted(() => {
             <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </button>
-        <button ref="citeCloseEl" class="cp-icon-btn" aria-label="关闭引用（不保留引用上下文）" title="关闭" @click="closeCites(true)">
+        <button class="cp-icon-btn" aria-label="关闭引用（不保留引用上下文）" title="关闭" @click="closeCites(true)">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
@@ -1001,9 +1633,15 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <div class="cp-body">
-      <p class="cp-hint xsmall dim">按 ↑ / ↓ 在条目间切换</p>
+    <div v-if="answerLinks.length || (!compact && citeItems.length > 1)" class="cp-tools">
+      <button v-if="answerLinks.length" class="cp-back" type="button" @click="locateAnswer">
+        <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6 4 12l6 6M4 12h11a5 5 0 0 1 5 5v1"/></svg>
+        回到引用处
+      </button>
+      <span v-if="citeItems.length > 1" class="cp-hint xsmall dim">↑ / ↓ 切换法条</span>
+    </div>
 
+    <div class="cp-body">
       <ol class="cp-list">
         <li
           v-for="(c, i) in citeItems"
@@ -1020,7 +1658,7 @@ onUnmounted(() => {
               :aria-controls="`cite-body-${i}`"
               @click="selectCite(c.id)"
             >
-              <span class="cp-no">[{{ i + 1 }}]</span>
+              <span class="cp-no">{{ i + 1 }}</span>
               <span class="cp-name">
                 <span class="cp-law-name">{{ c.law }}</span>
                 <span class="cp-article">{{ c.no }}</span>
@@ -1037,17 +1675,32 @@ onUnmounted(() => {
               <span class="skeleton cp-sk"></span>
               <span class="skeleton cp-sk short"></span>
             </div>
-            <!-- 失败态：旧文案把 `ApiError.message` 原样贴出来（实测显示
-                 「404 条文不存在（题录信息仍可用于核对条号）」），用户会把
-                 「原文没取到」读成「这个条号是编造的」。这里只说事实：
-                 原文没取到，条号本身仍然有效，并给出可自行核对的路径。 -->
-            <p v-else-if="c.error" class="state-err cp-err">
-              暂时没能取到法条原文<span class="dim">（可能是网络或数据服务波动，条号本身没有问题）</span>。
-              法律名称与条号已经核对过，可以复制条号自行查验。
-            </p>
+            <div v-else-if="c.error" class="cp-err" role="status">
+              <p>暂时无法核对原文，请重试或复制条号自行查阅。</p>
+              <p v-if="c.snippet" class="cp-snippet">摘要 · {{ c.snippet }}</p>
+              <button class="btn sm" @click="loadCite(c.id)">重新加载原文</button>
+            </div>
             <template v-else>
-              <p v-if="c.full" class="law-text cp-law">{{ c.full }}</p>
-              <p v-else class="cp-snippet">{{ c.snippet }}…</p>
+              <template v-if="c.full && c.id === citeActive">
+                <div class="cp-find" role="search" aria-label="查找法条原文">
+                  <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+                  <input v-model="citeQuery" type="search" aria-label="在当前法条原文中查找" placeholder="在本条中查找" maxlength="100"
+                         @keydown.enter="!$event.isComposing && locateMatch($event.shiftKey ? -1 : 1)" />
+                  <span v-if="keyword" role="status">
+                    {{ matches.length > 1 ? (matchNumber ? matchNumber + ' / ' : '') + (matches.length - 1) + ' 处' : '无匹配' }}
+                  </span>
+                  <template v-if="matches.length > 1">
+                    <button type="button" class="cp-icon-btn" aria-label="上一处匹配" title="上一处匹配 (Shift + Enter)" @click="locateMatch(-1)">
+                      <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+                    </button>
+                    <button type="button" class="cp-icon-btn" aria-label="下一处匹配" title="下一处匹配 (Enter)" @click="locateMatch(1)">
+                      <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                  </template>
+                </div>
+                <p class="law-text cp-law"><template v-for="(part, j) in matches" :key="j"><mark v-if="j" :class="{ current: j === matchNumber }">{{ keyword }}</mark>{{ part }}</template></p>
+              </template>
+              <p v-else-if="!c.full && c.snippet" class="cp-snippet">摘要 · {{ c.snippet }}</p>
               <!-- 字段重命名（用户视角）：
                    「适用」的真实值是位置（合同编 / 第十四章 租赁合同）→ 叫「位置」
                    「效力」的真实值只是入库时写死的字符串 + 施行日期 → 拆成「施行」
@@ -1081,14 +1734,17 @@ onUnmounted(() => {
                  直接离开答案页（实测 /admin/corpus 需 admin.corpus 权限）。
                  所以这里给「复制条号」这个不依赖任何权限的兜底。 -->
             <div class="cp-actions">
-              <button class="cp-link cp-copy" @click="copyCite(c)">
-                {{ copiedId === c.id ? '已复制' : '复制条号' }}
+              <button class="cp-link cp-copy" @click="copyCite(c)" aria-live="polite">
+                {{ copiedId === c.id ? (copyError ? '复制失败，请手动选择' : '已复制') : '复制条号' }}
+              </button>
+              <button v-if="c.full" class="cp-link cp-copy" @click="copyCite(c, true)" aria-live="polite">
+                {{ copiedId === c.id + ':text' ? (copyError ? '复制失败，请手动选择' : '已复制') : '复制原文' }}
               </button>
               <a
-                class="cp-link"
-                :href="`/admin/corpus?q=${encodeURIComponent(c.no)}`"
+                class="cp-link" target="_blank" rel="noopener noreferrer"
+                :href="`/admin/corpus?article=${encodeURIComponent(c.id)}`"
                 :aria-label="`在语料浏览中打开 ${c.law}${c.no}`"
-              >在语料浏览中打开 →</a>
+              >语料库（管理端）↗</a>
             </div>
           </div>
         </li>
@@ -1099,15 +1755,22 @@ onUnmounted(() => {
 
 <style scoped>
 .chat-shell {
-  max-width: 860px;
-  margin: 0 auto;
-  padding: 0 var(--sp-5);
   height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  position: relative;
-  z-index: var(--z-content);
+  background: var(--bg);
+}
+.chat-shell.welcome { background: var(--panel); }
+.line-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* ---------- 顶栏 ---------- */
@@ -1115,97 +1778,102 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-4) 0 var(--sp-3);
-}
-.ch-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.ch-brand-text { display: flex; flex-direction: column; min-width: 0; }
-.ch-name { font-size: var(--fs-sm); font-weight: 600; letter-spacing: -0.006em; }
-.ch-meta { font-size: var(--fs-xs); color: var(--dim); margin-top: 1px; }
-.ch-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
-
-.chat-banner { margin-bottom: var(--sp-3); }
-
-.chat-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding-bottom: var(--sp-4);
-  display: flex;
-  flex-direction: column;
-}
-
-/* ---------- 空态 ----------
-   空态不是「标题钉在 12vh + 示例钉在底部」——那会在中间留出半屏死白。
-   现在整组（标题 + 说明 + 示例）作为一块垂直居中的内容，输入框在它下方固定。 */
-.hero {
-  padding: 0;
-  text-align: center;
-}
-.hero-title {
-  /* 标题断行由 <br> 显式控制，不依赖 max-width 的字符数估算：
-     窄屏下 20ch 会把「先把法条找对。」再折成两行，读起来像断了半句。 */
-  font-size: clamp(24px, 3.2vw, 33px);
-  font-weight: 600;
-  letter-spacing: -0.024em;
-  line-height: 1.32;
+  padding: 14px clamp(20px, 2.4vw, 40px);
   margin: 0 auto;
-  text-wrap: balance;
+  width: 100%;
+  flex: none;
+  gap: 12px;
 }
-.hero-title br { display: none; }
-@media (min-width: 560px) {
-  .hero-title br { display: inline; }
-}
-.hero-sub {
-  max-width: 44ch;
-  margin: var(--sp-4) auto 0;
+.ch-brand, .ch-actions, .ch-actions .btn { display: flex; align-items: center; }
+.ch-brand { min-width: 0; gap: 10px; }
+.brand-book { width: 34px; height: 34px; flex: none; }
+.ch-name { font-size: 19px; font-weight: 590; color: var(--text); white-space: nowrap; }
+.chat-banner {
+  display: inline-flex;
+  font-size: 12px;
+  line-height: 1.55;
   color: var(--muted);
-  font-size: var(--fs-base);
-  line-height: 1.7;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  white-space: nowrap;
 }
-
-/* 空态整组居中：标题 / 示例 / 输入框一起居中，而不是各钉一头 */
-.chat-shell.welcome .chat-scroll {
+.ch-actions { gap: 6px; }
+.ch-actions .btn {
+  min-height: 42px;
+  min-width: 42px;
+  font-size: 14px;
+  border-radius: 24px;
+  gap: 7px;
+  color: var(--muted);
   justify-content: center;
-  padding-bottom: 0;
+  padding: 8px 14px;
+  font-weight: 520;
 }
-.chat-shell.welcome .composer { padding-bottom: var(--sp-8); }
-
-.ex-wrap { padding-top: var(--sp-7); }
-.ex-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sp-2);
-  max-width: 720px;
-  margin: 0 auto;
-}
-.ex-card {
+.ch-actions .theme-toggle { padding: 8px; }
+.ch-actions .line-icon { width: 20px; height: 20px; }
+.ch-actions .btn:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
+.ch-actions .btn[aria-label="控制台"] { background: var(--accent-soft); color: var(--accent); }
+.ch-actions .btn[aria-label="控制台"]:hover { background: var(--accent-line); }
+.chat-main {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  text-align: left;
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 11px 14px;
-  min-height: 62px;
-  cursor: pointer;
-  font: inherit;
-  transition: background var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out;
+  padding-inline: clamp(14px, 3vw, 28px);
 }
-.ex-card:hover { background: var(--panel); border-color: var(--border-ctl); }
-.ex-t { font-size: var(--fs-sm); color: var(--text); line-height: 1.5; }
-.ex-d { font-size: var(--fs-xs); color: var(--dim); }
+.chat-main > * { flex: none; width: min(100%, var(--prose-max)); margin-inline: auto; }
+.chat-main > .chat-scroll {
+  flex: 1;
+  width: min(100%, calc(var(--prose-max) + var(--sp-6)));
+  overflow-y: auto;
+  padding: var(--sp-5) var(--sp-4);
+}
+.welcome .consult-workspace { overflow-y: auto; }
+.welcome .consult-layout { margin-block: auto; padding: 16px 0 clamp(46px, 11vh, 132px); }
+.welcome .consult-layout.building-case { padding-block: 20px; }
+.consult-editor { min-width: 0; }
+.workspace-intro { text-align: center; margin: 0 auto 30px; }
+.consult-symbol { display: block; width: clamp(168px, 25vh, 224px); color: var(--accent); margin: 0 auto 15px; }
+.workspace-intro h1 { font-size: clamp(32px, 3vw, 43px); line-height: 1.32; letter-spacing: -.03em; font-weight: 560; }
+.catalog-note { margin-top: 10px; color: var(--muted); font-size: 15px; line-height: 1.6; }
+.building-case .consult-symbol { display: none; }
+.building-case .workspace-intro { margin-bottom: 20px; }
+.building-case .workspace-intro h1 { font-size: clamp(24px, 2.3vw, 32px); }
+.example-prompts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 26px; }
+.example-prompt {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border: 0;
+  background: var(--panel-2);
+  cursor: pointer;
+  color: var(--text);
+  border-radius: 28px;
+  padding: 11px 16px;
+  font: 460 14px/1.5 var(--font-sans);
+  text-align: left;
+  transition: background-color .16s ease;
+}
+.example-prompt .line-icon { color: var(--accent); }
+.example-prompt:nth-child(2) .line-icon { color: var(--ok); }
+.example-prompt:nth-child(3) .line-icon { color: var(--warn); }
+.example-prompt:hover { background: var(--accent-soft); color: var(--accent); }
+.chat-shell:not(.welcome) .consult-layout { min-height: 0; padding: 7px; }
+.chat-shell:not(.welcome) .case-builder { max-height: 39dvh; overflow-y: auto; overscroll-behavior: contain; }
+.chat-main > .jump-latest { width: auto; align-self: center; min-height: 34px; font-size: 13px; padding: 5px 14px; border-radius: 22px; }
+.welcome .comp-note { width: 100%; padding: 14px 8px; margin-block: 0 max(6px, env(safe-area-inset-bottom)); }
 
 /* ---------- 消息 ---------- */
-.msg-list { display: flex; flex-direction: column; gap: var(--sp-5); padding-top: var(--sp-4); }
-.msg { display: flex; flex-direction: column; min-width: 0; }
+.msg-list { display: flex; flex-direction: column; gap: var(--sp-5); }
+.msg { display: flex; flex-direction: column; min-width: 0; flex: none; overflow-wrap: anywhere; }
 .msg.user { align-items: flex-end; }
 
 .bubble.user {
-  background: var(--panel-2);
+  background: var(--bg-deep);
   color: var(--text);
-  padding: 10px 15px;
-  border-radius: var(--radius-lg);
+  padding: 12px 18px;
+  border-radius: var(--radius-xl);
   border-bottom-right-radius: var(--radius-xs);
   max-width: 78%;
   font-size: var(--fs-base);
@@ -1215,12 +1883,24 @@ onUnmounted(() => {
 
 /* 助手回答：无边框正文，直接坐在画布上 */
 .ans-body {
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   line-height: var(--lh-loose);
   color: var(--text);
   white-space: normal;
   letter-spacing: 0;
   max-width: var(--prose-max);
+}
+.ans-body :deep(.md-h) { letter-spacing: 0; font-weight: 620; }
+.ans-body :deep(h1.md-h) { font-size: var(--fs-lg); }
+.ans-body :deep(h2.md-h) { font-size: 18px; }
+.ans-body :deep(.md-quote) {
+  border: 0;
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: var(--fs-base);
+  line-height: 1.75;
 }
 .ans-body :deep(.ref) {
   color: var(--accent);
@@ -1228,32 +1908,53 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-/* 「依据」里的 ［第N条］ 是可点入口：给一层极淡的底 + 下划线意图，
-   让读者一眼看出「这里能点」，同时不破坏法律文本的排版节奏。
-   色值全部走令牌：浅/深两套主题下都 ≥4.5（accent 在 panel 上实测 5.44/5.04）。 */
+/* 正文、题录和原文面板共用编号。按行高容纳点击区，不让并排引文挤开正文。 */
 .ans-body :deep(.ref-btn) {
-  font: inherit;
-  font-family: var(--font-mono);
-  font-size: 0.94em;
-  color: var(--accent);
+  font: 600 13px/1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  vertical-align: 1px;
+  min-width: 26px;
+  min-height: 24px;
+  max-width: 100%;
+  color: var(--accent-on-soft);
   background: var(--accent-soft);
   border: 1px solid transparent;
-  border-radius: var(--radius-xs);
-  padding: 0 4px;
-  margin: 0 1px;
+  border-radius: var(--radius-full);
+  padding: 1px 6px;
+  margin: 0 2px;
   cursor: pointer;
-  white-space: nowrap;
-  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
   transition: background var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out;
 }
-.ans-body :deep(.ref-btn:hover) {
-  background: var(--accent-line);
+.ans-body :deep(.ref-btn:disabled) {
+  background: var(--panel-2);
+  cursor: text;
+  color: var(--dim);
+}
+.ans-body :deep(button.ref-btn.named-ref) {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: normal;
+  vertical-align: baseline;
+  border: 0;
+  padding: 0 2px;
+  border-radius: 5px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--accent-line);
+  background: transparent;
+  color: var(--accent);
+}
+.ans-body :deep(button.ref-btn.named-ref:is(:hover,.on)) { background: var(--accent-soft); color: var(--accent); }
+.ans-body :deep(.ref-btn:hover:not(:disabled)) {
   border-color: var(--accent);
 }
 /* 已在右侧面板被选中的那一条：给实心底，形成「正文 ↔ 面板」的呼应 */
 .ans-body :deep(.ref-btn.on) {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--on-accent);
 }
 .ans-body :deep(.ref-btn:focus-visible) {
@@ -1263,6 +1964,7 @@ onUnmounted(() => {
 
 /* 进度行：一行，低存在感 */
 .progress {
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1270,18 +1972,21 @@ onUnmounted(() => {
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
-  padding: 3px 8px 3px 2px;
-  margin-bottom: var(--sp-3);
+  padding: 4px 10px;
+  /* 自动滚动给回答首行预留 20px，保留足够间距以免截出上一行文字。 */
+  margin-bottom: 20px;
   color: var(--dim);
   font: inherit;
   font-size: var(--fs-xs);
   cursor: pointer;
   transition: color var(--dur-fast) ease-out, background var(--dur-fast) ease-out;
 }
-.progress:hover { background: var(--panel-2); color: var(--muted); }
-.progress.live { color: var(--muted); }
+.progress:hover { background: var(--panel-3); color: var(--muted); }
+.progress.live { color: var(--accent); }
 .progress-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.progress-toggle { color: var(--dim); text-decoration: underline; text-underline-offset: 2px; }
+.progress-toggle { color: var(--dim); }
+.progress-toggle::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.progress[aria-expanded=true] .progress-toggle::after { transform: rotate(225deg); margin-bottom: 0; }
 .progress:hover .progress-toggle { color: var(--accent); }
 
 .pulse {
@@ -1323,9 +2028,8 @@ onUnmounted(() => {
   grid-column: 2 / 3;
   margin-top: 1px;
   font-family: var(--font-mono);
-  font-size: 0.92em;
+  font-size: var(--fs-xs);
   color: var(--dim);
-  opacity: 0.8;
   word-break: break-word;
 }
 .step.ok .step-label { color: var(--ok); }
@@ -1340,51 +2044,75 @@ onUnmounted(() => {
 .typing span:nth-child(3) { animation-delay: 0.36s; }
 @keyframes blink { 0%, 60%, 100% { opacity: 0.2 } 30% { opacity: 1 } }
 
-/* ---------- 引用入口：一行胶囊，不再平铺 ---------- */
+/* ---------- 回答题录 ---------- */
 .cite-bar {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-2);
-  flex-wrap: wrap;
   margin-top: var(--sp-4);
   padding-top: var(--sp-3);
   border-top: 1px solid var(--line-soft);
   max-width: var(--prose-max);
 }
-.cite-bar-label { font-size: var(--fs-xs); color: var(--dim); }
+.cite-bar-head, .cite-bar-label { display: flex; align-items: center; gap: 6px; }
+.cite-bar-head { flex-wrap: wrap; }
+.cite-bar-label { font-size: var(--fs-sm); font-weight: 540; color: var(--muted); }
+.cite-bar-label .line-icon { color: var(--accent); }
 .cite-bar-list { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cite-pill {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  min-height: 26px;
-  padding: 2px 10px;
-  border: 1px solid var(--accent-line);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  text-align: left;
+  font: 500 var(--fs-sm)/1.5 var(--font-sans);
+  min-height: 34px;
+  padding: 4px 12px 4px 6px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-full);
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--panel);
+  color: var(--muted);
   cursor: pointer;
   transition: background var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out;
 }
-.cite-pill:hover { background: var(--accent-line); border-color: var(--accent); }
+.cite-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cite-index, .cp-no {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font: 600 var(--fs-xs)/1 var(--font-sans);
+  color: var(--muted);
+  background: var(--panel-3);
+  font-variant-numeric: tabular-nums;
+}
+.cite-pill:hover { background: var(--panel-2); border-color: var(--accent-line); }
 /* 与面板里的 .cp-item.on 同源（citeActive）：正文下方的胶囊和右侧列表高亮永远一致，
    读者不会出现「点了第 722 条，面板却高亮第 758 条」的割裂。 */
 .cite-pill.on {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-on-soft);
+}
+.cite-pill.on:hover { border-color: var(--accent); }
+.cite-pill.on .cite-index, .cp-item.on .cp-no {
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
-.cite-more { font-size: var(--fs-xs); color: var(--dim); }
-.cite-open { margin-left: auto; color: var(--muted); }
+.cite-open.btn { margin-left: auto; color: var(--accent); }
+.cite-open .line-icon, .answer-copy .line-icon { width: 16px; height: 16px; }
 
 /* 「还有 N 条 →」现在是按钮（旧实现是不可点的 span）：点它应能跳到第 4 条，
    否则用户看得到条号却进不去。样式保持与旁边的静态文字同量级。 */
 button.cite-more {
-  font: inherit;
-  font-size: var(--fs-xs);
-  color: var(--muted);
+  font: 500 var(--fs-sm)/1.5 var(--font-sans);
+  color: var(--accent);
   background: none;
   border: 0;
-  padding: 2px 0;
+  padding: 4px 8px;
+  min-height: 34px;
   cursor: pointer;
 }
 button.cite-more:hover { color: var(--accent); text-decoration: underline; }
@@ -1409,39 +2137,48 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
 
 .cite-panel {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(400px, 34vw);
+  top: var(--sp-3);
+  right: var(--sp-3);
+  bottom: var(--sp-3);
+  width: min(420px, 34vw);
   z-index: var(--z-drawer);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: var(--panel);
-  border-left: 1px solid var(--line);
-  box-shadow: var(--shadow-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-1);
   animation: cpIn var(--dur-base) var(--ease-out) both;
 }
 @keyframes cpIn { from { transform: translateX(12px); opacity: 0 } to { transform: none; opacity: 1 } }
 
 .cp-head {
   display: flex;
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: var(--sp-4) var(--sp-5);
+  padding: 20px var(--sp-5) var(--sp-4);
   border-bottom: 1px solid var(--line-soft);
 }
 .cp-head-text { min-width: 0; }
 .cp-title {
-  font-size: var(--fs-md);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: 18px;
+  font-weight: 560;
+  letter-spacing: 0;
   margin: 0;
 }
+.cp-title .line-icon { width: 22px; height: 22px; color: var(--accent); }
 .cp-sub {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   color: var(--dim);
-  margin-top: 3px;
+  margin-top: 6px;
   line-height: 1.5;
 }
 
@@ -1452,11 +2189,11 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px; height: 30px;
+  width: 36px; height: 36px;
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   color: var(--dim);
   cursor: pointer;
   transition: background var(--dur-fast) ease-out, color var(--dur-fast) ease-out;
@@ -1464,31 +2201,35 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
 .cp-icon-btn:hover { background: var(--panel-2); color: var(--text); }
 .cp-icon-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
-.cp-body { flex: 1; overflow-y: auto; padding: var(--sp-3) 0 var(--sp-5); }
-.cp-hint { padding: 0 var(--sp-5) var(--sp-2); }
-
-.cp-list { list-style: none; margin: 0; padding: 0; }
-.cp-item { border-bottom: 1px solid var(--line-soft); position: relative; }
-/* 选中态三重表达，避免只靠背景色（色弱/低亮度屏幕上单靠底色很难分辨）：
-   ① 左侧 3px 强调色竖条 ② 底色提亮 ③ 序号变强调色 */
-.cp-item::before {
-  content: "";
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  width: 3px;
+.cp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-3) var(--sp-3) var(--sp-5);
+  scroll-padding-block: 52px var(--sp-3);
+}
+.cp-tools { display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 20px 0; }
+.cp-hint { margin-left: auto; }
+.cp-back {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 34px;
+  font: 520 var(--fs-sm)/1.4 var(--font-sans);
+  cursor: pointer;
+  color: var(--accent);
+  border: 0;
+  border-radius: var(--radius-full);
+  padding: 4px 10px;
   background: transparent;
-  transition: background var(--dur-fast) ease-out;
 }
-.cp-item.on { background: var(--panel-2); }
-.cp-item.on::before { background: var(--accent); }
+.cp-back:hover { background: var(--panel-2); }
 
-/* 从正文/胶囊「跳到这一条」时的一次性高亮：竖条闪一下即回落到常驻选中态 */
-.cp-item.flash::before { animation: cpFlash 900ms var(--ease-out); }
-@keyframes cpFlash {
-  0% { background: var(--accent); box-shadow: 0 0 0 0 var(--accent-line); }
-  100% { background: var(--accent); box-shadow: 0 0 0 6px transparent; }
-}
-.cp-item.flash { animation: cpFlashBg 900ms var(--ease-out); }
+.cp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
+.cp-item { border-radius: var(--radius-lg); }
+.cp-item.on { background: var(--panel-2); }
+.cp-item.on.flash { animation: cpFlashBg 750ms var(--ease-out); }
 @keyframes cpFlashBg {
   0% { background: var(--accent-soft); }
   100% { background: var(--panel-2); }
@@ -1502,10 +2243,11 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 46px;
-  padding: 10px var(--sp-5);
+  min-height: 52px;
+  padding: 12px var(--sp-4);
   background: transparent;
   border: 0;
+  border-radius: var(--radius-lg);
   text-align: left;
   font: inherit;
   color: var(--text);
@@ -1513,17 +2255,14 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
   transition: background var(--dur-fast) ease-out;
 }
 .cp-trigger:hover { background: var(--panel-2); }
-.cp-item.on .cp-trigger:hover { background: transparent; }
-.cp-no {
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  color: var(--dim);
-  font-variant-numeric: tabular-nums;
-}
-.cp-item.on .cp-no { color: var(--accent); }
+.cp-item.on .cp-trigger:hover { background: var(--panel-3); }
+.cp-no { width: 26px; height: 26px; font-size: var(--fs-sm); }
 .cp-name {
   min-width: 0;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
+  font-weight: 560;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
   color: var(--text);
   display: flex;
   align-items: baseline;
@@ -1531,8 +2270,7 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
   flex-wrap: wrap;
 }
 .cp-article {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   color: var(--accent);
   font-weight: 500;
 }
@@ -1543,12 +2281,50 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
 }
 .cp-item.on .cp-chev { transform: rotate(180deg); }
 
-.cp-item-body { padding: 0 var(--sp-5) var(--sp-4) calc(var(--sp-5) + 34px); }
+.cp-item-body { padding: 0 var(--sp-4) var(--sp-4); }
 .cp-law {
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  letter-spacing: 0;
   line-height: 1.9;
   margin: 0;
 }
+.cp-law mark { color: var(--accent-on-soft); background: var(--accent-soft); border-bottom: 2px solid var(--accent); }
+.cp-law mark.current { color: var(--on-accent); background: var(--accent-fill); }
+.cp-find {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  margin: 0 0 12px;
+  padding: 0 6px 0 12px;
+  color: var(--dim);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+}
+.cp-find .cp-icon-btn { width: 32px; height: 32px; }
+.cp-find .cp-icon-btn:hover { color: var(--accent); background: var(--accent-soft); }
+.cp-find span { white-space: nowrap; }
+.cp-find:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.cp-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  font: inherit;
+  font-size: var(--fs-base);
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  outline: 0;
+}
+.cp-find input::placeholder { color: var(--dim); }
 .cp-snippet { font-size: var(--fs-sm); color: var(--muted); line-height: 1.8; margin: 0; }
 .cp-meta { margin: var(--sp-3) 0 0; display: grid; gap: 5px; font-size: var(--fs-xs); }
 /* 标签列 34px 是「效力」「字数」两个词的宽度；「适用」的内容是长路径
@@ -1559,7 +2335,7 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
 .cp-loading { display: grid; gap: 7px; padding: 2px 0; }
 .cp-sk { height: 11px; display: block; }
 .cp-sk.short { width: 55%; }
-.cp-err { font-size: var(--fs-xs); }
+.cp-err { display: grid; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--warn); }
 .cp-link {
   display: inline-block;
   margin-top: var(--sp-3);
@@ -1571,18 +2347,19 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
 
 /* 「复制条号」是不依赖任何权限的核对路径（匿名用户也能用），
    所以它排在「在语料浏览中打开」前面，且做成按钮样式。 */
-.cp-actions { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.cp-actions { display: flex; align-items: center; gap: 0 var(--sp-3); flex-wrap: wrap; }
+.cp-actions .cp-link { display: inline-flex; align-items: center; min-height: 34px; color: var(--accent); font-size: var(--fs-sm); }
+.cp-actions a.cp-link { margin-left: auto; font-size: var(--fs-xs); color: var(--dim); }
 .cp-copy {
   background: none;
   border: 0;
-  border-bottom: 1px solid var(--accent-line);
   padding: 0;
   font: inherit;
   font-size: var(--fs-xs);
   color: var(--muted);
   cursor: pointer;
 }
-.cp-copy:hover { color: var(--accent); }
+.cp-copy:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* 「能核验到什么程度」：默认收起成一行，展开才是完整边界。
    放在副标题下方而不是面板底部——它是对整块面板的限定，位置应在最前。 */
@@ -1642,20 +2419,13 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
 }
 .cite-expand:hover { background: var(--panel-2); color: var(--accent); }
 .cite-expand:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-@media (max-width: 1199px) {
-  /* 窄屏折叠后同样用这个把手，但要抬高，避免压到输入框 */
-  .cite-expand { top: auto; bottom: 96px; transform: none; }
-}
 
-/* ≥1200px：面板占右侧固定宽度，正文区收窄让位（不覆盖正文）。
-   收窄量 = 面板宽 + 两侧留白，用 400px 与 min() 同一套算法。 */
+/* ≥1200px：面板宽度加两侧留白，避免遮挡正文。 */
 @media (min-width: 1200px) {
   .chat-shell.has-cites {
-    padding-right: calc(min(400px, 34vw) + var(--sp-4));
-    max-width: 1180px;
+    padding-right: calc(min(420px, 34vw) + 2 * var(--sp-3));
     transition: padding-right var(--dur-base) var(--ease-out);
   }
-  .cite-panel { box-shadow: none; border-left: 1px solid var(--line); }
 }
 
 /* <1200px：底部弹层。正文仍在上方可见，遮罩很淡且只覆盖下半屏。 */
@@ -1674,38 +2444,68 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
     right: 0;
     bottom: 0;
     width: auto;
-    max-height: 72vh;
-    border-left: 0;
+    max-height: 76vh;
+    max-height: 76dvh;
+    border: 0;
     border-top: 1px solid var(--line);
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    box-shadow: var(--shadow-3);
     animation: cpUp var(--dur-base) var(--ease-out) both;
   }
   @keyframes cpUp { from { transform: translateY(16px); opacity: 0 } to { transform: none; opacity: 1 } }
-  .cp-body { padding-bottom: var(--sp-6); }
+  .cp-head { max-height: 32dvh; }
+  .cp-body { padding-bottom: max(var(--sp-6), env(safe-area-inset-bottom)); }
+  .cp-hint { display: none; }
+  .cp-find input { font-size: var(--fs-md); }
+  .cite-expand {
+    position: static;
+    flex: none;
+    align-self: flex-end;
+    transform: none;
+    padding: 8px 14px;
+    margin: 6px var(--sp-4) 0 0;
+    border: none;
+    border-radius: var(--radius-full);
+    box-shadow: none;
+    background: var(--accent-soft);
+    color: var(--accent-on-soft);
+  }
+  .cite-expand svg { transform: rotate(90deg); }
 }
 
 @media (max-width: 720px) {
-  .cp-trigger { padding-left: var(--sp-4); padding-right: var(--sp-4); }
-  .cp-item-body { padding-left: calc(var(--sp-4) + 34px); padding-right: var(--sp-4); }
+  .cp-body { padding-inline: var(--sp-2); }
+  .cp-trigger, .cp-item-body { padding-inline: var(--sp-3); }
+  .cp-title { font-size: var(--fs-md); }
+  .cp-tools { padding: 4px var(--sp-2) 0; }
+  .cp-back { min-height: 38px; }
   .cp-head { padding: var(--sp-3) var(--sp-4); }
-  .cp-hint { padding-left: var(--sp-4); }
+  .cp-actions { gap: 0 var(--sp-2); }
+  .cp-find .cp-icon-btn { width: 36px; height: 36px; }
+  .ans-body :deep(.ref-btn) { min-height: 27px; min-width: 28px; }
+  .cite-open.btn { min-height: 38px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .cite-panel, .cite-scrim { animation: none; }
   .chat-shell.has-cites { transition: none; }
-  .cp-item.flash, .cp-item.flash::before { animation: none; }
+  .cp-item.on.flash { animation: none; }
 }
 
 /* ---------- 回答脚注 ---------- */
 .ans-foot {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   flex-wrap: wrap;
   margin-top: var(--sp-3);
   min-height: 28px;
 }
+.ans-foot .btn { border-radius: var(--radius-full); font-size: var(--fs-sm); }
+.ans-foot .tag { margin-right: 6px; }
+.ans-foot .tag.ok { color: var(--accent); background: var(--panel-3); }
+.ans-foot .tech-details { margin-inline: 6px; }
+.ans-foot .answer-copy { gap: 5px; }
 .ans-link, .ans-stat { font-size: var(--fs-xs); color: var(--dim); }
 .ans-link:hover { color: var(--accent); }
 .tech-details { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -1722,7 +2522,11 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px; height: 28px;
+  gap: 5px;
+  min-height: 34px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
@@ -1735,62 +2539,102 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
 .fb svg { display: block; }
 .fb:hover { background: var(--panel-2); color: var(--text); }
 .fb-label { font-size: var(--fs-xs); color: var(--dim); }
+.fb-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fb-options .chip:disabled { color: var(--accent); background: var(--accent-soft); }
 
 /* ---------- 输入区 ---------- */
-.composer { padding: var(--sp-2) 0 var(--sp-4); }
 .input-shell {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  background: var(--panel);
-  border: 1px solid var(--border-ctl);
-  border-radius: var(--radius-xl);
-  padding: 8px 8px 8px 16px;
-  box-shadow: var(--shadow-2);
-  transition: border-color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out;
-}
-.input-shell:focus-within {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-2), 0 0 0 3px var(--accent-soft);
-}
-.input-shell textarea {
-  flex: 1;
   min-width: 0;
-  background: transparent;
-  border: 0;
-  outline: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-base);
-  resize: none;
-  max-height: 200px;
-  line-height: 1.6;
-  padding: 7px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 30px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 2px 6px #2239600d, 0 5px 18px #2239600b;
+  transition: border-color .2s ease, box-shadow .2s ease;
 }
-.input-shell textarea::placeholder { color: var(--dim); }
+.input-shell:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), 0 5px 24px #2453a315; }
+.input-shell textarea {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  margin: 0;
+  display: block;
+  color: var(--text);
+  background: transparent;
+  font: 400 16px/1.6 var(--font-sans);
+  resize: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  max-height: 30dvh;
+  outline: 0;
+}
+.welcome .input-shell > textarea { font-size: 18px; padding-top: 6px; min-height: 76px; }
+.input-shell textarea::placeholder { color: var(--dim); opacity: 1; }
+.compose-footer { display: flex; gap: 8px; align-items: center; }
+.compose-mode { display: flex; align-items: center; gap: 4px; }
+.compose-mode button {
+  cursor: pointer;
+  font: 520 14px/1.5 var(--font-sans);
+  border: 0;
+  padding: 9px 14px;
+  min-height: 40px;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.compose-mode button:hover { background: var(--panel-2); }
+.compose-mode button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.input-hint { font-size: 12px; color: var(--dim); text-align: right; margin-left: auto; margin-right: 4px; }
 .send {
   flex: none;
-  width: 34px; height: 34px;
+  width: 44px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: var(--accent-fill);
   color: var(--on-accent);
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
   cursor: pointer;
-  transition: background var(--dur-fast) ease-out, opacity var(--dur-fast) ease-out;
 }
 .send:hover:not(:disabled) { background: var(--accent-hi); }
-.send:disabled { background: var(--panel-3); color: var(--dim); cursor: not-allowed; }
-.send-dots { display: flex; gap: 2px; }
-.send-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; animation: blink 1.1s infinite; }
-.send-dots i:nth-child(2) { animation-delay: 0.15s; }
-.send-dots i:nth-child(3) { animation-delay: 0.3s; }
-
+.send:disabled { color: var(--muted); background: var(--panel-3); cursor: default; }
+.send svg { width: 23px; height: 23px; }
+.case-builder { display: grid; grid-template-columns: minmax(0, 1fr); padding: 5px 6px 4px; }
+.case-builder label { font-size: 14px; font-weight: 600; margin: 12px 0 6px; }
+.case-builder label small { font-size: 12px; color: var(--dim); font-weight: 400; padding-left: 5px; }
+.case-builder textarea { background: var(--panel-2); padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; resize: vertical; }
+.case-builder textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.case-help { color: var(--muted); font-size: 14px; line-height: 1.65; }
+.case-preview { margin-top: 10px; font-size: 14px; }
+.case-preview summary { cursor: pointer; color: var(--accent); font-weight: 520; padding: 6px 0; }
+.case-preview :is(pre,p) { background: var(--panel-2); padding: 12px 14px; font: inherit; color: var(--muted); border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.followup-action { color: var(--accent); }
+.issue-list, .review-note {
+  margin: 12px 0; padding: 12px 16px; border-radius: 12px;
+  background: var(--panel-2); font-size: 14px; overflow-wrap: anywhere;
+}
+.review-note { border-left: 3px solid var(--accent); }
+.review-note p, .issue-list p { margin: 5px 0; color: var(--muted); white-space: pre-wrap; }
+.issue-list summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.issue-list button {
+  display: flex; align-items: center; justify-content: space-between; text-align: left; gap: 14px;
+  min-height: 42px; width: 100%; padding: 6px 0; color: var(--text); font: inherit; cursor: pointer;
+  background: transparent; border: 0; border-top: 1px solid var(--line);
+}
+.issue-list button:hover { color: var(--accent); }
 .comp-note {
   text-align: center;
-  margin-top: 10px;
+  text-wrap: balance;
+  margin-block: 10px max(14px, env(safe-area-inset-bottom));
   font-size: var(--fs-xs);
   color: var(--dim);
   line-height: 1.5;
@@ -1799,7 +2643,8 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
 .drawer-title { font-size: var(--fs-sm); font-weight: 600; }
 
 /* ---------- 历史抽屉 ---------- */
-.hist-drawer { width: min(380px, 92vw); }
+.hist-mask { z-index: calc(var(--z-drawer) + 1); }
+.hist-drawer { width: min(380px, 92vw); z-index: calc(var(--z-drawer) + 2); }
 .hist-title { font-size: var(--fs-sm); font-weight: 600; }
 .hist-sub { margin-top: 2px; font-size: var(--fs-xs); color: var(--dim); }
 .hist-list { flex: 1; overflow-y: auto; padding: var(--sp-2) 0; }
@@ -1830,6 +2675,7 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
   cursor: pointer;
 }
 .hist-name {
+  max-width: 100%;
   font-size: var(--fs-sm);
   white-space: nowrap;
   overflow: hidden;
@@ -1863,18 +2709,62 @@ button.cite-more:hover { color: var(--accent); text-decoration: underline; }
   border-bottom: 0;
 }
 
-/* ---------- 窄屏 ---------- */
-@media (max-width: 720px) {
-  .chat-shell { padding: 0 var(--sp-4); }
-  .chat-head { padding: var(--sp-3) 0 var(--sp-2); }
-  .ch-actions .btn { padding: 4px 8px; }
-  .hero { padding-top: 7vh; }
-  .ex-grid { grid-template-columns: 1fr; }
+@media (max-width: 760px) {
+  .chat-head { padding: 8px 12px; gap: 4px; }
+  .ch-brand { gap: 6px; }
+  .ch-name { font-size: 16px; }
+  .brand-book { width: 29px; height: 29px; }
+  .chat-banner { font-size: 11px; padding: 3px 6px; }
+  .ch-actions { gap: 0; }
+  .ch-actions .btn { padding: 7px; min-width: 38px; min-height: 40px; }
+  .ch-actions .btn span { display: none; }
+  .ch-actions .btn[aria-label="控制台"] { margin-left: 3px; background: transparent; color: var(--muted); }
+  .chat-main > .chat-scroll { padding-inline: 2px; }
+  .cp-actions .cp-link { min-height: 40px; }
+  .cite-pill, button.cite-more { min-height: 36px; }
   .bubble.user { max-width: 88%; }
-  .step { grid-template-columns: 70px minmax(0, 1fr) 40px; }
+  .step { grid-template-columns: 70px minmax(0,1fr) 40px; }
   .hist-drawer { width: 92vw; }
+  .welcome .consult-layout { padding-block: 22px 40px; }
+  .workspace-intro { margin-bottom: 22px; }
+  .workspace-intro h1 { font-size: clamp(24px, 6.7vw, 32px); }
+  .catalog-note { font-size: 13px; margin-top: 6px; }
+  .consult-symbol { width: 156px; margin-bottom: 12px; }
+  .input-shell { padding: 11px; border-radius: 24px; }
+  .chat-shell:not(.welcome) .consult-layout { padding: 4px; }
+  .chat-shell:not(.welcome) .case-builder { max-height: 47dvh; }
+  .chat-shell:not(.welcome) .input-shell > textarea { max-height: 19dvh; }
+  .chat-main > .jump-latest { width: auto; min-height: 32px; margin: 0 auto 3px; }
+  .catalog-status { display: none; }
+  .welcome .input-shell > textarea { min-height: 78px; font-size: 16px; }
+  .compose-mode button { padding: 8px 11px; gap: 5px; font-size: 13px; }
+  .send { width: 40px; height: 40px; }
+  .key-hint { display: none; }
+  .example-prompts { flex-direction: column; align-items: center; gap: 8px; margin-top: 20px; }
+  .example-prompt { font-size: 14px; padding: 10px 15px; }
+  .case-builder { padding-inline: 2px; }
+  .comp-note { font-size: 12px; }
 }
-
+@media (max-width: 410px) {
+  .chat-shell:not(.welcome) .ch-brand { flex-wrap: wrap; gap: 2px 6px; }
+  .chat-shell:not(.welcome) .chat-banner { margin-left: 34px; padding-block: 0; }
+}
+@media (max-width: 370px) {
+  .ch-name { font-size: 14px; }
+  .brand-book { width: 24px; height: 24px; }
+  .ch-actions .btn { min-width: 34px; }
+  .chat-banner { font-size: 10px; padding: 2px 4px; }
+  .compose-mode button { padding: 8px; gap: 4px; }
+  .compose-footer { gap: 3px; }
+  .input-hint { margin-right: 0; }
+}
+@media (max-height: 560px) {
+  .chat-shell:not(.welcome) .case-builder { max-height: 29dvh; }
+  .consult-symbol, .catalog-note { display: none; }
+  .welcome .consult-layout { padding-block: 10px; }
+  .workspace-intro { margin-bottom: 16px; }
+  .comp-note { margin-block: 4px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .pulse, .typing span, .send-dots i { animation: none; }
 }

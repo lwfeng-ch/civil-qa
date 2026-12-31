@@ -12,26 +12,27 @@
  * 用法：node tools/contrast.mjs
  */
 
-// 唯一事实源：与 web/src/styles/tokens.css 逐值对应。
-// 加了新令牌必须同步这里，否则脚本会「看不见」它——这是本文件最大的失效风险。
-const THEMES = {
-  light: {
-    label: '泛白纸面 (light)',
-    bg: '#faf9f5', deep: '#f3f1ea', panel: '#ffffff', p2: '#f7f5ef', p3: '#eeece4',
-    line: '#e7e4da', lineStrong: '#d5d1c4', borderCtl: '#8d8776',
-    text: '#1f1e1d', muted: '#605c54', dim: '#6b6659',
-    accent: '#b04a2d', accentFill: '#b04a2d', onAccent: '#ffffff',
-    ok: '#2f6b47', warn: '#7a5a10', bad: '#a03427', info: '#2b5c8a', focus: '#b04a2d'
-  },
-  dark: {
-    label: '中性炭 (dark)',
-    bg: '#1f1e1d', deep: '#191918', panel: '#262625', p2: '#2e2e2c', p3: '#383836',
-    line: '#3a3a38', lineStrong: '#4b4b48', borderCtl: '#6e6a61',
-    text: '#f2f0ec', muted: '#b3aea4', dim: '#a6a197',
-    accent: '#e98c6a', accentFill: '#b85432', onAccent: '#ffffff',
-    ok: '#7fb894', warn: '#d8b062', bad: '#e58f84', info: '#8bb4dd', focus: '#e98c6a'
-  }
+import { readFileSync } from 'node:fs'
+
+const source = readFileSync(new URL('../web/src/styles/tokens.css', import.meta.url), 'utf8')
+const names = {
+  bg: 'bg', deep: 'bg-deep', panel: 'panel', p2: 'panel-2', p3: 'panel-3',
+  text: 'text', muted: 'muted', dim: 'dim', accent: 'accent', accentFill: 'accent-fill',
+  onAccent: 'on-accent', accentHi: 'accent-hi', selected: 'accent-soft', onSelected: 'accent-on-soft',
+  borderCtl: 'border-ctl', ok: 'ok', warn: 'warn', bad: 'bad', info: 'info', focus: 'focus-ring'
 }
+function readTheme(mode) {
+  const block = source.match(new RegExp('color-scheme:\\s*' + mode + ';([^}]+)'))?.[1]
+  if (!block) throw new Error('Missing theme ' + mode)
+  const tokens = Object.fromEntries([...block.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]))
+  return Object.fromEntries(Object.entries(names).map(([key, name]) => {
+    const ref = tokens[name]?.match(/^var\(--([\w-]+)\)$/)?.[1]
+    const value = ref ? tokens[ref] : tokens[name]
+    if (!/^#[a-f\d]{6}$/i.test(value || '')) throw new Error(mode + ' invalid ' + name)
+    return [key, value]
+  }))
+}
+const THEMES = { light: { ...readTheme('light'), label: '浅色' }, dark: { ...readTheme('dark'), label: '深色' } }
 
 function srgb(c) {
   const v = c / 255
@@ -73,28 +74,30 @@ for (const [key, t] of Object.entries(THEMES)) {
     console.log(fg.padEnd(7), cells.join('  '))
   }
 
-  // 控件边框（1.4.11）：用于「识别控件边界」，需对输入区底色 ≥3:1
-  const br = ratio(t.borderCtl, t.deep)
-  const brOk = br >= 3
-  if (!brOk) { fails++; failList.push(`${key}.--border-ctl on deep = ${br.toFixed(4)}`) }
-  console.log(`${'控件边框'.padEnd(9)} /deep = ${br.toFixed(4)}${brOk ? '' : ' FAIL'}  (需 >=3.0)`)
-
-  // 主按钮：实心强调底上的文字
-  const btn = ratio(t.onAccent, t.accentFill)
-  const btnOk = btn >= 4.5
-  if (!btnOk) { fails++; failList.push(`${key}.onAccent on accentFill = ${btn.toFixed(4)}`) }
-  console.log(`主按钮文字 /accentFill = ${btn.toFixed(4)}${btnOk ? '' : ' FAIL'}`)
-
-  // 焦点圈：必须能从背景里被看见（非文本对比 3:1）
-  const fo = ratio(t.focus, t.bg)
-  const foOk = fo >= 3
-  if (!foOk) { fails++; failList.push(`${key}.focus on bg = ${fo.toFixed(4)}`) }
-  console.log(`焦点圈     /bg = ${fo.toFixed(4)}${foOk ? '' : ' FAIL'}  (需 >=3.0)`)
+  // 同时核对导航选中态和悬停态，避免仅在默认白底上达标。
+  function check(fg, bg, minimum) {
+    const r = ratio(t[fg], t[bg])
+    if (r < minimum) {
+      fails++
+      failList.push(`${key}.${fg} on ${bg} = ${r.toFixed(4)}`)
+    }
+    return r
+  }
+  for (const fg of ['borderCtl', 'focus']) {
+    const values = [...SURFACES, 'selected'].map(s => check(fg, s, 3))
+    console.log(`${fg} 最低 = ${Math.min(...values).toFixed(4)}`)
+  }
+  for (const bg of ['accentFill', 'accentHi']) {
+    console.log(`主按钮文字 /${bg} = ${check('onAccent', bg, 4.5).toFixed(4)}`)
+  }
+  for (const fg of ['onSelected', 'accent', 'text']) {
+    console.log(`${fg} /selected = ${check(fg, 'selected', 4.5).toFixed(4)}`)
+  }
 }
 
 console.log('\n--- 结果 ---')
 if (!fails) {
-  console.log('全部通过：两套主题的正文、语义色、控件边框、按钮与焦点圈均达标')
+  console.log('全部通过：两套主题的正文、语义色、控件边框、按钮、选中态与焦点圈均达标')
 } else {
   console.log(`不达标 ${fails} 组：`)
   failList.forEach(f => console.log('  ' + f))

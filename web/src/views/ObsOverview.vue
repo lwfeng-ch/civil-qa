@@ -16,6 +16,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { CALL_LABEL, KIND_LABEL, fmtInt, fmtMs, fmtPct, monitor, statusMeta } from '../api'
 import TraceRow from '../components/TraceRow.vue'
+import DeliveryPanel from '../components/DeliveryPanel.vue'
 
 const router = useRouter()
 
@@ -61,6 +62,9 @@ const kinds = computed(() => Object.entries(ov.value?.traces?.by_kind || {}))
 
 // 一句话结论 + 一句「哪里不对」，两行之内读完
 const health = computed(() => {
+  if (total.value && total.value === byStatus.value.cancelled) {
+    return { cls: 'neutral', text: '已取消', why: '窗口内仅有取消的任务' }
+  }
   if (!total.value) {
     return { cls: 'neutral', text: '无请求', why: '窗口内没有请求，指标与趋势都是空基线' }
   }
@@ -140,6 +144,7 @@ onMounted(load)
 </script>
 
 <template>
+  <DeliveryPanel />
   <div v-if="err" class="card">
     <div class="state-err" role="alert">
       <span>加载失败：{{ err }}</span>
@@ -161,8 +166,7 @@ onMounted(load)
       <div class="card-body">
         <div class="banner">{{ st.hint }}</div>
         <div class="small muted body-gap">
-          监控平台的所有页面都依赖 <span class="mono">observability.enabled=true</span>；
-          未启用时这里没有数据可显示，不是接口故障。
+          启用观测后可查看长期趋势和模型调用。近期任务和已有业务会话可独立查看。
         </div>
       </div>
     </div>
@@ -240,7 +244,7 @@ onMounted(load)
           <span v-else class="dim">窗口内没有门控触发</span>
         </div>
         <div class="gate-note">
-          失败段只计异常与超范围；降级、拒答单独成段，三段相加等于已结束链路数。
+          失败段计异常与超范围，降级与拒答单列。已取消 {{ byStatus.cancelled || 0 }} 条，不计入作答结果。
         </div>
       </div>
 

@@ -10,9 +10,14 @@
  *
  * 四态：加载（骨架）/ 错误（.state-err + 重试）/ 空（带下一步）/ 有数据。
  */
-import { onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 
+const route = useRoute()
+const router = useRouter()
+const invalidLink = ref(false)
+const articleIdFormat = /^《[^《》#\x00-\x1f]{1,80}》#第[1-9]\d{0,4}条$/u
 const q = ref('')
 const part = ref('')
 const page = ref(1)
@@ -22,28 +27,112 @@ const parts = ref([])
 const loading = ref(false)
 const detail = ref(null)
 const detailErr = ref('')
+const detailId = ref('')
+const detailEl = ref(null)
+const searchEl = ref(null)
+let returnTo = null
+let detailRequest = 0
+let listRequest = 0
 const err = ref('')
 
 const pageCount = ref(1)
 
 async function load() {
+  const request = ++listRequest
   loading.value = true
   err.value = ''
   try {
     const d = await api.articles({ q: q.value, part: part.value, page: page.value, size })
+    if (request !== listRequest) return
     data.value = d
     pageCount.value = Math.max(1, Math.ceil((d.total || 0) / size))
   } catch (e) {
+    if (request !== listRequest) return
     err.value = e.message
     data.value = { total: 0, items: [] }
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
-async function open(id) {
+async function loadDetail(id) {
+  const request = ++detailRequest
   detailErr.value = ''
-  try { detail.value = await api.article(id) } catch (e) { detailErr.value = e.message }
+  try {
+    const article = await api.article(id)
+    if (request !== detailRequest) return
+    if (article?.id !== id) {
+      detailErr.value = '返回的条号与链接不一致，请重试或返回条文列表。'
+      return
+    }
+    detail.value = article
+  } catch (e) {
+    if (request === detailRequest) detailErr.value = e.status === 404
+      ? '当前语料库中未找到这条法条，可关闭详情并搜索其他条文。'
+      : e.message
+  }
+}
+
+async function open(id, trigger) {
+  detailRequest++
+  returnTo = trigger
+  detail.value = null
+  detailErr.value = ''
+  detailId.value = id
+  await nextTick()
+  if (!detailEl.value || detailId.value !== id) return
+  if (!detailEl.value.open) detailEl.value.showModal()
+  detailEl.value.querySelector('button')?.focus()
+  await loadDetail(id)
+}
+
+function clearArticleQuery() {
+  if (!Object.prototype.hasOwnProperty.call(route.query, 'article')) return
+  const query = { ...route.query }
+  delete query.article
+  router.replace({ path: route.path, hash: route.hash, query })
+}
+
+function dismissDetail() {
+  detailRequest++
+  detailEl.value?.close()
+  detailId.value = ''
+  detailErr.value = ''
+  detail.value = null
+  const target = returnTo?.isConnected ? returnTo : searchEl.value
+  returnTo = null
+  nextTick(() => target?.focus())
+}
+
+function closeDetail() {
+  clearArticleQuery()
+  dismissDetail()
+}
+
+function followArticleLink(raw) {
+  const hasLink = raw !== undefined
+  invalidLink.value = hasLink && !(typeof raw === 'string' && articleIdFormat.test(raw))
+  if (hasLink && !invalidLink.value) {
+    open(raw, null)
+  } else if (detailId.value) {
+    dismissDetail()
+  }
+}
+
+watch(() => route.query.article, followArticleLink, { immediate: true })
+
+function onDialogClick(e) {
+  if (e.target !== detailEl.value) return
+  const box = detailEl.value.getBoundingClientRect()
+  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) closeDetail()
+}
+
+function trapTab(e) {
+  const nodes = [...detailEl.value.querySelectorAll('button:not([disabled]),[tabindex="0"]')]
+  if (document.activeElement !== (e.shiftKey ? nodes[0] : nodes.at(-1))) return
+  e.preventDefault()
+  const target = e.shiftKey ? nodes.at(-1) : nodes[0]
+  target?.focus()
 }
 
 function resetFilters() {
@@ -61,14 +150,15 @@ function go(delta) {
 }
 
 let timer = null
+onUnmounted(() => { detailRequest++; listRequest++; clearTimeout(timer) })
 watch(q, () => {
   clearTimeout(timer)
   timer = setTimeout(() => { page.value = 1; load() }, 300)
 })
 watch(part, () => { page.value = 1; load() })
 
-onMounted(async () => {
-  try { parts.value = await api.parts() } catch (e) { /* 编列表取不到不影响主流程 */ }
+onMounted(() => {
+  api.parts().then(result => { parts.value = result }).catch(() => {})
   load()
 })
 
@@ -95,11 +185,16 @@ function lawTitle(d) {
 <template>
   <!-- ① 筛选条：一个表单、一行布局，查询动作在右端 -->
   <div class="card">
+    <div v-if="invalidLink" class="state-err" role="alert">
+      <span>链接中缺少有效的法名和条号，可在下方检索条文。</span>
+      <button class="btn sm" @click="clearArticleQuery">返回条文列表</button>
+    </div>
     <div class="row wrap" style="align-items: flex-end">
       <div style="flex: 1 1 260px; min-width: 0">
         <label class="field" for="cp-q">全文 / 条号检索</label>
         <input
           id="cp-q"
+          ref="searchEl"
           v-model="q"
           class="input"
           placeholder="例如：定金、第五百七十七条、押金"
@@ -167,8 +262,10 @@ function lawTitle(d) {
             :key="a.id"
             class="rowlink"
             tabindex="0"
-            @click="open(a.id)"
-            @keydown.enter="open(a.id)"
+            aria-haspopup="dialog"
+            @click="open(a.id, $event.currentTarget)"
+            @keydown.enter.prevent="open(a.id, $event.currentTarget)"
+            @keydown.space.prevent="open(a.id, $event.currentTarget)"
           >
             <!-- 法名 + 条号合成一个唯一标识：单看条号时 20 部法都是「第一条」，
                  必须带上法名才能区分。两行排布，法名在上一行做小字。 -->
@@ -200,10 +297,10 @@ function lawTitle(d) {
   </div>
 
   <!-- ③ 原文抽屉 -->
-  <div v-if="detail" class="drawer-mask" @click="detail = null"></div>
-  <div v-if="detail" class="drawer" role="dialog" aria-modal="true" :aria-label="`条文 ${detail.id}`">
+  <dialog v-if="detailId" ref="detailEl" class="drawer corpus-detail" aria-modal="true" :aria-label="`条文 ${detailId}`"
+          @cancel.prevent="closeDetail" @click="onDialogClick" @keydown.tab="trapTab">
     <div class="dh">
-      <div style="min-width: 0">
+      <div v-if="detail" style="min-width: 0">
         <div class="strong">《{{ detail.law || detail.law_abbr || '民法典' }}》{{ detail.article_no_cn }}</div>
         <!-- 层级路径做成面包屑：编 / 章 / 节。单行法没有编，直接从章起，不显示空占位 -->
         <div class="small dim crumb-path">
@@ -216,10 +313,11 @@ function lawTitle(d) {
           </template>
         </div>
       </div>
-      <button class="btn sm ghost" @click="detail = null">关闭</button>
+      <strong v-else>法条原文</strong>
+      <button class="btn sm ghost" autofocus @click="closeDetail">关闭</button>
     </div>
-    <div class="db">
-      <div class="answer">{{ detail.text }}</div>
+    <div v-if="detail" class="db" tabindex="0" aria-label="条文原文与效力信息">
+      <div class="law-text">{{ detail.text }}</div>
       <div class="divider"></div>
       <div class="kv">
         <span class="k">条号</span><span class="v mono">{{ detail.article_no_cn }}（{{ detail.article_no }}）</span>
@@ -228,15 +326,23 @@ function lawTitle(d) {
         <span class="k">来源</span><span class="v mono small">{{ detail.source_file }}</span>
       </div>
     </div>
-  </div>
-
-  <div v-if="detailErr" class="state-err" role="alert" style="margin-top: var(--sp-3)">
-    <span class="strong">条文读取失败</span>
-    <span class="small">{{ detailErr }}</span>
-  </div>
+    <div v-else-if="detailErr" class="db">
+      <div class="state-err" role="alert">条文读取失败 · {{ detailErr }}</div>
+      <button class="btn sm" @click="loadDetail(detailId)">重试</button>
+    </div>
+    <div v-else class="db muted" role="status">正在读取法条原文…</div>
+  </dialog>
 </template>
 
 <style scoped>
+.corpus-detail { margin: 0 0 0 auto; min-height: 100vh; min-height: 100dvh; max-height: 100dvh; max-width: 100%; padding: 0; border: 0; border-left: 1px solid var(--line); color: var(--text); }
+.corpus-detail::backdrop { background: var(--mask); }
+.corpus-detail .db { overscroll-behavior: contain; }
+.corpus-detail .law-text { white-space: pre-wrap; }
+@media (max-width: 640px) {
+  .corpus-detail { inset: auto 0 0; width: 100%; min-height: 0; height: min(85dvh, 45rem); border-radius: 20px 20px 0 0; border: 0; }
+  .corpus-detail .db { padding-bottom: max(var(--sp-5), env(safe-area-inset-bottom)); }
+}
 /* 只做版式，零色值 */
 .crumb-path {
   display: flex;

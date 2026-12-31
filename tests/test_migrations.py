@@ -111,14 +111,15 @@ def test_backup_created_before_upgrade(tmp_path):
     assert len(list(backups.glob("demo.v1.*.bak"))) == 1
 
 
-def test_chat_store_ends_at_v2_with_owner_column(tmp_path):
+def test_chat_store_ends_at_v3_with_owner_and_feedback(tmp_path):
     from app.chat.store import ChatStore
 
     ChatStore(tmp_path / "sessions.db")
     conn = _conn(tmp_path, "sessions.db")
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
     assert "owner_id" in cols
-    assert schema_version(conn) == 2
+    assert schema_version(conn) == 3
+    assert {"review_note", "revision"} <= {r["name"] for r in conn.execute("PRAGMA table_info(feedback)")}
 
 
 def test_chat_store_upgrades_legacy_db_without_losing_rows(tmp_path):
@@ -138,7 +139,25 @@ def test_chat_store_upgrades_legacy_db_without_losing_rows(tmp_path):
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
     assert "owner_id" in cols
     assert conn.execute("SELECT title FROM sessions WHERE id='s1'").fetchone()["title"] == "旧会话"
-    assert schema_version(conn) == 2
+    assert schema_version(conn) == 3
+
+
+def test_upgrade_v2_preserves_message_and_previous_feedback(tmp_path):
+    from app.chat.store import ChatStore, MIGRATIONS
+
+    conn = _conn(tmp_path)
+    assert migrate(conn, "sessions", MIGRATIONS[:2]) == 2
+    conn.execute("INSERT INTO sessions(id, owner_id) VALUES('s1','a_1')")
+    conn.execute("INSERT INTO messages(session_id, role, content) VALUES('s1','assistant','旧答复')")
+    conn.execute("INSERT INTO feedback(session_id,message_id,owner_id,rating,status,created_at) "
+                 "VALUES('s1',1,'a_1',1,'accepted',42)")
+    conn.commit()
+    conn.close()
+    store = ChatStore(tmp_path / 't.db')
+    message, = store.messages("s1")
+    assert message["content"] == "旧答复"
+    assert message["feedback"]["revision"] == 1 and message["feedback"]["review_status"] == "accepted"
+    assert len(list((tmp_path / "backups").glob("sessions.v2.*.bak"))) == 1
 
 
 def test_auth_store_is_versioned(tmp_path):

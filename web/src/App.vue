@@ -1,102 +1,174 @@
 <script setup>
-/**
- * 应用外壳（layout shell）。
- *
- * 职责边界：
- *   1. 决定「裸页」还是「控制台壳」——裸页（问答 / 登录）只渲染 router-view；
- *   2. 提供唯一的页头渲染点（§ 编号 + 宋体标题 + 描述），页面自己不写页头；
- *   3. 承担移动端导航抽屉、键盘可达（Esc 关闭 / 焦点回收）、主题切换。
- *
- * 改造前的问题（已修）：
- *   - `<slot name="actions">` 挂在 router-view 外面，**永远渲染不出内容**，
- *     页面想放操作按钮只能各自在卡片里另起一行 → 现已删除，动作收敛到页面内。
- *   - 侧栏在 ≤860px 直接 display:none，没有替代入口 → 现改为抽屉 + 顶栏。
- *   - 编号只按「完全匹配」计算，详情页（/obs/traces/:id）会掉到 § —，
- *     现按前缀归属父级，编号连续不断档。
- */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from './api'
+import { api, roleLabel } from './api'
 import AppSidebar from './components/AppSidebar.vue'
-import { THEMES, cycleTheme, theme } from './useTheme'
+import CivilMark from './components/CivilMark.vue'
+import { cycleTheme, theme } from './useTheme'
 import { useAuth } from './useAuth'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
-
+// 问题草稿只在这两个工具之间传递，不进入网址、本地存储或浏览器历史。
+const debugSession = shallowRef(null)
+provide('adminDebugSession', debugSession)
+watch([() => route.path, auth.user], ([path, user], [, previous]) => {
+  if (user !== previous || !['/admin/bench', '/admin/retrieval'].includes(path)) debugSession.value = null
+})
+const bare = computed(() => !route.matched.length || ['user', 'blank'].includes(route.meta.layout))
+const title = computed(() => route.meta.title || '')
+const name = computed(() => auth.user.value?.display_name || auth.user.value?.username || '我的账号')
+const themeLabel = computed(() => theme.value === 'light' ? '切换深色模式' : '切换浅色模式')
 const health = ref(null)
 const navOpen = ref(false)
 const navEl = ref(null)
 const toggleEl = ref(null)
+const compactQuery = window.matchMedia('(max-width: 960px)')
+const compactNav = ref(compactQuery.matches)
+const collapsed = ref(false)
+const mainEl = ref(null)
+const accountOpen = ref(false)
+const accountEl = ref(null)
+const accountButton = ref(null)
 
-// blank（登录页）与 user（问答页）都脱离后台侧栏骨架，只渲染 router-view
-const bare = computed(() => ['user', 'blank'].includes(route.meta.layout))
+function syncWidth(event) {
+  compactNav.value = event.matches
+  navOpen.value = false
+}
 
-// 面包屑的「导航项」改为由**后端下发的菜单**派生，不再写死 12 项。
-// 写死时，一个没有 admin.users 权限的角色在 /admin/users 上会看到「CONSOLE」这种
-// 兜底眉标——面包屑会因此说谎（它假装那一页属于控制台导航）。现在没权限的路径
-// 根本不在菜单里，兜底文案反而诚实。
-const FLAT = computed(() => {
-  const out = []
-  for (const g of auth.menus.value || []) {
-    for (const i of g.items || []) out.push({ path: i.path, group: g.group, label: i.label })
+// 搜索和侧栏同用服务器菜单。没有权限的路径不参加匹配，也不发送搜索词。
+const pages = computed(() => [
+  ...auth.menus.value.flatMap(g => g.items.map(item => ({ ...item, group: g.group }))),
+  { path: '/account', label: '我的账号', group: '个人' },
+  { path: '/', label: '民事咨询', group: '问答' }
+])
+const currentParent = computed(() => pages.value.find(item => route.path.startsWith(item.path + '/')))
+const searchEl = ref(null)
+const searchInput = ref(null)
+const searchOpen = ref(false)
+const query = ref('')
+const selected = ref(0)
+const results = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return pages.value.filter(item => (item.group + item.label + item.path).toLowerCase().includes(q))
+})
+watch(query, () => { selected.value = 0 })
+function closeSearch() {
+  searchOpen.value = false
+  query.value = ''
+  selected.value = 0
+}
+function moveSelection(delta) {
+  if (!results.value.length) return
+  searchOpen.value = true
+  const count = results.value.length
+  selected.value = (selected.value + delta + count) % count
+  nextTick(() => document.getElementById('page-option-' + selected.value)?.scrollIntoView({ block: 'nearest' }))
+}
+async function visit(item) {
+  if (!item) return
+  closeSearch()
+  await router.push(item.path)
+  mainEl.value?.focus({ preventScroll: true })
+}
+function onSearchKey(e) {
+  if (e.isComposing) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    moveSelection(e.key === 'ArrowDown' ? 1 : -1)
+  } else if (e.key === 'Enter' && searchOpen.value) {
+    e.preventDefault()
+    visit(results.value[selected.value])
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    closeSearch()
+    searchInput.value?.blur()
   }
-  return out
-})
-
-const current = computed(() => {
-  const flat = FLAT.value
-  const exact = flat.findIndex(n => n.path === route.path)
-  if (exact >= 0) return { ...flat[exact], idx: exact }
-  // 详情页（/obs/traces/:id）归到父级导航项
-  const parent = flat.findIndex(n => route.path.startsWith(n.path + '/'))
-  return parent >= 0 ? { ...flat[parent], idx: parent } : null
-})
-
-// 页头眉标：§ 编号 · 分组 / 当前页。详情页把「链路详情」作为第三段补上，
-// 让「一个大类下具体在看哪一条」在眉标里就能读出来。
-const crumb = computed(() => {
-  const g = current.value?.group || 'CONSOLE'
-  const leaf = route.meta.crumb || route.meta.title || ''
-  return { group: g, leaf }
-})
-
-const title = computed(() => route.meta.title || '')
-const sub = computed(() => route.meta.sub || '')
-const themeLabel = computed(() => (theme.value === 'light' ? '浅色' : '深色'))
+}
+function closePopups(e) {
+  if (!accountEl.value?.contains(e.target)) accountOpen.value = false
+  if (!searchEl.value?.contains(e.target)) closeSearch()
+}
 
 function closeNav(restoreFocus = false) {
   navOpen.value = false
-  if (restoreFocus && toggleEl.value) toggleEl.value.focus()
+  if (restoreFocus) nextTick(() => toggleEl.value?.focus())
 }
-
-async function openNav() {
+async function toggleNav() {
+  if (!compactNav.value) {
+    collapsed.value = !collapsed.value
+    return
+  }
   navOpen.value = true
   await nextTick()
-  const first = navEl.value?.querySelector('.nav a')
-  if (first) first.focus()
+  const list = navEl.value?.querySelector('.nav')
+  if (list) list.scrollTop = 0
+  navEl.value?.querySelector('button[data-close-nav]')?.focus()
 }
-
 function onKey(e) {
-  if (e.key === 'Escape' && navOpen.value) closeNav(true)
+  if (bare.value || e.isComposing || e.defaultPrevented) return
+  if (!navOpen.value) {
+    if (e.key === 'Escape' && accountOpen.value) {
+      accountOpen.value = false
+      accountButton.value?.focus()
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' &&
+        !document.querySelector('[aria-modal="true"], dialog[open]')) {
+      e.preventDefault()
+      searchInput.value?.focus()
+      searchInput.value?.select()
+    }
+    return
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    closeNav(true)
+    return
+  }
+  if (e.key !== 'Tab') return
+  const controls = [...navEl.value.querySelectorAll('a[href], button:not([disabled])')]
+    .filter(el => el.getClientRects().length)
+  if (document.activeElement === (e.shiftKey ? controls[0] : controls.at(-1))) {
+    e.preventDefault()
+    const next = e.shiftKey ? controls.at(-1) : controls[0]
+    next?.focus()
+  }
+}
+async function navigate() {
+  if (!navOpen.value) return
+  closeNav()
+  await nextTick()
+  mainEl.value?.focus({ preventScroll: true })
 }
 
-// 路由一变就关抽屉：移动端点完导航必须看到新页面，而不是还盖着抽屉
-watch(() => route.fullPath, () => { navOpen.value = false })
-
-onMounted(async () => {
-  window.addEventListener('keydown', onKey)
-  try { health.value = await api.health() } catch (e) { health.value = { ok: false } }
-  // 只在控制台壳里探测身份：bare 布局（问答页 / 登录 / 注册 / 403）不需要它，
-  // 而未登录时这里的 401 会把注册页弹回登录页（页面都打不开，注册入口等于没有）。
-  // 守卫本身会在进入控制台前 await load()，所以不做这里也不会漏判。
-  if (!bare.value) await auth.load()
+watch(() => route.fullPath, () => {
+  closeNav()
+  closeSearch()
+  accountOpen.value = false
 })
-onUnmounted(() => window.removeEventListener('keydown', onKey))
+// 控制台进入时才探测运行状态，公开页面的身份判断由路由守卫负责。
+watch(bare, async isBare => {
+  if (isBare) return
+  health.value = null
+  try { health.value = await api.health() } catch { health.value = { ok: false } }
+}, { immediate: true })
+
+onMounted(() => {
+  compactQuery.addEventListener('change', syncWidth)
+  window.addEventListener('keydown', onKey)
+  window.addEventListener('pointerdown', closePopups)
+  window.addEventListener('focusin', closePopups)
+})
+onUnmounted(() => {
+  compactQuery.removeEventListener('change', syncWidth)
+  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('pointerdown', closePopups)
+  window.removeEventListener('focusin', closePopups)
+})
 
 async function logout() {
-  // 先清前端状态再跳转：清空后菜单立刻消失，不会在跳转瞬间闪出一份旧菜单
+  accountOpen.value = false
   await auth.logout()
   router.replace('/admin/login')
 }
@@ -105,76 +177,70 @@ async function logout() {
 <template>
   <router-view v-if="bare" />
 
-  <div v-else class="app">
-    <a class="skip-link" href="#main-content">跳到主内容</a>
+  <div v-else class="app" :class="{ 'nav-collapsed': collapsed && !compactNav }">
+    <a class="skip-link" href="#main-content" :inert="navOpen">跳到主内容</a>
+    <header class="topbar" :inert="navOpen">
+      <div class="brand-row">
+        <button ref="toggleEl" class="tb-nav tool-icon" aria-controls="app-side"
+          :aria-expanded="compactNav ? navOpen : !collapsed"
+          :aria-label="compactNav || collapsed ? '展开导航' : '收起导航'" @click="toggleNav">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+        <router-link class="brand" :to="auth.has('admin.dashboard') ? '/admin/dashboard' : '/account'">
+          <CivilMark />民法典智能问答
+        </router-link>
+      </div>
 
-    <!-- 移动端顶栏：≤960px 才显示，是侧栏抽屉的唯一入口 -->
-    <header class="topbar">
-      <button
-        ref="toggleEl"
-        class="tb-nav"
-        :aria-expanded="navOpen"
-        aria-controls="app-side"
-        :aria-label="navOpen ? '收起导航' : '展开导航'"
-        @click="navOpen ? closeNav(true) : openNav()"
-      >
-        <span class="bars" aria-hidden="true"></span>
-      </button>
-      <span class="tb-title">{{ title }}</span>
-      <span class="spacer"></span>
-      <button class="btn sm ghost" :aria-label="`切换主题，当前${themeLabel}`" @click="cycleTheme">
-        <svg v-if="theme === 'light'" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-        <svg v-else viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-      </button>
+      <div ref="searchEl" class="nav-search" :class="{ expanded: searchOpen }" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.6"/><path d="m15 15 5.5 5.5"/></svg>
+        <input ref="searchInput" v-model="query" type="search" role="combobox" autocomplete="off"
+          aria-label="查找控制台页面" aria-autocomplete="list" aria-controls="page-options"
+          :aria-expanded="searchOpen" :aria-activedescendant="searchOpen && results[selected] ? 'page-option-' + selected : undefined"
+          placeholder="查找页面" aria-keyshortcuts="Control+k Meta+k"
+          @focus="searchOpen = true" @click="searchOpen = true" @input="searchOpen = true" @keydown="onSearchKey" />
+        <kbd v-if="!searchOpen" aria-hidden="true">Ctrl K</kbd>
+        <div v-show="searchOpen" id="page-options" role="listbox" aria-label="匹配的页面" class="page-results">
+          <div v-for="(item, index) in results" :id="'page-option-' + index" :key="item.path"
+            role="option" :aria-selected="index === selected" @mousedown.prevent @click="visit(item)">
+            <span>{{ item.label }}</span><small>{{ item.group }}</small>
+          </div>
+          <p v-if="!results.length" role="status">没有匹配的页面</p>
+        </div>
+      </div>
+
+      <div class="tb-actions">
+        <button class="tool-icon theme-btn" type="button" :title="themeLabel" :aria-label="themeLabel" @click="cycleTheme">
+          <svg v-if="theme === 'light'" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/></svg>
+        </button>
+        <div ref="accountEl" class="account-anchor">
+          <button ref="accountButton" class="avatar" type="button" :aria-label="'账号菜单，' + name" :title="name"
+            :aria-expanded="accountOpen" aria-controls="account-links" @click="accountOpen = !accountOpen">
+            {{ Array.from(name)[0]?.toUpperCase() }}
+          </button>
+          <div v-show="accountOpen" id="account-links" class="account-links">
+            <strong>{{ name }}</strong>
+            <span>{{ roleLabel(auth.user.value?.role) }}</span>
+            <router-link to="/account" @click="accountOpen = false">我的账号</router-link>
+            <button type="button" @click="logout">退出登录</button>
+          </div>
+        </div>
+      </div>
     </header>
 
     <div v-if="navOpen" class="drawer-mask" @click="closeNav(true)"></div>
-
-    <aside
-      id="app-side"
-      ref="navEl"
-      class="side"
-      :class="{ open: navOpen }"
-      :aria-label="'控制台侧栏'"
-      :aria-hidden="navOpen ? 'false' : null"
-    >
-      <AppSidebar :health="health" :menus="auth.menus.value" @navigate="closeNav()" @logout="logout" />
+    <aside id="app-side" ref="navEl" class="side" :class="{ open: navOpen }" aria-label="控制台侧栏"
+      :role="navOpen ? 'dialog' : undefined" :aria-modal="navOpen || undefined" :inert="compactNav && !navOpen">
+      <AppSidebar :health="health" :menus="auth.menus.value" @navigate="navigate" @close="closeNav(true)" />
     </aside>
 
-    <main id="main-content" class="main" tabindex="-1">
-      <header class="page-head">
-        <div>
-          <div class="ph-overline">
-            <span class="ph-crumb">{{ crumb.group }}</span>
-            <template v-if="crumb.leaf && crumb.leaf !== title">
-              <span class="ph-sep">/</span>
-              <span class="ph-crumb">{{ crumb.leaf }}</span>
-            </template>
-          </div>
-          <h2>{{ title }}</h2>
-          <div v-if="sub" class="desc">{{ sub }}</div>
-        </div>
-        <div class="page-actions">
-          <button
-            class="btn sm ghost theme-btn"
-            :title="THEMES.filter(t => t.id !== theme).map(t => t.hint).join('')"
-            :aria-label="`切换主题，当前${themeLabel}`"
-            @click="cycleTheme"
-          >
-            <svg v-if="theme === 'light'" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-            <svg v-else viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          </button>
-        </div>
+    <main id="main-content" ref="mainEl" class="main" tabindex="-1" :inert="navOpen">
+      <header v-if="route.meta.perm !== 'admin.dashboard'" class="page-head">
+        <router-link v-if="currentParent" :to="currentParent.path">返回{{ currentParent.label }}</router-link>
+        <h1>{{ title }}</h1>
+        <div v-if="route.meta.sub" class="desc">{{ route.meta.sub }}</div>
       </header>
       <router-view />
     </main>
   </div>
 </template>
-
-<style scoped>
-/* 桌面端顶栏不出现；主题切换按钮在页头右侧常驻 */
-.theme-btn { min-width: 34px; padding: 4px 8px; }
-@media (max-width: 960px) {
-  .theme-btn { display: none; }
-}
-</style>

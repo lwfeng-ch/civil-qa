@@ -13,6 +13,7 @@ L2 是法律域的核心规则：答案中「《X法》第N条」的表述，必
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -308,6 +309,10 @@ class AnchorReport:
     dangling: list[RefCheck] = field(default_factory=list)
     ok: list[RefCheck] = field(default_factory=list)
     missing_numbers: list[str] = field(default_factory=list)
+    fact_number_count: int = 0
+    source_number_count: int = 0
+    money_number_count: int = 0
+    money_error: str = ""
 
 
 def run_anchor(
@@ -332,11 +337,42 @@ def run_anchor(
     if number_anchor:
         ids = cited_ids if cited_ids is not None else [c.ref.id for c in report.ok if c.ref.id]
         texts = []
+        sources: dict[str, str] = {}
         for i in ids:
             art = retriever.get(i) if i else None
             if art is not None:
                 texts.append(art.text)
+                if i and getattr(art, "id", None) == i:
+                    sources[i] = art.text
         # P-3：题面文本必须传下来，否则「题面数字豁免」无从判定。
         # `question` 默认空串 ⇒ 豁免条件不成立 ⇒ 关闭态与改动前逐位相同。
-        report.missing_numbers = check_numbers(answer, texts, question=question)
+        if os.getenv("CIVIL_QA_FOCUSED") == "1" and os.getenv("CIVIL_QA_FAIR", "").strip().lower() in _TRUTHY:
+            from .fact_numbers import reconcile
+
+            grounded = os.getenv("CIVIL_QA_GROUNDED") == "1"
+            if grounded:
+                from .grounded_money import check_money
+                from .grounded_numbers import unmatched
+
+                # Preserve every offset and the original reply. Only an independently
+                # proven calculation is excluded from the generic number check.
+                valid_ids = {c.ref.id for c in report.ok}
+                sources = {k: text for k, text in sources.items() if k in valid_ids and k in evidence_ids}
+                answer, report.money_number_count, report.money_error = check_money(answer, question, sources)
+                report.missing_numbers = unmatched(answer, sources, NUM_RE)
+            else:
+                report.missing_numbers = check_numbers(answer, texts, exempt_question_numbers=False)
+            if report.missing_numbers:
+                fact_question = question
+                if grounded:
+                    from .grounded_numbers import question_for_facts
+
+                    fact_question = question_for_facts(question, NUM_RE)
+                reconcile(answer, fact_question, report, sources, NUM_RE)
+                if grounded and report.missing_numbers:
+                    from .grounded_numbers import reconcile_numbers
+
+                    reconcile_numbers(answer, fact_question, report, sources, NUM_RE)
+        else:
+            report.missing_numbers = check_numbers(answer, texts, question=question)
     return report
