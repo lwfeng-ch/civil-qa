@@ -15,7 +15,7 @@
 
 > **当前分支与发布边界（2027-01-01）**　论文与产品改动集中在 `thesis/local-review-20261228`，该分支已完成远端同步并经过合并审阅。`.github/workflows/build-image.yml` 只在 `main` 推送时构建 GHCR 镜像，因此最终发布应以合并后的 `main` 为准。Render 配置保存在 [`deploy/render.yaml`](deploy/render.yaml)，部署时仍需在 Render 控制台确认服务绑定的仓库、分支和 Blueprint 路径。
 
-> **Render 同步状态**　仓库提供 [`deploy/Dockerfile`](deploy/Dockerfile)、[`deploy/docker-entrypoint.sh`](deploy/docker-entrypoint.sh) 和幂等部署脚本 [`deploy/render_deploy.sh`](deploy/render_deploy.sh)。蓝图默认开启观测、ONNX 向量检索和精排，并以 `/api/ready` 做健康检查。对 `https://civil-qa.onrender.com` 的公开只读复核已通过健康探针、就绪探针、3154 条语料、ONNX 检索、SPA 深链和鉴权检查，详见 [`Render 线上只读复核`](docs/specs/2027-01-01-render线上复核.md)。本次没有发送模型问答，因此回答生成与 SSE 首帧仍需额度和密钥可用时再验收。
+> **Render 同步状态**　仓库提供 [`deploy/Dockerfile`](deploy/Dockerfile)、[`deploy/docker-entrypoint.sh`](deploy/docker-entrypoint.sh) 和幂等部署脚本 [`deploy/render_deploy.sh`](deploy/render_deploy.sh)。蓝图默认开启观测、ONNX 向量检索和精排，并以 `/api/ready` 做健康检查。对 `https://civil-qa.onrender.com` 的公开只读复核已通过健康探针、就绪探针、3154 条语料、ONNX 检索、SPA 深链和鉴权检查，详见 [`Render 线上只读复核`](docs/specs/2027-01-01-render线上复核.md)。随后尝试发送一题真实公开问答，但 Windows 采集脚本没有可靠保存 HTTP、SSE 和引用指标，详见 [`真实问答复核记录`](docs/specs/2027-01-01-render真实问答复核.md)，因此仍不把模型回答质量记作线上通过。
 
 > **NVIDIA 开发端点实测（2027-01-01）**　8 个模型中有 3 个在 45 秒内完成一次中文检索计划。4 道已见难题上 Super VL、Ultra、Lightning 分别通过 4、3、0 题，命中 8、5、0 个题目与参考条文组合，三组完整覆盖均为 0/4。结果只供本次选型使用。优化版启动入口增加 `--nim super`、`--nim ultra`、`--nim lightning`，可配合 `--issue-mixed` 使用。[筛查与用量](reports/2027-01-01-NVIDIA免费模型筛选.md) · [使用说明](论文/写作准备/优化版启动与免费模型.md)
 
