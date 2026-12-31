@@ -33,9 +33,14 @@ API="https://api.render.com/v1"
 umask 077
 TMPD="$(mktemp -d)"; trap 'rm -rf "$TMPD"' EXIT
 
+# 认证头放入 0600 临时 curl 配置，不拼到 curl 命令参数中，避免被 ps 看到。
+CURL_CONFIG="$TMPD/curl.conf"
+printf 'header = "Authorization: Bearer %s"\n' "$RENDER_API_KEY" > "$CURL_CONFIG"
+chmod 600 "$CURL_CONFIG"
+
 api() {  # api METHOD PATH [BODY_FILE]
   local m="$1" p="$2" body="${3:-}"
-  local args=(-sS --max-time 120 -X "$m" "$API$p" -H "Authorization: Bearer $RENDER_API_KEY")
+  local args=(-sS --max-time 120 --config "$CURL_CONFIG" -X "$m" "$API$p")
   [ -n "$body" ] && args+=(-H "Content-Type: application/json" --data-binary "@$body")
   curl "${args[@]}" -w '\n%{http_code}'
 }
@@ -46,8 +51,19 @@ out="$(api GET /owners?limit=1)"; code="$(tail -1 <<<"$out")"
 echo "  OK"
 
 echo "[2/6] 注册 GHCR 凭据（供 Render 拉私有镜像）"
-CAT=$(python -c 'import json,sys;print(json.dumps({"ownerId":sys.argv[1],"name":"ghcr-civilqa","registry":"GITHUB","username":sys.argv[2],"authToken":sys.argv[3]}))' "$OWNER_ID" "$GHCR_USER" "$GHCR_PAT" 2>/dev/null \
-  || printf '{"ownerId":"%s","name":"ghcr-civilqa","registry":"GITHUB","username":"%s","authToken":"%s"}' "$OWNER_ID" "$GHCR_USER" "$GHCR_PAT")
+CAT=$(OWNER_ID="$OWNER_ID" GHCR_USER="$GHCR_USER" GHCR_PAT="$GHCR_PAT" python - <<'PY'
+import json
+import os
+
+print(json.dumps({
+    "ownerId": os.environ["OWNER_ID"],
+    "name": "ghcr-civilqa",
+    "registry": "GITHUB",
+    "username": os.environ["GHCR_USER"],
+    "authToken": os.environ["GHCR_PAT"],
+}))
+PY
+)
 printf '%s' "$CAT" > "$TMPD/rc.json"
 out="$(api POST /registrycredentials "$TMPD/rc.json")"; code="$(tail -1 <<<"$out")"
 RC_ID=""

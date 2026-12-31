@@ -90,3 +90,11 @@ def test_image_deploy_script_matches_blueprint_runtime_switches() -> None:
     assert '"key": "CIVIL_QA_VECTOR", "value": "0"' not in script
     assert '"key": "CIVIL_QA_RERANK", "value": "0"' not in script
 
+
+def test_deploy_script_does_not_put_credentials_in_process_arguments() -> None:
+    script = DEPLOY_SCRIPT.read_text(encoding="utf-8")
+    assert 'Authorization: Bearer $RENDER_API_KEY' not in script
+    assert 'CURL_CONFIG="$TMPD/curl.conf"' in script
+    assert 'GHCR_PAT="$GHCR_PAT"' in script
+    assert "python - <<'PY'" in script
+
