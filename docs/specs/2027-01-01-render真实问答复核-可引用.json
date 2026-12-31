@@ -1,0 +1,76 @@
+{
+  "base": "https://civil-qa.onrender.com",
+  "question": "房东不退押金怎么办？",
+  "path": "/api/chat/stream",
+  "started_at_utc": "2026-12-31T17:44:01.529665Z",
+  "http_status": 200,
+  "content_type": "text/event-stream; charset=utf-8",
+  "first_data_at_s": 1.22,
+  "done_at_s": 25.344,
+  "total_s": 25.349,
+  "event_names": [
+    "done"
+  ],
+  "data_types": [
+    "start",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "event",
+    "result",
+    null
+  ],
+  "data_frames": 16,
+  "parse_errors": [],
+  "result": {
+    "status": "passed",
+    "gate": "",
+    "rounds": 3,
+    "tokens": 11936,
+    "answer_exists": true,
+    "answer_chars": 1150,
+    "citation_count": 3,
+    "citations": [
+      {
+        "law": "最高人民法院关于适用《中华人民共和国民法典》合同编通则若干问题的解释",
+        "article_no": 67,
+        "article_id": null
+      },
+      {
+        "law": "中华人民共和国民法典",
+        "article_no": 733,
+        "article_id": null
+      },
+      {
+        "law": "中华人民共和国民法典",
+        "article_no": 587,
+        "article_id": null
+      }
+    ],
+    "evidence_stats": null
+  },
+  "error": null,
+  "ready": {
+    "http_status": 200,
+    "elapsed_s": 0.854,
+    "ok": true,
+    "degraded": false,
+    "articles": 3154,
+    "laws": 24,
+    "expected_articles": 3154,
+    "expected_laws": 24,
+    "vector_active": true,
+    "rerank_active": true,
+    "retrieval_backend": "onnx",
+    "rerank_backend": "onnx"
+  }
+}
