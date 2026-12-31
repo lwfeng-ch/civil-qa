@@ -6,12 +6,16 @@
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=flat-square)
 ![Vue](https://img.shields.io/badge/Vue-3.5-42b883?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-4440%20passed-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-4742%20passed-brightgreen?style=flat-square)
 ![Corpus](https://img.shields.io/badge/corpus-3154%20articles%20%C2%B7%2024%20laws-8a4b2a?style=flat-square)
 
-> **管理端与在线交付复核（2027-01-01）**　新增[咨询与管理工作区](web/DESIGN.md)，包括检索草稿交接、按题筛选失分、回看引文与验收过程。Super VL 的独立执行批次使用已见开发题，两组各 10 题 12 问。修订组合在主指标上从 3/10 提高到 4/10，每问都通过的题数从 10/10 降至 8/10，维持原有默认。[正式配对结果](reports/2027-01-01-Super交付配对.md)与[本机操作说明](docs/specs/2027-01-01-模型与管理端交接.md)可查。
+> **管理端与在线交付复核（2027-01-01）**　新增[咨询与管理工作区](web/DESIGN.md)，包括检索草稿交接、按题筛选失分、回看引文与验收过程。Super VL 的独立执行批次使用已见开发题，两组各 10 题 12 问。修订组合在主指标上从 3/10 提高到 4/10，每问都通过的题数从 10/10 降至 8/10，维持原有默认。[正式配对结果](reports/2027-01-01-Super交付配对.md)与[本机操作说明](docs/specs/2027-01-01-模型与管理端交接.md)可查。该结果只支持本批次选型，不作为泛化提升结论。
 
-> **三端系统交付（2027-01-01）**　用户咨询采用 POST 创建任务、按编号订阅进度，支持重新连接、请求取消和查看反馈回复。管理端 `/admin/feedback` 支持审阅、脱敏建题、进入质量评测和回查批次。监控端 `/obs/overview` 增加交付核对。会话库 v3 通过迁移器升级。交付快照为 `index-BTYaOuNQ.js`，共 30 项浏览器验收通过，详见[使用与交接说明](docs/specs/2027-01-01-系统交付说明.md)。
+> **三端系统交付（2027-01-01）**　用户咨询采用 POST 创建任务、按编号订阅进度，支持重新连接、请求取消和查看反馈回复。管理端 `/admin/feedback` 支持审阅、脱敏建题、进入质量评测和回查批次。监控端 `/obs/overview` 增加交付核对。会话库 v3 通过迁移器升级。当前 `web/dist/index.html` 指向 `index-DMeUZs0v.js`，管理端与咨询端的路由验收记录见[使用与交接说明](docs/specs/2027-01-01-系统交付说明.md)。
+
+> **当前分支与发布边界（2027-01-01）**　论文与产品改动集中在 `thesis/local-review-20261228`，该分支已完成远端同步并经过合并审阅。`.github/workflows/build-image.yml` 只在 `main` 推送时构建 GHCR 镜像，因此最终发布应以合并后的 `main` 为准。Render 配置保存在 [`deploy/render.yaml`](deploy/render.yaml)，部署时仍需在 Render 控制台确认服务绑定的仓库、分支和 Blueprint 路径。
+
+> **Render 同步状态**　仓库提供 [`deploy/Dockerfile`](deploy/Dockerfile)、[`deploy/docker-entrypoint.sh`](deploy/docker-entrypoint.sh) 和幂等部署脚本 [`deploy/render_deploy.sh`](deploy/render_deploy.sh)。蓝图默认开启观测、ONNX 向量检索和精排，并以 `/api/ready` 做健康检查。实际创建或触发线上服务需要 Render API、GHCR 和模型密钥，密钥只应在 Render 控制台或临时环境变量中注入。本机当前没有 Render API 会话，也没有 Docker 守护进程，因此只完成配置静态校验，没有宣称线上已部署成功。
 
 > **NVIDIA 开发端点实测（2027-01-01）**　8 个模型中有 3 个在 45 秒内完成一次中文检索计划。4 道已见难题上 Super VL、Ultra、Lightning 分别通过 4、3、0 题，命中 8、5、0 个题目与参考条文组合，三组完整覆盖均为 0/4。结果只供本次选型使用。优化版启动入口增加 `--nim super`、`--nim ultra`、`--nim lightning`，可配合 `--issue-mixed` 使用。[筛查与用量](reports/2027-01-01-NVIDIA免费模型筛选.md) · [使用说明](论文/写作准备/优化版启动与免费模型.md)
 

@@ -91,9 +91,13 @@ env = [
     {"key": "CIVIL_QA_ADMIN_PASSWORD", "value": os.environ["CIVIL_QA_ADMIN_PASSWORD"]},
     {"key": "CIVIL_QA_ADMIN_USER", "value": "admin"},
     {"key": "CIVIL_QA_COOKIE_SECURE", "value": "1"},      # Render 强制 HTTPS
-    {"key": "CIVIL_QA_OBS", "value": "0"},                 # 免费档无持久盘
-    {"key": "CIVIL_QA_VECTOR", "value": "0"},              # 0.1 CPU 太慢
-    {"key": "CIVIL_QA_RERANK", "value": "0"},
+    # 管理端的运行概况、作答明细、会话记录和模型调用都依赖观测层。
+    # 免费档虽然没有持久盘，重启后数据会清空，但不能因此关闭观测层。
+    {"key": "CIVIL_QA_OBS", "value": "1"},
+    # GHCR 镜像由 deploy/Dockerfile 预建 ONNX 资源，和 Blueprint 路径保持一致。
+    {"key": "CIVIL_QA_RETRIEVAL_PROFILE", "value": "onnx"},
+    {"key": "CIVIL_QA_VECTOR", "value": "1"},
+    {"key": "CIVIL_QA_RERANK", "value": "1"},
     {"key": "CIVIL_QA_GUARD_CONCURRENCY", "value": "8"},
     {"key": "CIVIL_QA_GUARD_IP_RPM", "value": "120"},
 ]
