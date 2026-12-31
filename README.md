@@ -148,6 +148,8 @@ start → intent → decision → search → evidence_delta → decision
 
 所有出网调用（chat / embeddings / reranking）的请求体与响应体全量落库，脱敏、截断后可在页面上逐字查看：
 
+观测层关闭或尚无记录时，模型调用页会显示可恢复的空态。开启观测后，页面按 chat、embeddings 和 reranking 展开每次调用的输入、输出、状态码与耗时。
+
 ![模型调用](assets/screenshot-calls.png)
 
 ---
