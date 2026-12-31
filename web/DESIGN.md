@@ -1,6 +1,24 @@
 # 界面设计说明 · 民法典智能问答
 
-## 当前界面 · 2026 年 12 月 31 日
+## 当前界面 · 2027 年 1 月 1 日
+
+首页把提问放在视线中央，常用问题先进入可编辑草稿。进入对话后，编辑器移到阅读区下方，历史入口保留在顶栏。直接提问和整理案情共用发送区，保留各自草稿。桌面并排阅读原文与答复，窄屏切换到原文后可以回到引文处。品牌采用原创的书页和天平图形，问答、登录与控制台共用蓝色主操作和浅蓝灰层次。
+
+| 管理任务 | 当前实现与验收重点 |
+|---|---|
+| 查找与导航 | 按权限显示菜单、搜索入口和总览捷径。桌面导航可折叠，手机打开抽屉时背景退出焦点顺序。普通用户登录后进入有权限的菜单或我的账号 |
+| 检索和调试 | 单次作答与检索互传草稿。检索由用户主动发起。区分正在编辑的问题和已生成结果，按键盘可查看特征、打开原文、关闭并返回 |
+| 评测复核 | 优先展示已有测试集，有批次时折叠创建表单。按失败、待复核、引文剔除筛选，在结果子集内跳转，先显示判分依据 |
+| 过程与用量 | 会话按最后事件的写入顺序排列，秒数作为单次相对耗时。可看全部、需关注、检索与回填或验收。关闭观测时提供运行状态和复查入口。用量区分全站和本人 |
+| 配置与账号 | 按参数组定位与撤销改动，模型测试与应用共用目标地址。服务密钥只允许在已绑定的地址和协议上复用。角色目录不可用时显示现有角色名 |
+
+### 产品参考
+
+- 提问入口和上下文追问参考 [Google 搜索产品说明](https://blog.google/products-and-platforms/products/search/search-io-2026/) 与 [Gemini 应用](https://blog.google/products-and-platforms/products/gemini/gemini-3-gemini-app/)。
+- 答复与证据的联动参考 [Google 介绍的 NotebookLM 分栏交互](https://blog.google/innovation-and-ai/models-and-research/google-labs/notebooklm-new-features-december-2024/)。
+- 控制台导航、选择状态和当前任务的层级参考 [Google Design 的 Material 研究](https://design.google/library/expressive-material-design-google-research) 与 [Workspace 设计更新](https://workspaceupdates.googleblog.com/2023/03/refreshed-ui-google-drive-docs-sheets-slides.html)。
+
+## 历史方案 · 2026 年 12 月 31 日
 
 问答、账号与控制台统一使用中性灰纸面、墨色文字和深青色主操作。回访用户可以直接编辑问题、检索原文或打开最近作答。选中状态由字重、下划线或填充变化提示。深浅主题均使用本机中文字体。
 

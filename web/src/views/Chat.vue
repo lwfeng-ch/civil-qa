@@ -794,16 +794,27 @@ function linkArticleNames(el, citations) {
   for (const node of nodes) {
     const fragment = doc.createDocumentFragment()
     let start = 0
-    for (const match of node.data.matchAll(/《[\u4e00-\u9fff]{2,32}》第[一二三四五六七八九十百千万零〇\d]{1,12}条(?!\s*之\s*[一二三四五六七八九十百千万零〇\d])/g)) {
+    for (const match of node.data.matchAll(/《[\u4e00-\u9fff]{2,32}》第[一二三四五六七八九十百千万零〇\d]{1,12}条/g)) {
       const id = ids.get(match[0])
       if (!id) continue
+      // Markdown emphasis can split “第…条” and its numbered suffix into separate text nodes.
+      const end = match.index + match[0].length
+      let suffix = node.data.slice(end)
+      if (/^\s*(?:之\s*)?$/.test(suffix)) {
+        const paragraph = node.parentElement.closest('p, li, td, th, blockquote, .ans-body') || el
+        const remaining = doc.createRange()
+        remaining.setStart(node, end)
+        remaining.setEnd(paragraph, paragraph.childNodes.length)
+        suffix = remaining.toString()
+      }
+      if (/^\s*之\s*[一二三四五六七八九十百千万零〇\d０-９]/.test(suffix)) continue
       const button = doc.createElement('button')
       button.type = 'button'
       button.className = 'ref ref-btn named-ref'
       button.dataset.ref = id
       button.textContent = match[0]
       fragment.append(node.data.slice(start, match.index), button)
-      start = match.index + match[0].length
+      start = end
     }
     if (start) {
       fragment.append(node.data.slice(start))

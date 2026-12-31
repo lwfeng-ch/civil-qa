@@ -175,6 +175,7 @@ python scripts/check_issue_holdout.py --check      # 候选集封存与聚合审
 .\启动优化问答.cmd --issue-mixed --check          # 包含逐条并引核对
 .\启动优化问答.cmd --nim super --issue-mixed --check # 试用模型可选 super、ultra、lightning
 python scripts/summarize_nim_screen.py --check    # 本机八模型筛选原始摘要的只读复核
+python scripts/summarize_nim_delivery.py --check  # Super VL 冻结副本独立执行的十对真实交付
 python scripts/start_platform.py            # 含自检/建库/前端构建/端口检查；--offline 只关向量和精排
 python -m app.cli serve                     # http://127.0.0.1:8000
 python scripts/build_web.py                 # 构建必须走脚本：中文路径下 esbuild 报 winapi error #5
